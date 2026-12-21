@@ -6,6 +6,8 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+// The build number: GitHub's run number in the cloud build (-PversionCode=…), 1 locally.
+def loroVersionCode = (project.findProperty("versionCode") ?: "1").toString().toInteger()
 
 android {
     namespace = "com.loroai.app"
@@ -13,7 +15,7 @@ android {
     defaultConfig {
         applicationId "com.loroai.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode (project.findProperty("versionCode") ?: "1").toInteger()
+        versionCode loroVersionCode
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
