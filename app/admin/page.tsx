@@ -23,7 +23,7 @@ export default async function AdminPage() {
   const date = (iso: string | null) =>
     iso ? new Date(iso).toLocaleDateString(es ? "es-US" : "en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
   const tiles = [
-    { label: es ? "Ingreso mensual" : "Monthly revenue", value: formatMoney(totals.monthlyRevenueCents, lang), sub: es ? `${totals.pro} en Pro` : `${totals.pro} on Pro` },
+    { label: es ? "Ingreso mensual" : "Monthly revenue", value: formatMoney(totals.monthlyRevenueCents, lang), sub: es ? `${totals.paid} ${totals.paid === 1 ? "cuenta pagando" : "cuentas pagando"}` : `${totals.paid} paying ${totals.paid === 1 ? "account" : "accounts"}` },
     { label: es ? "Cuentas" : "Accounts", value: String(totals.accounts), sub: es ? `${totals.newThisMonth} ${totals.newThisMonth === 1 ? "nueva" : "nuevas"} este mes` : `${totals.newThisMonth} new this month` },
     { label: es ? "En prueba" : "On trial", value: String(totals.trials), sub: es ? `${totals.trialsOver} con la prueba vencida` : `${totals.trialsOver} with trial ended` },
     { label: es ? "Cortesía / pausadas" : "Courtesy / paused", value: `${totals.comped} / ${totals.suspended}`, sub: " " },
@@ -45,7 +45,7 @@ export default async function AdminPage() {
         ))}
       </section>
       <p className="muted small" style={{ marginTop: -6 }}>
-        {es ? "El ingreso mensual suma la cuota de las cuentas Pro activas: lo acordado, no cobros con tarjeta (todavía no están conectados)." : "Monthly revenue adds up the fee of active Pro accounts: what's agreed, not card charges (those aren't connected yet)."}
+        {es ? "El ingreso mensual suma la cuota de las cuentas activas en Loro Invoicing y Loro CRM: lo acordado, no cobros con tarjeta (todavía no están conectados)." : "Monthly revenue adds up the fee of active Loro Invoicing and Loro CRM accounts: what's agreed, not card charges (those aren't connected yet)."}
       </p>
 
       <section className="card stack">

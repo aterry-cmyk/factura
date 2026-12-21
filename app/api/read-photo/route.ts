@@ -1,7 +1,7 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { MAX_PHOTO_BYTES, MAX_PHOTOS, photoType, readPhotos, type PhotoType } from "@/lib/ai/read-photo";
-import { fail } from "@/lib/http";
+import { aiErrorCode, fail } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
@@ -38,6 +38,6 @@ export async function POST(req: Request) {
     if (!result.ok) return fail(result.error === "unreadable" ? "unreadable" : "read_failed", result.error === "unreadable" ? 422 : 502);
     return Response.json({ text: result.text, kindHint: result.kindHint });
   } catch (err) {
-    return fail("read_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "read_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

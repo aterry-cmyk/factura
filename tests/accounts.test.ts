@@ -206,10 +206,10 @@ suite("accounts", () => {
     expect([juan.name, juan.ownerEmail, juan.plan, juan.documentsThisMonth, juan.claimed]).toEqual(["Pintura Juan", "juan@example.com", "trial", 3, true]);
     expect(rows.find((x) => x.name === "Sin dueño")?.claimed).toBe(false);
 
-    const change = admin.validateAccountChange({ plan: "pro", status: "active", trialEndsAt: "2026-12-31", monthlyFeeCents: 2900, billingEmail: "", billingNotes: "Zelle" });
+    const change = admin.validateAccountChange({ plan: "invoicing", status: "active", trialEndsAt: "2026-12-31", monthlyFeeCents: 2900, billingEmail: "", billingNotes: "Zelle" });
     expect(change.ok && (await admin.updateAccount(r.accountId, change.value))).toBe(true);
     const detail = (await admin.getAccount(r.accountId))!;
-    expect([detail.plan, detail.monthlyFeeCents, detail.billingNotes, detail.people[0].email, detail.usage[0].documents]).toEqual(["pro", 2900, "Zelle", "juan@example.com", 3]);
+    expect([detail.plan, detail.monthlyFeeCents, detail.billingNotes, detail.people[0].email, detail.usage[0].documents]).toEqual(["invoicing", 2900, "Zelle", "juan@example.com", 3]);
     expect(await admin.getAccount("not-an-id")).toBeNull();
   });
 });

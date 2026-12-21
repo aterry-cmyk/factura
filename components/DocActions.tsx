@@ -13,12 +13,18 @@ export function DocActions({
   emailReady,
   smsReady,
   publicLink,
+  whatsappShare = "",
+  whatsappLoro = false,
 }: {
   doc: Doc4Actions;
   lang: Lang;
   emailReady: boolean;
   smsReady: boolean;
   publicLink: string;
+  /** wa.me link that opens his own WhatsApp with the message written to this client ("" = no phone). */
+  whatsappShare?: string;
+  /** Loro's number can send it: the client agreed and the template is approved. */
+  whatsappLoro?: boolean;
 }) {
   const t = dict(lang);
   const [busy, setBusy] = useState<string | null>(null);
@@ -32,7 +38,9 @@ export function DocActions({
     }).catch(() => null);
   }
 
-  async function send(channel: "email" | "sms") {
+  const [shared, setShared] = useState(false);
+
+  async function send(channel: "email" | "sms" | "whatsapp") {
     setBusy(channel);
     setMessage(null);
     const res = await post(`/api/documents/${doc.id}/send`, { channel });
@@ -44,27 +52,34 @@ export function DocActions({
     }
     const code = res ? ((await res.json().catch(() => ({}))) as { error?: string }).error : "";
     const text =
-      code === "setup" ? (channel === "email" ? t.emailSetup : t.smsSetup)
+      code === "demo" ? (lang === "es"
+        ? `Esto es una demo: no se envió nada. En Loro, ${doc.customer.name || "tu cliente"} lo recibe ${channel === "email" ? "por correo" : channel === "whatsapp" ? "por WhatsApp" : "por mensaje de texto"} al instante, con el enlace para pagar.`
+        : `This is a demo, so nothing was sent. In Loro, ${doc.customer.name || "your client"} gets it ${channel === "email" ? "by email" : channel === "whatsapp" ? "on WhatsApp" : "by text"} right away, with the link to pay.`)
+      : code === "no_consent" ? (lang === "es" ? "Este cliente no ha aceptado mensajes por WhatsApp. Márcalo en su ficha de cliente." : "This client hasn't agreed to WhatsApp messages. Tick it on their client page.")
+      : code === "setup" ? (channel === "email" ? t.emailSetup : channel === "whatsapp" ? (lang === "es" ? "WhatsApp todavía no está listo para enviar a clientes." : "WhatsApp isn't ready to message clients yet.") : t.smsSetup)
       : code === "no_recipient" ? (channel === "email" ? t.noEmail : t.noPhone)
       : lang === "es" ? "No se pudo enviar. El detalle quedó en el historial." : "It couldn't be sent. The details are in the history.";
-    setMessage({ kind: code === "setup" || code === "no_recipient" ? "warn" : "bad", text });
+    setMessage({ kind: code === "setup" || code === "no_recipient" || code === "demo" ? "warn" : "bad", text });
   }
 
   async function copyLink() {
+    if (busy !== null) return;
+    setBusy("copy");
     // Sharing the link means it's out: a draft becomes "sent" so the customer's page opens.
-    if (doc.status === "draft") await post(`/api/documents/${doc.id}/status`, { status: "sent" });
+    const sent = doc.status === "draft" ? await post(`/api/documents/${doc.id}/status`, { status: "sent" }) : null;
     try {
       await navigator.clipboard.writeText(publicLink);
       setMessage({ kind: "ok", text: `${t.copied}: ${publicLink}` });
     } catch {
       setMessage({ kind: "warn", text: publicLink });
     }
-    if (doc.status === "draft") setTimeout(() => window.location.reload(), 1200);
+    setBusy(null);
+    if (sent?.ok) setTimeout(() => window.location.reload(), 1200);
   }
 
-  async function status(next: string) {
+  async function status(next: string, via?: "whatsapp") {
     setBusy(next);
-    const res = await post(`/api/documents/${doc.id}/status`, { status: next });
+    const res = await post(`/api/documents/${doc.id}/status`, { status: next, via });
     if (res?.ok) window.location.reload();
     else {
       setBusy(null);
@@ -93,13 +108,33 @@ export function DocActions({
         <section className="card stack">
           <h2>{t.readyToSend}</h2>
           <div className="row">
-            <button className="btn primary grow" onClick={() => send("email")} disabled={busy !== null} data-testid="send-email">
+            <button className="btn primary grow" onClick={() => send("email")} disabled={busy !== null} aria-busy={busy === "email" || undefined} data-testid="send-email">
               {busy === "email" ? t.sending : t.sendEmail}
             </button>
-            <button className="btn primary grow" onClick={() => send("sms")} disabled={busy !== null} data-testid="send-sms">
+            <button className="btn primary grow" onClick={() => send("sms")} disabled={busy !== null} aria-busy={busy === "sms" || undefined} data-testid="send-sms">
               {busy === "sms" ? t.sending : t.sendSms}
             </button>
           </div>
+          {(whatsappShare || whatsappLoro) && (
+            <div className="row">
+              {whatsappLoro && (
+                <button className="btn primary grow" onClick={() => send("whatsapp")} disabled={busy !== null} aria-busy={busy === "whatsapp" || undefined} data-testid="send-whatsapp">
+                  {busy === "whatsapp" ? t.sending : lang === "es" ? "Enviar por WhatsApp" : "Send on WhatsApp"}
+                </button>
+              )}
+              {whatsappShare && (
+                <a className="btn grow" href={whatsappShare} target="_blank" rel="noreferrer" onClick={() => setShared(true)} data-testid="share-whatsapp">
+                  {lang === "es" ? "Enviar desde mi WhatsApp" : "Send from my WhatsApp"}
+                </a>
+              )}
+            </div>
+          )}
+          {shared && doc.status === "draft" && (
+            <div className="row note" data-testid="shared-confirm">
+              <span className="grow">{lang === "es" ? "¿Ya se la mandaste?" : "Did you send it?"}</span>
+              <button className="btn small primary" onClick={() => status("sent", "whatsapp")} disabled={busy !== null} data-testid="shared-mark-sent">{lang === "es" ? "Sí, marcar como enviada" : "Yes, mark it sent"}</button>
+            </div>
+          )}
           {(!emailReady || !smsReady) && (
             <p className="muted small" style={{ margin: 0 }}>
               {t.setupNeeded}: {[!emailReady && "Email", !smsReady && "SMS"].filter(Boolean).join(", ")}

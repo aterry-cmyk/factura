@@ -7,7 +7,7 @@ import type { RateOption } from "@/lib/prices/onebuild";
 import { formatMoney, parseMoney } from "@/lib/money";
 import { proposalProblems, proposalTotals, UNITS, unitLabel, type CostSource, type Proposal, type ProposalLine, type ProposalSection, type Unit } from "@/lib/proposal";
 import type { Lang } from "@/lib/types";
-import { blockMessage } from "@/lib/plans";
+import { aiSetupMessage, blockMessage } from "@/lib/plans";
 
 const L = (lang: Lang, es: string, en: string) => (lang === "es" ? es : en);
 type Answer = { question: string; answer: string };
@@ -49,7 +49,7 @@ export function ProposalBuilder(props: { lang: Lang; projectId: string; descript
   const totals = proposalTotals(proposal);
   const problems = proposalProblems(proposal, lang);
   const fail = (res: Response | null, json: { error?: string; errors?: string[] }, fallback: string) =>
-    setNote({ kind: "bad", text: res?.status === 402 ? (blockMessage(json.error, lang) ?? fallback) : json.error === "ai_setup" ? L(lang, "Loro no está conectado todavía (falta la clave de IA).", "Loro isn't connected yet (the AI key is missing).") : json.errors?.join(" ") ?? fallback });
+    setNote({ kind: "bad", text: res?.status === 402 ? (blockMessage(json.error, lang) ?? fallback) : aiSetupMessage(json.error, lang) ? aiSetupMessage(json.error, lang)! : json.errors?.join(" ") ?? fallback });
 
   async function ask(current: Answer[]) {
     setBusy("ask");
@@ -162,7 +162,7 @@ export function ProposalBuilder(props: { lang: Lang; projectId: string; descript
             </div>
           )}
           <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
-            {phase === "start" && <button type="button" className="btn primary" onClick={() => ask(answers)} disabled={busy !== null || !aiReady || !description.trim()} data-testid="start-proposal">{busy === "ask" ? L(lang, "Loro está pensando…", "Loro is thinking…") : L(lang, "Que Loro pregunte y arme la propuesta", "Have Loro ask and build the proposal")}</button>}
+            {phase === "start" && <button type="button" className="btn primary" onClick={() => ask(answers)} disabled={busy !== null || !aiReady || !description.trim()} aria-busy={busy === "ask" || undefined} data-testid="start-proposal">{busy === "ask" ? L(lang, "Loro está pensando…", "Loro is thinking…") : L(lang, "Que Loro pregunte y arme la propuesta", "Have Loro ask and build the proposal")}</button>}
             {phase === "asking" && <button type="button" className="btn primary" onClick={answerAll} disabled={busy !== null} data-testid="answer-questions">{busy ? L(lang, "Loro está pensando…", "Loro is thinking…") : L(lang, "Siguiente", "Next")}</button>}
             {phase === "asking" && <button type="button" className="btn" onClick={() => build([...answers, ...questions.flatMap((q, i) => (free[i]?.trim() ? [{ question: q.question, answer: free[i].trim() }] : []))])} disabled={busy !== null} data-testid="build-now">{L(lang, "Armar la propuesta ya", "Build the proposal now")}</button>}
             {!aiReady && <span className="note small">{L(lang, "Loro no está conectado: agrega las secciones a mano.", "Loro isn't connected: add the sections yourself.")}</span>}
@@ -238,20 +238,20 @@ export function ProposalBuilder(props: { lang: Lang; projectId: string; descript
               <label className="field"><span className="field-label">{L(lang, "Margen sobre el costo %", "Markup on cost %")}</span><input inputMode="decimal" value={markup} onChange={(e) => setMarkup(e.target.value)} data-testid="markup" /></label>
               <label className="field"><span className="field-label">{L(lang, "Contingencia %", "Contingency %")}</span><input inputMode="decimal" value={contingency} onChange={(e) => setContingency(e.target.value)} data-testid="contingency" /></label>
             </div>
-            <table className="doc" style={{ width: "100%", marginTop: 10 }}>
+            <div className="tbl-scroll" style={{ marginTop: 10 }}><table className="tbl">
               <tbody>
                 <tr><td>{L(lang, "Costo", "Cost")}</td><td style={{ textAlign: "right" }}>{money(totals.costCents)}</td></tr>
                 <tr><td>{L(lang, "Margen", "Markup")}</td><td style={{ textAlign: "right" }}>{money(totals.markupCents)}</td></tr>
                 <tr><td>{L(lang, "Contingencia", "Contingency")}</td><td style={{ textAlign: "right" }}>{money(totals.contingencyCents)}</td></tr>
                 <tr><td><strong>{L(lang, "Precio al cliente", "Price to the customer")}</strong></td><td style={{ textAlign: "right" }}><strong data-testid="proposal-total">{money(totals.totalCents)}</strong></td></tr>
               </tbody>
-            </table>
+            </table></div>
             {problems.length > 0 && <p className="note warn" style={{ marginTop: 8 }} data-testid="proposal-problems">{problems.join(" ")}</p>}
             {props.estimateId && <p className="note small" style={{ marginTop: 8 }}>{L(lang, `Este proyecto ya tiene el estimado ${props.estimateNumber}. Crear otro lo reemplaza como estimado del proyecto.`, `This project already has estimate ${props.estimateNumber}. Creating another replaces it as the project's estimate.`)} <a href={`/documents/${props.estimateId}`}>{L(lang, "Verlo", "View it")}</a></p>}
             <div className="row" style={{ justifyContent: "flex-end", marginTop: 10, flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={() => setPhase("start")} disabled={busy !== null}>{L(lang, "Volver a preguntar", "Ask again")}</button>
-              <button type="button" className="btn" onClick={save} disabled={busy !== null} data-testid="save-proposal">{busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar borrador", "Save draft")}</button>
-              <button type="button" className="btn primary" onClick={makeEstimate} disabled={busy !== null || problems.length > 0} data-testid="make-estimate">{busy === "estimate" ? L(lang, "Creando…", "Creating…") : L(lang, "Crear el estimado para el cliente", "Create the estimate for the customer")}</button>
+              <button type="button" className="btn" onClick={save} disabled={busy !== null} aria-busy={busy === "save" || undefined} data-testid="save-proposal">{busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar borrador", "Save draft")}</button>
+              <button type="button" className="btn primary" onClick={makeEstimate} disabled={busy !== null || problems.length > 0} aria-busy={busy === "estimate" || undefined} data-testid="make-estimate">{busy === "estimate" ? L(lang, "Creando…", "Creating…") : L(lang, "Crear el estimado para el cliente", "Create the estimate for the customer")}</button>
             </div>
           </section>
         </>

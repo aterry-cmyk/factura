@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/AuthShell";
 import { LoginForm } from "@/components/AuthForms";
+import { DemoEnter } from "@/components/DemoEnter";
+import { isDemo } from "@/lib/demo";
 import { unclaimedAccount } from "@/lib/accounts";
 import { authText, langParam } from "@/lib/auth-text";
 import { getCtx } from "@/lib/session";
@@ -15,6 +17,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const lang = langParam((await searchParams).lang);
   const t = authText(lang);
   const q = lang === "en" ? "?lang=en" : "";
+  if (isDemo()) {
+    return (
+      <AuthShell lang={lang} path="/login">
+        <DemoEnter lang={lang} />
+      </AuthShell>
+    );
+  }
   const claimable = Boolean(process.env.OWNER_PASSWORD) && (await unclaimedAccount()) !== null;
   return (
     <AuthShell lang={lang} path="/login">

@@ -1,7 +1,7 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { buildProposal, type Answer } from "@/lib/ai/proposal";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { getProject } from "@/lib/projects-store";
 import { routeCtx } from "@/lib/session";
 import { catalog, getSettings } from "@/lib/store";
@@ -33,6 +33,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!r.ok) return fail("build_failed", 502, r.error);
     return Response.json({ ...r.value, markupPercent: settings.markupPercent, contingencyPercent: settings.contingencyPercent, ai: { model: r.model, promptVersion: r.promptVersion } });
   } catch (err) {
-    return fail("build_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "build_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

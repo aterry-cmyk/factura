@@ -73,6 +73,12 @@ export interface Settings extends Business {
   /** The owner's pricing rules for proposals, in percent: markup on cost, contingency on the price. */
   markupPercent: number;
   contingencyPercent: number;
+  /** What a customer covers for paying online, by method: basis points, and a cap in cents for ACH (0 = no cap). */
+  achFeeBps: number;
+  achFeeCapCents: number;
+  cardFeeBps: number;
+  /** Whether the business's Stripe account can take bank (ACH) payments; the option is hidden otherwise. */
+  stripeAchEnabled: boolean;
 }
 
 export interface Doc {
@@ -108,6 +114,9 @@ export interface Doc {
   /** "online" when paid through Loro's Pagar button, "manual" when the owner marked it paid. */
   paidVia: "online" | "manual" | null;
   paidAmountCents: number | null;
+  /** How the customer chose to pay online, and the method fee they covered on top of the invoice. */
+  payMethod: "card" | "ach" | null;
+  payMethodFeeCents: number;
 }
 
 export const REMINDER_CHOICES = [0, 3, 7, 14, 30] as const;

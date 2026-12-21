@@ -1,0 +1,467 @@
+<title>Loro AI</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+/* Layout: white page (the videos melt into white), big yellow blocks carry the colour,
+   one orchestrated moment in the hero: a spoken sentence becomes an invoice. */
+:root {
+  color-scheme: light;
+  --paper: #FFFFFF;
+  --ink: #14261D;
+  --ink-soft: #3F5248;
+  --line: #E4EAE5;
+  --mist: #F4F8F3;
+  --sun: #FFB81A;
+  --leaf: #00D30F;
+  --leaf-deep: #0A8A16;
+  --crest: #ED3224;
+  --lime: #AAE823;
+  --display: "Baloo 2", "Arial Rounded MT Bold", ui-rounded, system-ui, sans-serif;
+  --body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r: 22px;
+  --gutter: clamp(16px, 4vw, 40px);
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 var(--body); -webkit-font-smoothing: antialiased }
+.wrap { max-width: 1180px; margin: 0 auto; padding-inline: var(--gutter) }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1.02; margin: 0; text-wrap: balance; letter-spacing: -0.01em }
+p { margin: 0 }
+a { color: inherit }
+:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px; border-radius: 8px }
+video.loro, img.loro { mix-blend-mode: multiply; filter: brightness(1.035) contrast(1.06); display: block; width: 100%; height: auto }
+
+/* nav */
+.nav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: rgba(255,255,255,.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid transparent; transition: border-color .2s }
+.nav.scrolled { border-color: var(--line) }
+.nav .wrap { display: flex; align-items: center; gap: 20px; padding-block: 12px }
+.nav .logo { height: 38px; width: auto; display: block }
+.nav .links { display: flex; gap: 24px; margin-left: auto; font-weight: 500; font-size: 15px }
+.nav .links a { text-decoration: none; color: var(--ink-soft) }
+.nav .links a:hover { color: var(--ink) }
+.lang { display: inline-flex; border: 1.5px solid var(--ink); border-radius: 999px; padding: 2px; font: 700 13px/1 var(--body) }
+.lang button { all: unset; cursor: pointer; padding: 6px 10px; border-radius: 999px; letter-spacing: .04em }
+.lang button[aria-pressed="true"] { background: var(--ink); color: var(--paper) }
+.lang button:focus-visible { outline: 3px solid var(--leaf) }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; gap: 10px; font: 700 17px/1 var(--body); text-decoration: none; padding: 16px 24px; border-radius: 999px; border: 2px solid var(--ink); transition: transform .15s, box-shadow .15s }
+.btn.primary { background: var(--sun); box-shadow: 0 4px 0 var(--ink) }
+.btn.primary:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--ink) }
+.btn.primary:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink) }
+.btn.ghost { background: transparent }
+.btn.ghost:hover { background: var(--mist) }
+
+/* hero */
+.hero .wrap { display: grid; grid-template-columns: 1.05fr .95fr; align-items: center; gap: 24px; padding-block: 40px 24px }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 700 13px/1 var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--leaf-deep) }
+.eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--crest) }
+.hero .wrap > div:first-child { min-width: 0 }
+.hero h1 { font-size: clamp(52px, 6.6vw, 92px); margin-top: 18px }
+.hero h1 .say { position: relative; display: inline-block }
+.hero h1 .say::after { content: ""; position: absolute; left: -2%; right: -4%; bottom: .08em; height: .26em; background: var(--sun); z-index: -1; border-radius: 6px; transform-origin: left; animation: swipe .7s .3s cubic-bezier(.2,.8,.2,1) both }
+@keyframes swipe { from { transform: scaleX(0) } }
+.hero .lede { font-size: clamp(18px, 1.6vw, 21px); color: var(--ink-soft); max-width: 34em; margin-top: 22px }
+.hero .ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 30px }
+.hero .note { margin-top: 18px; font-size: 14px; color: var(--ink-soft) }
+
+.stage { position: relative; min-width: 0 }
+.stage .loro { max-width: 520px; margin: 0 auto }
+.bubble { position: absolute; top: 4%; right: 2%; background: var(--paper); border: 2px solid var(--ink); border-radius: 20px 20px 20px 4px; padding: 10px 16px; font: 800 26px/1 var(--display); box-shadow: 0 4px 0 var(--ink); transform-origin: bottom left; animation: pop 3s ease-in-out infinite }
+@keyframes pop { 0%, 8% { transform: scale(0) rotate(-8deg) } 16%, 70% { transform: scale(1) rotate(-3deg) } 78%, 100% { transform: scale(0) rotate(-8deg) } }
+
+/* demo strip: a spoken sentence becomes an invoice */
+.demo .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.1fr); align-items: center; gap: 22px; padding-block: 8px 72px }
+.voice { background: var(--ink); color: var(--paper); border-radius: var(--r); padding: 22px 24px; min-width: 0 }
+.voice .top { display: flex; align-items: center; gap: 12px; font: 700 13px/1 var(--body); letter-spacing: .1em; text-transform: uppercase; color: #9FB3A7 }
+.mic { width: 38px; height: 38px; border-radius: 50%; background: var(--crest); display: grid; place-items: center; flex: none; position: relative }
+.mic::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--crest); opacity: 0; animation: ring 1.6s ease-out infinite }
+@keyframes ring { from { opacity: .8; transform: scale(.8) } to { opacity: 0; transform: scale(1.35) } }
+.wave { display: flex; gap: 3px; align-items: center; height: 22px; margin-left: auto }
+.wave i { width: 4px; border-radius: 2px; background: var(--lime); animation: bar 1s ease-in-out infinite }
+.wave i:nth-child(1) { animation-delay: -.2s } .wave i:nth-child(2) { animation-delay: -.5s } .wave i:nth-child(3) { animation-delay: -.1s } .wave i:nth-child(4) { animation-delay: -.7s } .wave i:nth-child(5) { animation-delay: -.4s }
+@keyframes bar { 0%, 100% { height: 6px } 50% { height: 22px } }
+.said { font: 700 clamp(22px, 2.3vw, 28px)/1.25 var(--display); margin-top: 16px; min-height: 2.5em }
+.said .caret { display: inline-block; width: 3px; height: 1em; background: var(--lime); vertical-align: -.12em; margin-left: 2px; animation: blink 1s steps(1) infinite }
+@keyframes blink { 50% { opacity: 0 } }
+.arrow { width: 64px; height: 64px; border-radius: 50%; background: var(--sun); border: 2px solid var(--ink); display: grid; place-items: center }
+
+.invoice { background: var(--paper); border: 2px solid var(--ink); border-radius: var(--r); padding: 22px 24px; box-shadow: 8px 8px 0 var(--sun); min-width: 0; transition: opacity .5s, transform .5s }
+.invoice.hide { opacity: 0; transform: translateY(12px) }
+.invoice .head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline }
+.invoice .num { font: 800 22px/1 var(--display) }
+.tag { font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; padding: 6px 10px; border-radius: 999px; background: var(--mist); color: var(--leaf-deep); white-space: nowrap }
+.invoice .to { color: var(--ink-soft); font-size: 14px; margin-top: 6px }
+.invoice .item { border-top: 1px dashed var(--line); margin-top: 16px; padding-top: 14px; display: flex; gap: 16px; justify-content: space-between }
+.invoice .item b { display: block; font-size: 15px }
+.invoice .item span { font-size: 14px; color: var(--ink-soft); display: block; margin-top: 4px }
+.invoice .amt, .invoice .total strong { font-variant-numeric: tabular-nums; white-space: nowrap }
+.invoice .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid var(--ink); margin-top: 16px; padding-top: 12px; font-weight: 700 }
+.invoice .total strong { font: 800 26px/1 var(--display) }
+.example { font-size: 12px; color: var(--ink-soft); margin-top: 10px; text-align: right }
+
+/* steps */
+section.steps { background: var(--mist); padding-block: 88px }
+.sec-head { display: grid; gap: 14px; max-width: 760px }
+.sec-head h2 { font-size: clamp(38px, 5vw, 60px) }
+.sec-head p { font-size: 19px; color: var(--ink-soft) }
+.step-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin-top: 48px }
+.step { background: var(--paper); border-radius: var(--r); padding: 0 24px 26px; display: grid; grid-template-rows: auto auto 1fr; gap: 10px; min-width: 0 }
+.step .art { height: 300px; margin: 0 -10px; display: grid; place-items: center }
+.step .art .loro { max-width: 280px }
+.step .n { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: var(--paper); font: 800 18px/1 var(--display) }
+.step h3 { font-size: 30px; display: flex; align-items: center; gap: 12px }
+.step p { color: var(--ink-soft) }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px }
+.chip { font-size: 14px; font-weight: 500; padding: 6px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--paper) }
+.chip.on { border-color: var(--ink); background: var(--sun) }
+.q-art { width: 100%; max-width: 280px; display: grid; gap: 10px }
+.q-card { background: var(--paper); border: 2px solid var(--ink); border-radius: 18px; padding: 14px 16px; box-shadow: 0 4px 0 var(--ink) }
+.q-card .who { display: flex; align-items: center; gap: 8px; font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--leaf-deep) }
+.q-card .who img { width: 26px; height: 26px; border-radius: 7px }
+.q-card .q { font: 700 19px/1.2 var(--display); margin-top: 10px }
+
+/* flight */
+section.flight { padding-block: 96px 40px; overflow: hidden }
+.flight .sec-head { margin: 0 auto; text-align: center; justify-items: center }
+.sky { position: relative; max-width: 1180px; margin: 12px auto 0 }
+.sky video { opacity: 1; transition: opacity .45s }
+.sky video.out { opacity: 0 }
+.sky .phone { position: absolute; right: 3%; bottom: 12%; width: clamp(120px, 17vw, 190px); background: var(--ink); border-radius: 26px; padding: 8px; box-shadow: 0 18px 40px -18px rgba(20,38,29,.6) }
+.phone .screen { background: var(--paper); border-radius: 19px; padding: 12px 10px; display: grid; gap: 8px; font-size: 11px; line-height: 1.3 }
+.phone .msg { background: var(--mist); border-radius: 12px 12px 12px 3px; padding: 8px 9px }
+.phone .msg b { display: block; font-size: 12px }
+.phone .pay { background: var(--leaf); color: var(--ink); font-weight: 700; text-align: center; border-radius: 999px; padding: 7px; font-size: 11px }
+.phone .meta { color: var(--ink-soft); font-size: 10px }
+
+/* features */
+section.features { padding-block: 72px 96px }
+.f-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: 44px; border-top: 2px solid var(--ink) }
+.feat { padding: 26px 26px 30px 0; border-bottom: 1px solid var(--line); display: grid; gap: 10px; align-content: start; min-width: 0 }
+.feat:not(:nth-child(3n+1)) { padding-left: 26px; border-left: 1px solid var(--line) }
+.feat .ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: var(--sun) }
+.feat:nth-child(2) .ic, .feat:nth-child(6) .ic { background: var(--leaf) }
+.feat:nth-child(3) .ic, .feat:nth-child(4) .ic { background: var(--lime) }
+.feat h3 { font-size: 24px; line-height: 1.1 }
+.feat p { color: var(--ink-soft); font-size: 16px }
+.accents { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px }
+.accents span { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 6px; background: var(--mist) }
+
+/* paid */
+section.paid { padding-block: 0 96px }
+.paid-card { background: var(--sun); border-radius: 36px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); align-items: center; gap: 24px; padding: 56px clamp(24px, 5vw, 64px); position: relative; overflow: hidden }
+.paid-card h2 { font-size: clamp(44px, 6.4vw, 84px) }
+.paid-card p { font-size: 20px; margin-top: 18px; max-width: 30em }
+.paid-card .ctas { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 12px }
+.paid-card .btn.primary { background: var(--paper) }
+.paid-card .blob { background: var(--paper); border-radius: 50%; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--ink); max-width: 380px; width: 100%; justify-self: center }
+.paid-card .blob .loro { width: 100%; transform: scale(1.06) }
+.stamp { position: absolute; top: 34px; right: 34px; font: 800 20px/1 var(--display); color: var(--crest); border: 3px solid var(--crest); border-radius: 10px; padding: 8px 12px; transform: rotate(9deg); background: var(--paper); letter-spacing: .04em }
+
+footer { border-top: 1px solid var(--line) }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; padding-block: 28px; font-size: 14px; color: var(--ink-soft) }
+footer img { height: 30px; width: auto }
+footer .grow { flex: 1 }
+
+/* phones and tablets */
+@media (max-width: 980px) {
+  .hero .wrap { grid-template-columns: 1fr; padding-top: 24px }
+  .stage { order: -1; max-width: 360px; margin: 0 auto; width: 100% }
+  .demo .wrap { grid-template-columns: 1fr }
+  .arrow { justify-self: center; transform: rotate(90deg) }
+  .step-grid { grid-template-columns: 1fr; max-width: 520px }
+  .f-grid { grid-template-columns: 1fr 1fr }
+  .feat:not(:nth-child(3n+1)) { padding-left: 0; border-left: 0 }
+  .feat:nth-child(even) { padding-left: 22px; border-left: 1px solid var(--line) }
+  .paid-card { grid-template-columns: 1fr }
+  .paid-card .blob { max-width: 260px; order: -1 }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px }
+  .nav .links { display: none }
+  .nav .lang { margin-left: auto }
+  .nav .logo { height: 32px }
+  .hero h1 { font-size: clamp(46px, 13vw, 64px) }
+  .hero h1 .say { white-space: normal }
+  .btn { width: 100%; justify-content: center }
+  .f-grid { grid-template-columns: 1fr }
+  .feat, .feat:nth-child(even) { padding: 22px 0; border-left: 0 }
+  .sky .phone { display: none }
+  footer .wrap { flex-direction: column; align-items: flex-start; gap: 8px }
+  .stamp { top: 20px; right: 20px; font-size: 16px }
+  section.steps { padding-block: 64px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+  html { scroll-behavior: auto }
+}
+</style>
+
+<nav class="nav" id="nav">
+  <div class="wrap">
+    <a href="#top" aria-label="Loro AI"><img class="logo" src="loro-ai-logo.svg" alt="Loro AI"></a>
+    <div class="links">
+      <a href="#como" data-es="Cómo funciona" data-en="How it works">Cómo funciona</a>
+      <a href="#envio" data-es="Envío" data-en="Sending">Envío</a>
+      <a href="#todo" data-es="Lo que hace" data-en="What it does">Lo que hace</a>
+    </div>
+    <div class="lang" role="group" aria-label="Idioma / Language">
+      <button type="button" id="lang-es" aria-pressed="true">ES</button>
+      <button type="button" id="lang-en" aria-pressed="false">EN</button>
+    </div>
+  </div>
+</nav>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <span class="eyebrow" data-es="Para contratistas" data-en="For contractors">Para contratistas</span>
+        <h1><span data-es="Dilo." data-en="Say it.">Dilo.</span><br><span class="say" data-es="Loro hace la factura." data-en="Loro does the invoice.">Loro hace la factura.</span></h1>
+        <p class="lede" data-es="Habla como le hablas a tu cliente. Loro escribe la factura o el estimado bien redactado, la envía por texto o email y le recuerda a tu cliente cuando se vence." data-en="Talk the way you talk to your customer. Loro writes a clean, professional invoice or estimate, sends it by text or email, and reminds your customer when it's due.">Habla como le hablas a tu cliente. Loro escribe la factura o el estimado bien redactado, la envía por texto o email y le recuerda a tu cliente cuando se vence.</p>
+        <div class="ctas">
+          <a class="btn primary" href="#como"><span data-es="Mira cómo funciona" data-en="See how it works">Mira cómo funciona</span> <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-6-6m6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        </div>
+        <p class="note" data-es="En español o inglés · desde tu teléfono · sin plantillas" data-en="In Spanish or English · from your phone · no templates">En español o inglés · desde tu teléfono · sin plantillas</p>
+      </div>
+      <div class="stage">
+        <video class="loro" id="hola" src="loro-hola.mp4" poster="loro-hola.jpg" autoplay muted loop playsinline preload="auto" aria-label="Loro saludando con el ala"></video>
+        <div class="bubble" aria-hidden="true" data-es="¡Hola!" data-en="Hi!">¡Hola!</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo" aria-label="Ejemplo">
+    <div class="wrap">
+      <div class="voice">
+        <div class="top">
+          <span class="mic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="#fff"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
+          <span data-es="Tú dices" data-en="You say">Tú dices</span>
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        <p class="said"><span id="said">“Factura para Juan, pintar la cocina, 2200.”</span><span class="caret" aria-hidden="true"></span></p>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 12h15m0 0-6-6m6 6-6 6" fill="none" stroke="#14261D" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div>
+        <div class="invoice" id="invoice">
+          <div class="head"><span class="num" data-es="Factura F-0012" data-en="Invoice F-0012">Factura F-0012</span><span class="tag" data-es="Lista para enviar" data-en="Ready to send">Lista para enviar</span></div>
+          <p class="to" data-es="Para: Juan · Vence en 15 días" data-en="To: Juan · Due in 15 days">Para: Juan · Vence en 15 días</p>
+          <div class="item">
+            <div><b data-es="Pintura de cocina" data-en="Kitchen painting">Pintura de cocina</b><span data-es="Preparación de superficies, protección de áreas, pintura de paredes y limpieza final." data-en="Surface prep, protection of surrounding areas, wall painting and final cleanup.">Preparación de superficies, protección de áreas, pintura de paredes y limpieza final.</span></div>
+            <span class="amt">$2,200.00</span>
+          </div>
+          <div class="total"><span>Total</span><strong>$2,200.00</strong></div>
+        </div>
+        <p class="example" data-es="Ejemplo" data-en="Example">Ejemplo</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="steps" id="como">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow" data-es="Cómo funciona" data-en="How it works">Cómo funciona</span>
+        <h2 data-es="Tres pasos. Cero papeleo." data-en="Three steps. Zero paperwork.">Tres pasos. Cero papeleo.</h2>
+        <p data-es="Lo haces en la troca, entre un trabajo y otro, en menos de un minuto." data-en="Do it in the truck, between jobs, in under a minute.">Lo haces en la troca, entre un trabajo y otro, en menos de un minuto.</p>
+      </div>
+      <div class="step-grid">
+        <article class="step">
+          <div class="art"><video class="loro" src="loro-escucho.mp4" poster="loro-escucho.jpg" muted loop playsinline preload="none" data-auto aria-label="Loro escuchando junto al micrófono"></video></div>
+          <h3><span class="n">1</span><span data-es="Dilo" data-en="Say it">Dilo</span></h3>
+          <p data-es="Toca el micrófono y di para quién es, qué hiciste y cuánto cobras. Como se lo dirías a un ayudante." data-en="Tap the mic and say who it's for, what you did and what you charge. Like you'd tell a helper.">Toca el micrófono y di para quién es, qué hiciste y cuánto cobras. Como se lo dirías a un ayudante.</p>
+        </article>
+        <article class="step">
+          <div class="art">
+            <div class="q-art" aria-hidden="true">
+              <div class="q-card">
+                <div class="who"><img src="loro-icon.svg" alt=""> Loro</div>
+                <p class="q" data-es="¿Incluye la pintura y los materiales?" data-en="Does that include paint and materials?">¿Incluye la pintura y los materiales?</p>
+                <div class="chips" style="margin-top:12px">
+                  <span class="chip on" data-es="Sí, todo incluido" data-en="Yes, all included">Sí, todo incluido</span>
+                  <span class="chip" data-es="Solo mano de obra" data-en="Labor only">Solo mano de obra</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <h3><span class="n">2</span><span data-es="Pregunta y escribe" data-en="Asks and writes">Pregunta y escribe</span></h3>
+          <p data-es="Si falta algo, te hace una o dos preguntas rápidas. Luego redacta cada línea como una oficina profesional, sin inventar precios." data-en="If something's missing, it asks one or two quick questions. Then it writes each line like a professional office, without making up prices.">Si falta algo, te hace una o dos preguntas rápidas. Luego redacta cada línea como una oficina profesional, sin inventar precios.</p>
+        </article>
+        <article class="step">
+          <div class="art"><video class="loro" src="loro-pagada.mp4" poster="loro-pagada.jpg" muted loop playsinline preload="none" data-auto aria-label="Loro saltando de alegría"></video></div>
+          <h3><span class="n">3</span><span data-es="Envía y cobra" data-en="Send and get paid">Envía y cobra</span></h3>
+          <p data-es="Revisa, toca enviar y listo. Tu cliente recibe un enlace con el PDF. Loro le recuerda si se le olvida pagar." data-en="Check it, tap send, done. Your customer gets a link with the PDF. Loro reminds them if they forget to pay.">Revisa, toca enviar y listo. Tu cliente recibe un enlace con el PDF. Loro le recuerda si se le olvida pagar.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="flight" id="envio">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow" data-es="Envío" data-en="Sending">Envío</span>
+        <h2 data-es="Loro la lleva volando." data-en="Loro flies it over.">Loro la lleva volando.</h2>
+        <p data-es="Por mensaje de texto o email, con un enlace y el PDF. Tu cliente la abre en su teléfono, sin apps ni cuentas." data-en="By text message or email, with a link and the PDF. Your customer opens it on their phone, no apps, no accounts.">Por mensaje de texto o email, con un enlace y el PDF. Tu cliente la abre en su teléfono, sin apps ni cuentas.</p>
+      </div>
+      <div class="sky">
+        <video class="loro" id="vuela" src="loro-vuela.mp4" poster="loro-vuela.jpg" muted playsinline preload="auto" aria-label="Loro volando con una factura en el pico"></video>
+        <div class="phone" aria-hidden="true">
+          <div class="screen">
+            <span class="meta" data-es="Mensaje · ahora" data-en="Message · now">Mensaje · ahora</span>
+            <div class="msg"><b data-es="Factura F-0012" data-en="Invoice F-0012">Factura F-0012</b><span data-es="Hola Juan, aquí está tu factura por $2,200.00." data-en="Hi Juan, here's your invoice for $2,200.00.">Hola Juan, aquí está tu factura por $2,200.00.</span></div>
+            <div class="pay" data-es="Ver factura" data-en="View invoice">Ver factura</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="todo">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow" data-es="Lo que hace" data-en="What it does">Lo que hace</span>
+        <h2 data-es="Tu oficina, en el bolsillo." data-en="Your office, in your pocket.">Tu oficina, en el bolsillo.</h2>
+      </div>
+      <div class="f-grid">
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 9v6M8 6v12M12 3v18M16 7v10M20 10v4" stroke="#14261D" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+          <h3 data-es="Habla con tu acento" data-en="Talks with your accent">Habla con tu acento</h3>
+          <p data-es="Escoge tu país y Loro te contesta con una voz natural de allá." data-en="Pick your country and Loro answers in a natural voice from there.">Escoge tu país y Loro te contesta con una voz natural de allá.</p>
+          <div class="accents" aria-label="Países"><span>México</span><span>Guatemala</span><span>El Salvador</span><span>Honduras</span><span>Colombia</span><span>Puerto Rico</span><span data-es="y más" data-en="and more">y más</span></div>
+        </div>
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M7 4h7l4 4v12H7z" fill="none" stroke="#14261D" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 12h5M10 16h5" stroke="#14261D" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+          <h3 data-es="Facturas y estimados" data-en="Invoices and estimates">Facturas y estimados</h3>
+          <p data-es="Con tu nombre, tus datos y líneas bien escritas. Pasa un estimado a factura cuando el cliente dice que sí." data-en="With your name, your details and well-written lines. Turn an estimate into an invoice when the customer says yes.">Con tu nombre, tus datos y líneas bien escritas. Pasa un estimado a factura cuando el cliente dice que sí.</p>
+        </div>
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 12 21 4l-6 17-3-7z" fill="none" stroke="#14261D" stroke-width="2.2" stroke-linejoin="round"/></svg></span>
+          <h3 data-es="Texto o email" data-en="Text or email">Texto o email</h3>
+          <p data-es="Con un enlace para abrirla en el teléfono y el PDF listo para imprimir." data-en="With a link to open it on the phone and a PDF ready to print.">Con un enlace para abrirla en el teléfono y el PDF listo para imprimir.</p>
+        </div>
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5" fill="none" stroke="#14261D" stroke-width="2.2"/><path d="M12 9v4l3 2M5 4 3 6M19 4l2 2" stroke="#14261D" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+          <h3 data-es="Recordatorios solos" data-en="Reminders on autopilot">Recordatorios solos</h3>
+          <p data-es="Loro le recuerda al cliente cuando se vence, y añade el recargo por atraso si tú lo pones." data-en="Loro reminds the customer when it's due, and adds your late fee if you set one.">Loro le recuerda al cliente cuando se vence, y añade el recargo por atraso si tú lo pones.</p>
+        </div>
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="#14261D" stroke-width="2.2"/><path d="m15 15 5 5" stroke="#14261D" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+          <h3 data-es="Todo en un lugar" data-en="All in one place">Todo en un lugar</h3>
+          <p data-es="Busca por cliente, mira lo pendiente y lo vencido, y baja todo en una hoja para tu contador." data-en="Search by customer, see what's open and overdue, and export everything to a spreadsheet for your accountant.">Busca por cliente, mira lo pendiente y lo vencido, y baja todo en una hoja para tu contador.</p>
+        </div>
+        <div class="feat">
+          <span class="ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 6h9M8.5 4v2c0 4-2 7-4.5 8M6 10c1 2 3 3.5 5 4" fill="none" stroke="#14261D" stroke-width="2.1" stroke-linecap="round"/><path d="m12 20 4-9 4 9M13.5 17h5" fill="none" stroke="#14261D" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <h3 data-es="Español o inglés" data-en="Spanish or English">Español o inglés</h3>
+          <p data-es="Tú hablas como quieras. Cada factura sale en español o en inglés, según tu cliente." data-en="Speak however you like. Each invoice goes out in Spanish or English, to suit your customer.">Tú hablas como quieras. Cada factura sale en español o en inglés, según tu cliente.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="paid">
+    <div class="wrap">
+      <div class="paid-card">
+        <div>
+          <h2 data-es="Tú haz el trabajo. Loro hace los papeles." data-en="You do the work. Loro does the paperwork.">Tú haz el trabajo. Loro hace los papeles.</h2>
+          <p data-es="Menos noches haciendo papeles, más tiempo para la familia y para el próximo trabajo." data-en="Fewer nights doing paperwork, more time for family and the next job.">Menos noches haciendo papeles, más tiempo para la familia y para el próximo trabajo.</p>
+          <div class="ctas"><a class="btn primary" href="#top"><span data-es="Volver arriba" data-en="Back to top">Volver arriba</span></a></div>
+        </div>
+        <div class="blob"><video class="loro" src="loro-hola.mp4" poster="loro-hola.jpg" muted loop playsinline preload="none" data-auto aria-label="Loro saludando"></video></div>
+        <span class="stamp" aria-hidden="true" data-es="¡PAGADA!" data-en="PAID!">¡PAGADA!</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <img src="loro-ai-logo.svg" alt="Loro AI">
+    <span class="grow" data-es="Facturas por voz para contratistas." data-en="Voice invoicing for contractors.">Facturas por voz para contratistas.</span>
+    <span>© 2026 Loro AI</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Language
+  var lines = {
+    es: "“Factura para Juan, pintar la cocina, 2200.”",
+    en: "“Invoice for Juan, paint the kitchen, 2200.”"
+  };
+  var lang = "es";
+  function setLang(l) {
+    lang = l;
+    document.documentElement.lang = l;
+    document.querySelectorAll("[data-es]").forEach(function (el) { el.textContent = el.getAttribute("data-" + l); });
+    document.getElementById("lang-es").setAttribute("aria-pressed", l === "es");
+    document.getElementById("lang-en").setAttribute("aria-pressed", l === "en");
+    try { localStorage.setItem("loro-lang", l); } catch (e) {}
+    restartDemo();
+  }
+  document.getElementById("lang-es").addEventListener("click", function () { setLang("es"); });
+  document.getElementById("lang-en").addEventListener("click", function () { setLang("en"); });
+
+  // Nav border once the page scrolls
+  var nav = document.getElementById("nav");
+  addEventListener("scroll", function () { nav.classList.toggle("scrolled", scrollY > 8); }, { passive: true });
+
+  // The demo: the sentence types out, then the invoice appears. Repeats.
+  var said = document.getElementById("said");
+  var invoice = document.getElementById("invoice");
+  var timer = null;
+  function restartDemo() {
+    clearTimeout(timer);
+    var text = lines[lang];
+    if (reduce) { said.textContent = text; invoice.classList.remove("hide"); return; }
+    var i = 0;
+    said.textContent = "";
+    invoice.classList.add("hide");
+    (function tick() {
+      i++;
+      said.textContent = text.slice(0, i);
+      if (i < text.length) { timer = setTimeout(tick, 45 + Math.random() * 40); return; }
+      timer = setTimeout(function () {
+        invoice.classList.remove("hide");
+        timer = setTimeout(restartDemo, 5200);
+      }, 450);
+    })();
+  }
+
+  // Videos: play only on screen. The flight plays through, fades, and takes off again.
+  var vuela = document.getElementById("vuela");
+  function fly() {
+    vuela.classList.remove("out");
+    vuela.currentTime = 0;
+    var p = vuela.play(); if (p && p.catch) p.catch(function () {});
+  }
+  vuela.addEventListener("timeupdate", function () {
+    if (vuela.duration && vuela.currentTime > vuela.duration - 0.5) vuela.classList.add("out");
+  });
+  vuela.addEventListener("ended", function () { setTimeout(function () { if (vuela.dataset.seen === "1") fly(); }, 700); });
+
+  var vids = Array.prototype.slice.call(document.querySelectorAll("video[data-auto], #hola"));
+  if (reduce) {
+    vids.concat([vuela]).forEach(function (v) { v.removeAttribute("autoplay"); v.pause(); });
+  } else if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        var v = e.target;
+        if (v === vuela) {
+          if (e.isIntersecting && vuela.dataset.seen !== "1") { vuela.dataset.seen = "1"; fly(); }
+          else if (!e.isIntersecting) { vuela.dataset.seen = "0"; vuela.pause(); }
+          return;
+        }
+        if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } else v.pause();
+      });
+    }, { threshold: 0.35 });
+    vids.concat([vuela]).forEach(function (v) { io.observe(v); });
+  }
+
+  var saved = null;
+  try { saved = localStorage.getItem("loro-lang"); } catch (e) {}
+  if (saved === "en") setLang("en"); else restartDemo();
+})();
+</script>

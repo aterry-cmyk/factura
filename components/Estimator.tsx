@@ -441,9 +441,9 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
       {body}
       {error && <p className="note bad" role="alert">{error}</p>}
       <div className="row est-nav">
-        {step > 0 && <button type="button" className="btn ghost" onClick={() => go(-1)} disabled={busy}>← {t.back}</button>}
+        {step > 0 && <button type="button" className="btn ghost" onClick={() => go(-1)} disabled={busy} aria-busy={busy || undefined}>← {t.back}</button>}
         <span className="grow" />
-        {key !== "result" && <button type="button" className="btn secondary" onClick={() => go(1)} disabled={busy} data-testid="est-next">{busy ? t.reading : `${key === "photo" ? t.readPhoto : t.next} →`}</button>}
+        {key !== "result" && <button type="button" className="btn secondary" onClick={() => go(1)} disabled={busy} aria-busy={busy || undefined} data-testid="est-next">{busy ? t.reading : `${key === "photo" ? t.readPhoto : t.next} →`}</button>}
       </div>
     </section>
   );

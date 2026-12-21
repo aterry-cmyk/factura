@@ -2,7 +2,7 @@ import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { recordCosts } from "@/lib/ai/costs";
 import { getBurden, listWorkers } from "@/lib/costs-store";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { getProject } from "@/lib/projects-store";
 import { routeCtx } from "@/lib/session";
@@ -29,6 +29,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!result.ok) return fail(result.error === "nothing_found" ? "nothing_found" : "parse_failed", result.error === "nothing_found" ? 422 : 502);
     return Response.json({ entries: result.entries });
   } catch (err) {
-    return fail("parse_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "parse_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

@@ -23,7 +23,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (errors.length) return Response.json({ error: "invalid", errors }, { status: 400 });
   const address = typeof body?.address === "string" ? body.address.trim().slice(0, 300) : "";
   const notes = typeof body?.notes === "string" ? body.notes.trim().slice(0, 2000) : "";
-  const client = await updateClient(ctx.accountId, id, { ...customer, address, notes });
+  const whatsappOk = typeof body?.whatsappOk === "boolean" ? body.whatsappOk : undefined;
+  const client = await updateClient(ctx.accountId, id, { ...customer, address, notes, whatsappOk });
   if (!client) return fail("not_found", 404);
   return Response.json({ client });
 }

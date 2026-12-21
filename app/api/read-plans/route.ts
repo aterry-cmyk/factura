@@ -1,7 +1,7 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { isPdf, MAX_PDF_BYTES, readPlans, takeoffText } from "@/lib/ai/costs";
-import { fail } from "@/lib/http";
+import { aiErrorCode, fail } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
@@ -27,6 +27,6 @@ export async function POST(req: Request) {
     if (!result.ok) return fail(result.error, result.error === "unreadable" ? 422 : 502);
     return Response.json({ summary: result.summary, lines: result.lines, text: takeoffText(result.lines) });
   } catch (err) {
-    return fail("read_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "read_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

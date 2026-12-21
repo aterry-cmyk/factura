@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { CrewSettings } from "@/components/CrewSettings";
 import { Header } from "@/components/Header";
 import { getBurden, listWorkers } from "@/lib/costs-store";
@@ -9,10 +10,11 @@ export const dynamic = "force-dynamic";
 
 export default async function CrewPage() {
   const ctx = await pageCtx();
+  if (ctx.role !== "owner") notFound();
   const [settings, workers, burden] = await Promise.all([getSettings(ctx.accountId), listWorkers(ctx.accountId), getBurden(ctx.accountId)]);
   const es = settings.lang === "es";
   return (
-    <main className="wrap">
+    <main className="wrap narrow">
       <Header lang={settings.lang} user={headerUser(ctx)} />
       <p className="small" style={{ margin: "0 0 6px" }}><Link href="/settings">← {es ? "Ajustes" : "Settings"}</Link></p>
       <h1 style={{ marginTop: 0 }}>{es ? "Cuadrilla y salarios" : "Crew and wages"}</h1>

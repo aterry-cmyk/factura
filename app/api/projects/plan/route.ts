@@ -1,7 +1,7 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { planProject } from "@/lib/ai/plan-project";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 import { getDocument, getSettings } from "@/lib/store";
 
@@ -27,6 +27,6 @@ export async function POST(req: Request) {
     if (!result.ok) return fail("plan_failed", 502, result.error);
     return Response.json({ plan: result.plan, ai: { model: result.model, promptVersion: result.promptVersion } });
   } catch (err) {
-    return fail("plan_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "plan_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

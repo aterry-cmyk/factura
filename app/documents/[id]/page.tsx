@@ -2,11 +2,15 @@ import { notFound } from "next/navigation";
 import { DocActions } from "@/components/DocActions";
 import { DocView } from "@/components/DocView";
 import { Header } from "@/components/Header";
-import { appBase } from "@/lib/deliver";
+import { appBase, clientAgreedToWhatsApp, waTemplate } from "@/lib/deliver";
+import { whatsappConfigured } from "@/lib/whatsapp/telnyx";
+import { shareText, waMeLink } from "@/lib/whatsapp/text";
+import { shareParts } from "@/lib/whatsapp/flow";
 import { publicUrl } from "@/lib/document-text";
 import { dict, statusLabel } from "@/lib/i18n";
 import { formatMoney, todayIso } from "@/lib/money";
 import { emailConfigured, smsConfigured } from "@/lib/send";
+import { isDemo } from "@/lib/demo";
 import { getDocument, getSettings, listEvents } from "@/lib/store";
 import { projectForEstimate } from "@/lib/projects-store";
 import Link from "next/link";
@@ -24,6 +28,13 @@ const EVENT_LABELS: Record<string, [string, string]> = {
   reminder_sms: ["Recordatorio por SMS a", "Reminder texted to"],
   sent_email_failed: ["Falló el correo", "Email failed"],
   sent_sms_failed: ["Falló el SMS", "Text failed"],
+  sent_whatsapp: ["Enviada por WhatsApp a", "Sent on WhatsApp to"],
+  reminder_whatsapp: ["Recordatorio por WhatsApp a", "Reminder on WhatsApp to"],
+  sent_whatsapp_failed: ["Falló el WhatsApp", "WhatsApp failed"],
+  reminder_whatsapp_failed: ["Falló el recordatorio por WhatsApp", "Reminder on WhatsApp failed"],
+  whatsapp_created: ["Hecha por WhatsApp por", "Made on WhatsApp by"],
+  shared_whatsapp: ["Enviada desde el WhatsApp de", "Sent from the WhatsApp of"],
+  client_replied_whatsapp: ["El cliente respondió por WhatsApp:", "The client replied on WhatsApp:"],
   reminder_email_failed: ["Falló el recordatorio por correo", "Reminder email failed"],
   reminder_sms_failed: ["Falló el recordatorio por SMS", "Reminder text failed"],
   paid: ["Marcada pagada", "Marked paid"],
@@ -50,7 +61,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const es = settings.lang === "es";
 
   return (
-    <main className="wrap">
+    <main className="wrap mid">
       <Header lang={settings.lang} user={headerUser(ctx)} />
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 className="grow" style={{ margin: 0 }}>
@@ -61,15 +72,24 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
       <DocActions
         doc={{ id: doc.id, kind: doc.kind, status: doc.status, customer: doc.customer, publicToken: doc.publicToken }}
         lang={settings.lang}
-        emailReady={emailConfigured()}
-        smsReady={smsConfigured()}
+        emailReady={isDemo() || emailConfigured()}
+        smsReady={isDemo() || smsConfigured()}
         publicLink={publicUrl(doc, base)}
+        whatsappShare={doc.customer.phone ? waMeLink(doc.customer.phone, shareText(shareParts(doc, base), doc.lang)) : ""}
+        whatsappLoro={Boolean(doc.customer.phone) && whatsappConfigured() && Boolean(waTemplate(doc)) && (await clientAgreedToWhatsApp(doc.id))}
       />
       {doc.kind === "estimate" && doc.status === "accepted" && (
         <p className="note" style={{ marginTop: 12 }} data-testid="project-offer">
           {projectId
             ? <>{es ? "Este estimado ya es un proyecto. " : "This estimate is already a project. "}<Link href={`/projects/${projectId}`}>{es ? "Ver el proyecto" : "View the project"}</Link></>
             : <>{es ? "Aceptado. Conviértelo en un proyecto para cobrarlo por hitos y mandar fotos del avance. " : "Accepted. Turn it into a project to invoice it by milestones and send progress photos. "}<Link className="btn small primary" href={`/projects/new?from=${doc.id}`}>{es ? "Crear proyecto" : "Create project"}</Link></>}
+        </p>
+      )}
+      {doc.status === "paid" && doc.paidVia === "online" && (
+        <p className="note" style={{ marginTop: 12 }} data-testid="receipt-line">
+          {es ? "Pagada en línea" : "Paid online"}{doc.payMethod ? ` · ${doc.payMethod === "ach" ? (es ? "cuenta bancaria" : "bank account") : es ? "tarjeta" : "card"}` : ""}
+          {doc.paidAmountCents != null ? ` · ${formatMoney(doc.paidAmountCents, settings.lang)}` : ""}
+          {doc.payMethodFeeCents > 0 ? (es ? ` · el cliente cubrió ${formatMoney(doc.payMethodFeeCents, settings.lang)} de comisión` : ` · the customer covered a ${formatMoney(doc.payMethodFeeCents, settings.lang)} fee`) : ""}
         </p>
       )}
       <div style={{ marginTop: 14 }}>

@@ -1,5 +1,5 @@
 import { fail, readJson } from "@/lib/http";
-import { routeCtx } from "@/lib/session";
+import { ownerOnly, routeCtx } from "@/lib/session";
 import { validateSetup } from "@/lib/setup";
 import { saveSetup } from "@/lib/store";
 
@@ -7,6 +7,8 @@ import { saveSetup } from "@/lib/store";
 export async function POST(req: Request) {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
+  const denied = ownerOnly(ctx);
+  if (denied) return denied;
   const checked = validateSetup(await readJson(req));
   if (!checked.ok) return Response.json({ error: "invalid", errors: checked.errors }, { status: 400 });
   try {

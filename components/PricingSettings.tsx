@@ -27,7 +27,7 @@ export function PricingSettings({ lang, markupPercent, contingencyPercent }: { l
         <label className="field"><span className="field-label">{L(lang, "Contingencia %", "Contingency %")}</span><input inputMode="decimal" value={contingency} onChange={(e) => setContingency(e.target.value)} placeholder="10" data-testid="contingency-setting" /></label>
       </div>
       {note && <p className={`note ${note.kind}`} role="status" style={{ marginTop: 8 }}>{note.text}</p>}
-      <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}><button className="btn primary" disabled={busy} data-testid="save-pricing">{L(lang, "Guardar reglas", "Save rules")}</button></div>
+      <div className="form-foot"><button className="btn secondary" disabled={busy} aria-busy={busy || undefined} data-testid="save-pricing">{L(lang, "Guardar reglas", "Save rules")}</button></div>
     </form>
   );
 }

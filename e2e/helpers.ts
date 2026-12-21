@@ -15,8 +15,10 @@ export const db = () => postgres(process.env.TEST_DATABASE_URL!, { max: 1, onnot
  */
 export async function resetDb(opts: { onboarded?: boolean; admin?: boolean; settings?: Record<string, unknown> } = {}): Promise<string> {
   const sql = db();
+  // The schema re-adds older usage checks before the newest one: clear kinds they don't know first.
+  await sql.unsafe(`do $$ begin if to_regclass('usage_events') is not null then delete from usage_events where kind in ('whatsapp','transcribe_seconds'); end if; end $$`);
   await sql.unsafe(readFileSync("db/schema.sql", "utf8"));
-  await sql`truncate price_lookups, project_costs, project_budgets, workers, project_events, project_photos, checklist_items, milestones, projects, events, documents, customers, usage_events, sessions, auth_tokens, auth_attempts, memberships, users, accounts, waitlist, stripe_events restart identity cascade`;
+  await sql`truncate price_lookups, project_costs, project_budgets, workers, project_events, project_photos, checklist_items, milestones, projects, events, documents, customers, usage_events, sessions, auth_tokens, auth_attempts, memberships, users, accounts, waitlist, stripe_events, whatsapp_inbound restart identity cascade`;
   await sql`delete from settings`;
   await sql`update platform set signups_open = false`;
   const [a] = await sql`insert into accounts (name, plan) values ('', 'comped') returning id`;

@@ -2,7 +2,7 @@ import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { previewPrompt } from "@/lib/estimator/catalog";
 import { falConfigured, previewPicture } from "@/lib/estimator/images";
 import { asChoices, asKeys, asSpace, decodePhoto } from "@/lib/estimator/request";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 
 export const maxDuration = 60;
@@ -22,6 +22,6 @@ export async function POST(req: Request) {
     await recordUsage(ctx.accountId, "ai_request", 1);
     return Response.json({ url });
   } catch (err) {
-    return fail("preview_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "preview_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

@@ -1,5 +1,5 @@
 import { sql } from "./db";
-import { isPlan, isStatus, monthRange, type AccountStatus, type PlanId } from "./plans";
+import { isPlan, isStatus, monthRange, PAID_PLANS, type AccountStatus, type PlanId } from "./plans";
 
 // The platform admin's view: every account with its plan, fee and usage. Counts only; an admin
 // never sees a client's invoices or customers from here.
@@ -62,14 +62,14 @@ export interface PlatformTotals {
   accounts: number;
   trials: number;
   trialsOver: number;
-  pro: number;
+  paid: number;
   comped: number;
   suspended: number;
   monthlyRevenueCents: number;
   newThisMonth: number;
 }
 
-/** Monthly revenue counts the fee of active Pro accounts: what they've agreed to pay, not card charges. */
+/** Monthly revenue counts the fee of active paid accounts: what they've agreed to pay, not card charges. */
 export function platformTotals(rows: AccountRow[], now = Date.now()): PlatformTotals {
   const start = monthRange(new Date(now)).start;
   const active = rows.filter((r) => r.status === "active");
@@ -77,10 +77,10 @@ export function platformTotals(rows: AccountRow[], now = Date.now()): PlatformTo
     accounts: rows.length,
     trials: active.filter((r) => r.plan === "trial" && Date.parse(r.trialEndsAt) >= now).length,
     trialsOver: active.filter((r) => r.plan === "trial" && Date.parse(r.trialEndsAt) < now).length,
-    pro: active.filter((r) => r.plan === "pro").length,
+    paid: active.filter((r) => PAID_PLANS.includes(r.plan)).length,
     comped: active.filter((r) => r.plan === "comped").length,
     suspended: rows.filter((r) => r.status === "suspended").length,
-    monthlyRevenueCents: active.filter((r) => r.plan === "pro").reduce((t, r) => t + r.monthlyFeeCents, 0),
+    monthlyRevenueCents: active.filter((r) => PAID_PLANS.includes(r.plan)).reduce((t, r) => t + r.monthlyFeeCents, 0),
     newThisMonth: rows.filter((r) => r.createdAt >= start).length,
   };
 }

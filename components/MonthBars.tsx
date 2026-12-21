@@ -29,6 +29,7 @@ export function MonthBars({
   };
   const ticks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step);
 
+  const empty = series.every((s) => s.values.every((v) => v === 0));
   return (
     <figure className="chart">
       <figcaption className="chart-head">
@@ -37,6 +38,7 @@ export function MonthBars({
           {series.map((s) => <span key={s.name}><i className={`sw sw${s.color}`} />{s.name}</span>)}
         </span>
       </figcaption>
+      {empty ? <p className="muted small chart-empty">{lang === "es" ? "Todavía no hay cobros en estos meses." : "No payments in these months yet."}</p> : (
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title} className="chart-svg">
         {ticks.map((t) => (
           <g key={t}>
@@ -71,7 +73,7 @@ export function MonthBars({
             </g>
           );
         })}
-      </svg>
+      </svg>)}
       <table className="sr">
         <caption>{title}</caption>
         <thead><tr><th>{lang === "es" ? "Mes" : "Month"}</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead>

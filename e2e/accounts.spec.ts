@@ -184,7 +184,7 @@ test("the admin sees her account, moves her to Pro, pauses her, and makes a rese
   await row.getByRole("link", { name: "Techos Díaz" }).click();
   await expect(page.getByRole("heading", { name: "Techos Díaz" })).toBeVisible();
 
-  await page.getByLabel("Plan", { exact: true }).selectOption("pro");
+  await page.getByLabel("Plan", { exact: true }).selectOption("invoicing");
   await page.getByLabel("Cuota mensual (USD)").fill("29");
   await page.getByLabel("Notas de cobro").fill("Paga por Zelle el día 5");
   await page.getByRole("button", { name: "Guardar" }).click();

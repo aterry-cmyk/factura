@@ -37,7 +37,8 @@ async function linkOf(page: Page, id: string): Promise<string> {
 }
 
 test.beforeAll(async ({ request }) => {
-  await resetDb({ settings: { business_name: "Pintura Hernández" } });
+  // Method fees are off here so the amounts stay the invoice's own; e2e/change-orders.spec.ts covers the fees.
+  await resetDb({ settings: { business_name: "Pintura Hernández", ach_fee_bps: 0, card_fee_bps: 0 } });
   await request.get(`${FAKE}/_stripe?ready=0`);
 });
 
@@ -191,7 +192,7 @@ test("the dashboard: KPIs, by age, donuts, to-dos, activity, periods and type ta
   await expect(page.getByRole("heading", { name: "Tus estimados" })).toBeVisible();
 
   // Search from the top bar.
-  await page.getByPlaceholder("Buscar cliente, número o trabajo…").fill("Carlos");
+  await page.getByPlaceholder("Buscar cliente o número…").fill("Carlos");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=Carlos/);
   await expect(page.getByTestId("doc-row")).toHaveCount(1);

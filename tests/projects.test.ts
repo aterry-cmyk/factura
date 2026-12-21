@@ -42,7 +42,7 @@ describe("progress and money", () => {
   });
 
   it("sums paid, invoiced and still-to-invoice", () => {
-    expect(moneySummary([a, b, c])).toEqual({ paid: 1000, invoiced: 3000, remaining: 6000, total: 10000 });
+    expect(moneySummary([a, b, c])).toMatchObject({ initial: 10000, changes: 0, paid: 1000, invoiced: 3000, remaining: 6000, total: 10000 });
   });
 
   it("the current milestone is the first unpaid one; a milestone is invoiced once all its steps are done", () => {

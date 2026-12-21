@@ -44,6 +44,31 @@ describe("Stripe requests", () => {
     expect(p.get("cancel_url")).toBe("https://app.test/i/tok");
   });
 
+  it("with a chosen method, offers only that method and puts its fee on a line of its own; Loro's cut stays on the invoice amount", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_test_x";
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "cs_2", url: "https://checkout.test/cs_2" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await createCheckout({
+      stripeAccountId: "acct_9", docId: "doc-1", accountId: "acc-1", token: "tok", number: "F-0004", businessName: "Pintura Hernández",
+      amountCents: 180000, customerEmail: "", appUrl: "https://app.test", lang: "es", method: "ach", methodFeeCents: 1000, methodLabel: "Comisión por pago con cuenta bancaria (1%) · $10.00",
+    });
+    const p = new URLSearchParams((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(p.getAll("payment_method_types[0]")).toEqual(["us_bank_account"]);
+    expect(p.get("payment_method_types[1]")).toBeNull();
+    expect(p.get("line_items[0][price_data][unit_amount]")).toBe("180000");
+    expect(p.get("line_items[1][price_data][unit_amount]")).toBe("1000");
+    expect(p.get("line_items[1][price_data][product_data][name]")).toBe("Comisión por pago con cuenta bancaria (1%) · $10.00");
+    expect(p.get("payment_intent_data[application_fee_amount]")).toBe("1800");
+
+    await createCheckout({
+      stripeAccountId: "acct_9", docId: "doc-1", accountId: "acc-1", token: "tok", number: "F-0004", businessName: "B",
+      amountCents: 180000, customerEmail: "", appUrl: "https://app.test", lang: "en", method: "card", methodFeeCents: 0,
+    });
+    const q = new URLSearchParams((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(q.getAll("payment_method_types[0]")).toEqual(["card"]);
+    expect(q.get("line_items[1][price_data][unit_amount]")).toBeNull();
+  });
+
   it("reports Stripe's own error message", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { message: "No such account" } }), { status: 400 })));
     const r = await createCheckout({

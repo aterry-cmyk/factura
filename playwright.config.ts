@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { testPublicKeyB64 } from "./e2e/telnyx-test-key";
 
 // Browser tests: a fresh build against a local test database, with Anthropic, Resend and Twilio
 // replaced by e2e/fake-services.mjs. Needs TEST_DATABASE_URL (it's wiped).
@@ -30,6 +31,14 @@ const env = {
   FAL_KEY: "fake",
   FAL_API_URL: FAKE,
   APP_URL: "http://127.0.0.1:3100",
+  TELNYX_API_KEY: "KEY_fake",
+  TELNYX_API_BASE: FAKE,
+  // The public half of the tests' stand-in signing key (e2e/telnyx-test-key.ts).
+  TELNYX_PUBLIC_KEY: testPublicKeyB64,
+  TELNYX_WHATSAPP_NUMBER: "+14155238886",
+  TELNYX_WA_TPL_INVOICE_ES: "loro_invoice_es:es",
+  OPENAI_API_KEY: "sk-fake",
+  OPENAI_API_URL: FAKE,
 };
 
 export default defineConfig({

@@ -11,7 +11,7 @@ const doc = (over: Partial<Doc> = {}): Doc => ({
   issueDate: "2026-09-01", dueDate: "2026-09-16", reminderDays: 7,
   lateFee: { type: "flat", amountCents: 2500, graceDays: 5 }, paymentMethods: {}, notes: "", publicToken: "t",
   sentAt: null, paidAt: null, lastReminderAt: null, reminderCount: 0, createdAt: "2026-09-01T00:00:00Z",
-  acceptedAt: null, acceptedBy: "", paidVia: null, paidAmountCents: null,
+  acceptedAt: null, acceptedBy: "", paidVia: null, paidAmountCents: null, payMethod: null, payMethodFeeCents: 0,
   ...over,
 });
 

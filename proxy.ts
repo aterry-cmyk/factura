@@ -4,12 +4,14 @@ import { looksLikeToken, SESSION_COOKIE } from "@/lib/auth";
 // Next 16: `middleware` is now `proxy`. This only sends people without a session cookie to the
 // sign-in page early; every page and route checks the session in the database itself (lib/session).
 const PUBLIC = [
-  /^\/(login|signup|claim|reset|forgot)$/,
+  /^\/(login|signup|claim|reset|forgot|privacy|support)$/,
   /^\/api\/(login|signup|claim|reset)$/,
+  /^\/api\/demo\/start$/,
   /^\/i\//,
   /^\/p\//,
   /^\/api\/cron\//,
   /^\/api\/stripe\/webhook$/,
+  /^\/api\/whatsapp\/webhook$/,
   /^\/brand\//,
 ];
 

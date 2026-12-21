@@ -3,7 +3,7 @@ import { aiConfigured } from "@/lib/ai/config";
 import { searchPrices } from "@/lib/ai/costs";
 import { ownPrices, saveLookup } from "@/lib/costs-store";
 import { onebuildConfigured, searchOnebuild } from "@/lib/prices/onebuild";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
@@ -36,6 +36,6 @@ export async function POST(req: Request) {
     if (result.options.length) await saveLookup(ctx.accountId, query, result.options);
     return Response.json({ own, rates, options: result.options, search: "ok", feed: feed ? (feed.ok ? "ok" : feed.error) : "setup", foundOn: new Date().toISOString().slice(0, 10) });
   } catch (err) {
-    return fail("search_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "search_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

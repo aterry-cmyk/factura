@@ -1,5 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Baloo_2, DM_Sans } from "next/font/google";
+import { Suspense } from "react";
+import { NavProgress } from "@/components/NavProgress";
+import { NativeBridge } from "@/components/NativeBridge";
 import "./globals.css";
 
 const display = Baloo_2({ subsets: ["latin"], weight: ["600", "700", "800"], variable: "--font-display", display: "swap" });
@@ -16,6 +19,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f5f8f3" },
     { media: "(prefers-color-scheme: dark)", color: "#0e1712" },
@@ -25,7 +29,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className={`${display.variable} ${body.variable}`}>
-      <body>{children}</body>
+      <body>
+        <Suspense fallback={null}><NavProgress /></Suspense>
+        <NativeBridge />
+        {children}
+      </body>
     </html>
   );
 }

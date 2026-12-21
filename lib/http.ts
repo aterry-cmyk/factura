@@ -16,3 +16,12 @@ export async function readJson(req: Request): Promise<unknown> {
 export function clientIp(req: Request): string {
   return (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim().slice(0, 64) || "local";
 }
+
+/**
+ * A short code for what went wrong with an AI call, when the owner can act on it: "ai_key" means
+ * the provider rejected our key (set up in the deployment, not in the app). Anything else is null.
+ */
+export function aiErrorCode(err: unknown): "ai_key" | null {
+  const status = (err as { status?: unknown })?.status;
+  return status === 401 || status === 403 ? "ai_key" : null;
+}

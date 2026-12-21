@@ -71,6 +71,11 @@ export async function adminPageCtx(): Promise<Ctx> {
   return ctx;
 }
 
+/** For routes only the account's owner may use (the team, the business's settings and payments). */
+export function ownerOnly(ctx: Ctx): Response | null {
+  return ctx.role === "owner" ? null : fail("owner_only", 403);
+}
+
 /** For routes: `const ctx = await routeCtx(); if (ctx instanceof Response) return ctx;` */
 export async function routeCtx(opts: { admin?: boolean } = {}): Promise<Ctx | Response> {
   const ctx = await getCtx();

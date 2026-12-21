@@ -14,11 +14,11 @@ export default async function ClientsPage() {
   const lang = settings.lang;
   const es = lang === "es";
   return (
-    <main className="wrap">
+    <main className="wrap mid">
       <Header lang={lang} user={headerUser(ctx)} />
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 className="grow" style={{ margin: 0 }}>{es ? "Clientes" : "Clients"}</h1>
-        <Link className="btn primary" href="/projects/new">{es ? "Nuevo proyecto" : "New project"}</Link>
+        <Link className="btn" href="/projects/new">{es ? "Nuevo proyecto" : "New project"}</Link>
       </div>
       {clients.length === 0 ? (
         <section className="card"><p style={{ margin: 0 }}>{es ? "Los clientes aparecen aquí en cuanto haces una factura, un estimado o un proyecto para alguien." : "Clients appear here as soon as you make an invoice, an estimate or a project for someone."}</p></section>

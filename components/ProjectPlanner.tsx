@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatMoney, parseMoney } from "@/lib/money";
 import { MAX_MILESTONES, MIN_MILESTONES, splitAmounts, templatePlan, type PlanMilestone, type PlanSource } from "@/lib/projects";
 import type { Customer, Lang } from "@/lib/types";
-import { blockMessage } from "@/lib/plans";
+import type { LoroDraft } from "@/components/LoroChat";
+import { aiSetupMessage, blockMessage } from "@/lib/plans";
 
 const L = (lang: Lang, es: string, en: string) => (lang === "es" ? es : en);
 
@@ -34,6 +35,28 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
   const [error, setError] = useState("");
 
   const totalCents = parseMoney(totalText);
+
+  // The Loro chat beside the form: it reads what's typed here when asked, and a plan it proposes
+  // lands in the form exactly like the button's does — the owner still edits and saves it.
+  useEffect(() => {
+    function publish() {
+      const detail: LoroDraft = { name, description, totalCents, estimateId: estimate?.id ?? null };
+      window.dispatchEvent(new CustomEvent("loro:draft", { detail }));
+    }
+    function onPlan(e: CustomEvent<PlanMilestone[]>) {
+      setPlan(e.detail);
+      setPlanSource("ai");
+      setAi(null);
+      setError("");
+    }
+    publish();
+    window.addEventListener("loro:draft-request", publish);
+    window.addEventListener("loro:plan", onPlan);
+    return () => {
+      window.removeEventListener("loro:draft-request", publish);
+      window.removeEventListener("loro:plan", onPlan);
+    };
+  }, [name, description, totalCents, estimate?.id]);
   const shares = plan.map((m) => m.sharePercent);
   const amounts = totalCents != null ? splitAmounts(totalCents, shares) : [];
   const shareSum = Math.round(shares.reduce((a, b) => a + b, 0) * 100) / 100;
@@ -56,7 +79,7 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
     const code = json.error ?? "";
     setError(
       res?.status === 402 ? (blockMessage(code, lang) ?? "")
-      : code === "ai_setup" ? L(lang, "Loro no está conectado todavía (falta la clave de IA). Usa el plan estándar y edítalo.", "Loro isn't connected yet (the AI key is missing). Use the standard plan and edit it.")
+      : aiSetupMessage(code, lang) ? `${aiSetupMessage(code, lang)} ${L(lang, "Usa el plan estándar y edítalo.", "Use the standard plan and edit it.")}`
       : code === "empty" ? L(lang, "Escribe el nombre o una descripción del trabajo primero.", "Write the job's name or a description first.")
       : L(lang, "Loro no pudo proponer un plan. Intenta de nuevo o usa el plan estándar.", "Loro couldn't propose a plan. Try again or use the standard plan."),
     );
@@ -156,7 +179,7 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
           {L(lang, "Cada hito es un pago del cliente cuando ese trabajo está hecho. Loro propone el orden, los porcentajes y la lista de pasos; tú decides.", "Each milestone is a payment the customer makes when that work is done. Loro proposes the order, the shares and the steps; you decide.")}
         </p>
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <button type="button" className="btn primary" onClick={propose} disabled={busy !== null || !aiReady} data-testid="propose-plan">
+          <button type="button" className="btn primary" onClick={propose} disabled={busy !== null || !aiReady} aria-busy={busy === "plan" || undefined} data-testid="propose-plan">
             {busy === "plan" ? L(lang, "Loro está planeando…", "Loro is planning…") : L(lang, "Que Loro proponga el plan", "Have Loro propose the plan")}
           </button>
           <button type="button" className="btn" onClick={useTemplate} disabled={busy !== null} data-testid="template-plan">
@@ -204,14 +227,13 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
             </span>
           </div>
         )}
+        {error && <p className="note bad" role="alert" style={{ marginTop: 12 }}>{error}</p>}
+        <div className="form-foot">
+          <button className="btn primary" disabled={busy !== null || plan.length === 0} aria-busy={busy === "save" || undefined} data-testid="create-project">
+            {busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Crear proyecto", "Create project")}
+          </button>
+        </div>
       </section>
-
-      {error && <p className="note bad" role="alert">{error}</p>}
-      <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button className="btn primary" disabled={busy !== null || plan.length === 0} data-testid="create-project">
-          {busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Crear proyecto", "Create project")}
-        </button>
-      </div>
     </form>
   );
 }

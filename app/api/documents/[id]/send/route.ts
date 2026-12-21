@@ -10,7 +10,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
   const body = (await readJson(req)) as { channel?: unknown } | null;
-  const channel = body?.channel === "sms" ? "sms" : body?.channel === "email" ? "email" : null;
+  const channel = body?.channel === "sms" ? "sms" : body?.channel === "email" ? "email" : body?.channel === "whatsapp" ? "whatsapp" : null;
   if (!channel) return fail("bad_channel", 400);
   const doc = await getDocument(ctx.accountId, id);
   if (!doc) return fail("not_found", 404);

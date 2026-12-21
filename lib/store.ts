@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "./db";
-import { addDays, amountDueCents, totals } from "./money";
+import { addDays, amountDueCents, totals, type MethodFees, type PayMethod } from "./money";
 import type { DocFilters } from "./doc-list";
 import type { CatalogEntry } from "./ai/prompts/parse-request";
 import type { Business, Customer, Doc, DocKind, DocStatus, LateFee, Lang, PaymentMethods, Settings } from "./types";
@@ -42,6 +42,10 @@ function toSettings(r: Row): Settings {
     stripeDetailsSubmitted: Boolean(r.stripe_details_submitted),
     markupPercent: n(r.markup_percent),
     contingencyPercent: n(r.contingency_percent),
+    achFeeBps: n(r.ach_fee_bps),
+    achFeeCapCents: n(r.ach_fee_cap_cents),
+    cardFeeBps: n(r.card_fee_bps),
+    stripeAchEnabled: Boolean(r.stripe_ach_enabled),
   };
 }
 
@@ -57,6 +61,15 @@ export async function getSettings(acct: string): Promise<Settings> {
 export async function setPricing(acct: string, v: { markupPercent: number; contingencyPercent: number }): Promise<void> {
   await sql()`update settings set markup_percent = ${v.markupPercent}, contingency_percent = ${v.contingencyPercent}, updated_at = now() where account_id = ${acct}`;
 }
+
+/** The owner's payment-method fees (lib/money.ts MethodFees): what a customer covers for paying by ACH or card. */
+export async function setPaymentFees(acct: string, v: MethodFees): Promise<void> {
+  await sql()`update settings set ach_fee_bps = ${v.ach.bps}, ach_fee_cap_cents = ${v.ach.capCents}, card_fee_bps = ${v.card.bps}, updated_at = now()
+    where account_id = ${acct}`;
+}
+
+export const methodFeesOf = (s: Pick<Settings, "achFeeBps" | "achFeeCapCents" | "cardFeeBps">): MethodFees =>
+  ({ ach: { bps: s.achFeeBps, capCents: s.achFeeCapCents }, card: { bps: s.cardFeeBps, capCents: 0 } });
 
 export async function setLang(acct: string, lang: Lang): Promise<void> {
   await sql()`update settings set lang = ${lang}, updated_at = now() where account_id = ${acct}`;
@@ -148,6 +161,8 @@ function toDoc(r: Row): Doc {
     acceptedBy: s(r.accepted_by),
     paidVia: r.paid_via === "online" ? "online" : r.paid_via === "manual" ? "manual" : null,
     paidAmountCents: r.paid_amount_cents == null ? null : n(r.paid_amount_cents),
+    payMethod: r.pay_method === "ach" ? "ach" : r.pay_method === "card" ? "card" : null,
+    payMethodFeeCents: n(r.pay_method_fee_cents),
   };
 }
 
@@ -298,7 +313,11 @@ export async function setStatus(acct: string, id: string, status: DocStatus): Pr
 export async function syncMilestoneForInvoice(invoiceId: string, status: DocStatus): Promise<void> {
   if (status === "paid") await sql()`update milestones set status = 'paid' where invoice_id = ${invoiceId}`;
   else if (status === "sent") await sql()`update milestones set status = 'invoiced' where invoice_id = ${invoiceId}`;
-  else if (status === "void") await sql()`update milestones set status = 'pending', invoice_id = null, done_at = null where invoice_id = ${invoiceId}`;
+  else if (status === "void") {
+    await sql()`update milestones set status = 'pending', invoice_id = null, done_at = null where invoice_id = ${invoiceId}`;
+    // Approved changes billed on it go back to waiting for the next milestone invoice.
+    await sql()`update change_orders set invoice_id = null, updated_at = now() where invoice_id = ${invoiceId}`;
+  }
 }
 
 /** Called only with a document already loaded for its account (or by the reminder job). */
@@ -418,13 +437,26 @@ export async function setStripeAccount(acct: string, stripeAccountId: string): P
   await sql()`update settings set stripe_account_id = ${stripeAccountId}, updated_at = now() where account_id = ${acct}`;
 }
 
-export async function setStripeStatus(acct: string, v: { chargesEnabled: boolean; detailsSubmitted: boolean }): Promise<void> {
-  await sql()`update settings set stripe_charges_enabled = ${v.chargesEnabled}, stripe_details_submitted = ${v.detailsSubmitted},
+export async function setStripeStatus(acct: string, v: { chargesEnabled: boolean; detailsSubmitted: boolean; achEnabled?: boolean }): Promise<void> {
+  const db = sql();
+  await db`update settings set stripe_charges_enabled = ${v.chargesEnabled}, stripe_details_submitted = ${v.detailsSubmitted},
+    stripe_ach_enabled = ${v.achEnabled === undefined ? db`stripe_ach_enabled` : v.achEnabled},
     updated_at = now() where account_id = ${acct}`;
 }
 
-export async function rememberCheckout(docId: string, sessionId: string): Promise<void> {
-  await sql()`update documents set stripe_session_id = ${sessionId}, updated_at = now() where id = ${docId}`;
+/** The payment page a customer was sent to, with the method they chose and the fee it carries. */
+export async function rememberCheckout(docId: string, sessionId: string, method?: PayMethod, methodFeeCents = 0): Promise<void> {
+  await sql()`update documents set stripe_session_id = ${sessionId}, pay_method = ${method ?? null}, pay_method_fee_cents = ${methodFeeCents},
+    updated_at = now() where id = ${docId}`;
+}
+
+/** The milestone an invoice bills, for the deposit card on the customer's pay screen. */
+export async function milestoneForInvoice(docId: string): Promise<{ projectName: string; milestoneName: string; position: number; count: number } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(docId)) return null;
+  const [row] = await sql()`select m.name, m.position, p.name as project_name,
+      (select count(*)::int from milestones x where x.project_id = m.project_id) as count
+    from milestones m join projects p on p.id = m.project_id where m.invoice_id = ${docId}`;
+  return row ? { projectName: s(row.project_name), milestoneName: s(row.name), position: n(row.position), count: n(row.count) } : null;
 }
 
 /**
@@ -435,8 +467,10 @@ export async function markPaidOnline(p: {
   docId: string; accountId: string; sessionId: string; paymentIntent: string | null; amountCents: number; feeCents: number;
 }): Promise<Doc | null> {
   if (!/^[0-9a-f-]{36}$/i.test(p.docId) || !/^[0-9a-f-]{36}$/i.test(p.accountId)) return null;
+  // What Stripe charged includes the method fee the customer covered; the invoice counts the rest.
   const [row] = await sql()`update documents set status = 'paid', paid_at = now(), paid_via = 'online',
-      paid_amount_cents = ${p.amountCents}, stripe_session_id = ${p.sessionId}, stripe_payment_intent = ${p.paymentIntent},
+      paid_amount_cents = greatest(0, ${p.amountCents} - case when stripe_session_id = ${p.sessionId} then pay_method_fee_cents else 0 end),
+      stripe_session_id = ${p.sessionId}, stripe_payment_intent = ${p.paymentIntent},
       updated_at = now()
     where id = ${p.docId} and account_id = ${p.accountId} and kind = 'invoice' and status = 'sent' returning *`;
   if (!row) return null;

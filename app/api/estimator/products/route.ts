@@ -4,7 +4,7 @@ import { listProducts } from "@/lib/ai/estimator";
 import { DESIGN } from "@/lib/estimator/catalog";
 import { isFalUrl } from "@/lib/estimator/images";
 import { asChoices, asSpace } from "@/lib/estimator/request";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
@@ -32,6 +32,6 @@ export async function POST(req: Request) {
     if (!result.ok) return fail("products_failed", 502);
     return Response.json({ products: result.products, notes: result.notes });
   } catch (err) {
-    return fail("products_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "products_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

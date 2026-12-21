@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Header } from "@/components/Header";
-import { NameForm, PasswordForm, SignOutOthers } from "@/components/AccountForms";
+import { DeleteAccount, NameForm, PasswordForm, SignOutOthers } from "@/components/AccountForms";
 import { monthUsage } from "@/lib/accounts";
 import { authText } from "@/lib/auth-text";
 import { PLANS, trialDaysLeft } from "@/lib/plans";
@@ -27,7 +27,7 @@ export default async function AccountPage() {
   const month = new Date().toLocaleDateString(es ? "es-US" : "en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
   return (
-    <main className="wrap">
+    <main className="wrap narrow">
       <Header lang={lang} user={headerUser(ctx)} />
       <h1>{es ? "Mi cuenta" : "My account"}</h1>
       <p className="muted" style={{ marginTop: 0 }}>{ctx.email}</p>
@@ -44,7 +44,7 @@ export default async function AccountPage() {
         ) : ctx.plan === "trial" ? (
           <p className={`note ${trialOver ? "bad" : "warn"}`} data-testid="trial-note">
             {trialOver
-              ? es ? "Tu prueba gratis terminó. Puedes ver tus facturas; para crear nuevas, tu plan tiene que pasar a Pro." : "Your free trial ended. You can see your invoices; to make new ones, your plan needs to move to Pro."
+              ? es ? "Tu prueba gratis terminó. Puedes ver tus facturas; para crear nuevas, tu plan tiene que pasar a Loro Invoicing o Loro CRM." : "Your free trial ended. You can see your invoices; to make new ones, your plan needs to move to Loro Invoicing or Loro CRM."
               : es ? `Te quedan ${days} ${days === 1 ? "día" : "días"} de prueba gratis.` : `${days} ${days === 1 ? "day" : "days"} left in your free trial.`}
           </p>
         ) : null}
@@ -77,6 +77,14 @@ export default async function AccountPage() {
         <p className="muted" style={{ margin: 0 }}>{es ? "¿Entraste en un teléfono o computadora que ya no usas? Cierra la sesión en todos menos este." : "Signed in on a phone or computer you don't use anymore? Sign out everywhere except here."}</p>
         <SignOutOthers labels={{ button: es ? "Cerrar sesión en los demás" : "Sign out everywhere else", done: es ? "Listo. Sesiones cerradas: {n}." : "Done. Sessions ended: {n}." }} />
       </section>
+
+      <section className="card stack" id="delete">
+        <h2>{es ? "Eliminar cuenta" : "Delete account"}</h2>
+        <DeleteAccount lang={lang} owner={ctx.role === "owner"} business={settings.name || ctx.accountName} />
+      </section>
+      <p className="muted small" style={{ textAlign: "center" }}>
+        <a href={es ? "/privacy" : "/privacy?lang=en"}>{es ? "Privacidad" : "Privacy"}</a> · <a href={es ? "/support" : "/support?lang=en"}>{es ? "Ayuda" : "Support"}</a>
+      </p>
     </main>
   );
 }

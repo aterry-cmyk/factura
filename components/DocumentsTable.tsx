@@ -71,9 +71,9 @@ export function DocumentsTable({ lang, docs }: { lang: Lang; docs: DocRow[] }) {
         </label>
         {picked.size > 0 && (
           <div className="row">
-            <button className="btn small" onClick={() => run("paid")} disabled={busy !== null}>{busy === "paid" ? "…" : t.bulkPaid}</button>
-            <button className="btn small" onClick={() => run("remind")} disabled={busy !== null}>{busy === "remind" ? "…" : t.bulkRemind}</button>
-            <button className="btn small danger" onClick={() => run("void")} disabled={busy !== null}>{busy === "void" ? "…" : t.bulkVoid}</button>
+            <button className="btn small" onClick={() => run("paid")} disabled={busy !== null} aria-busy={busy === "paid" || undefined}>{busy === "paid" ? "…" : t.bulkPaid}</button>
+            <button className="btn small" onClick={() => run("remind")} disabled={busy !== null} aria-busy={busy === "remind" || undefined}>{busy === "remind" ? "…" : t.bulkRemind}</button>
+            <button className="btn small danger" onClick={() => run("void")} disabled={busy !== null} aria-busy={busy === "void" || undefined}>{busy === "void" ? "…" : t.bulkVoid}</button>
           </div>
         )}
       </div>

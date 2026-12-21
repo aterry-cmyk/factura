@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { ChangeOrderDecision } from "@/components/ChangeOrderDecision";
+import { visibleToCustomer } from "@/lib/change-orders";
+import { listChangeOrders } from "@/lib/change-orders-store";
 import { formatMoney } from "@/lib/money";
 import { currentMilestone, moneySummary, percentDone } from "@/lib/projects";
 import { getProjectByToken, listPhotos } from "@/lib/projects-store";
@@ -18,11 +21,13 @@ export default async function PublicProject({ params }: { params: Promise<{ toke
   const view = await getProjectByToken(token);
   if (!view) notFound();
   const { project, milestones, items } = view;
-  const [settings, photos] = await Promise.all([getSettings(project.accountId), listPhotos(project.id)]);
+  const [settings, photos, changeOrders] = await Promise.all([getSettings(project.accountId), listPhotos(project.id), listChangeOrders(project.id)]);
   const lang = project.lang;
   const es = lang === "es";
   const percent = percentDone(milestones, items);
-  const money = moneySummary(milestones);
+  const money = moneySummary(milestones, changeOrders);
+  const changes = visibleToCustomer(changeOrders);
+  const signed = (c: number) => (c < 0 ? `−${formatMoney(-c, lang)}` : `+${formatMoney(c, lang)}`);
   const current = currentMilestone(milestones);
   const next = milestones.find((m) => m.status === "invoiced");
   const itemText = new Map(items.map((i) => [i.id, i.text]));
@@ -59,7 +64,7 @@ export default async function PublicProject({ params }: { params: Promise<{ toke
 
       <section className="card">
         <h3 style={{ marginTop: 0 }}>{es ? "Pagos" : "Payments"}</h3>
-        <table className="doc" style={{ width: "100%" }}>
+        <div className="tbl-scroll"><table className="tbl">
           <tbody>
             {milestones.map((m) => (
               <tr key={m.id}>
@@ -73,12 +78,21 @@ export default async function PublicProject({ params }: { params: Promise<{ toke
               </tr>
             ))}
           </tbody>
-          <tfoot>
+          <tfoot data-testid="customer-money">
+            {money.changes !== 0 && (
+              <>
+                <tr><td colSpan={2}>{es ? "Total inicial" : "Initial total"}</td><td style={{ textAlign: "right" }} data-testid="customer-initial">{formatMoney(money.initial, lang)}</td></tr>
+                <tr><td colSpan={2}>{es ? "Cambios aprobados" : "Approved changes"}</td><td style={{ textAlign: "right" }} data-testid="customer-changes">{signed(money.changes)}</td></tr>
+                <tr><td colSpan={2}><strong>{es ? "Total actualizado" : "Updated total"}</strong></td><td style={{ textAlign: "right" }}><strong data-testid="customer-updated">{formatMoney(money.total, lang)}</strong></td></tr>
+              </>
+            )}
             <tr><td colSpan={2}>{es ? "Pagado" : "Paid"}</td><td style={{ textAlign: "right" }}>{formatMoney(money.paid, lang)}</td></tr>
-            <tr><td colSpan={2}>{es ? "Por pagar" : "Remaining"}</td><td style={{ textAlign: "right" }}>{formatMoney(money.total - money.paid, lang)}</td></tr>
+            <tr><td colSpan={2}>{es ? "Por pagar" : "Remaining"}</td><td style={{ textAlign: "right" }} data-testid="customer-remaining">{formatMoney(money.total - money.paid, lang)}</td></tr>
           </tfoot>
-        </table>
+        </table></div>
       </section>
+
+      {changes.length > 0 && <ChangeOrderDecision lang={lang} token={token} list={changes} />}
 
       <section className="card">
         <h3 style={{ marginTop: 0 }}>{es ? "Trabajo" : "Work"}</h3>

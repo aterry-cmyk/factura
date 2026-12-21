@@ -1,0 +1,24 @@
+{
+  "appId": "com.loroai.app",
+  "appName": "Loro AI",
+  "webDir": "www",
+  "server": {
+    "url": "https://factura-eight.vercel.app",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "backgroundColor": "#f5f8f3",
+      "showSpinner": false
+    }
+  }
+}

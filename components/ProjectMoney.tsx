@@ -6,7 +6,7 @@ import type { CostDraft, ReceiptReading } from "@/lib/ai/costs";
 import { COST_CODES, codeLabel, type Budgets, type Cost, type CostCode, type Pnl, type Worker } from "@/lib/costs";
 import { formatMoney, parseMoney } from "@/lib/money";
 import type { Lang } from "@/lib/types";
-import { blockMessage } from "@/lib/plans";
+import { aiSetupMessage, blockMessage } from "@/lib/plans";
 
 const L = (lang: Lang, es: string, en: string) => (lang === "es" ? es : en);
 
@@ -31,7 +31,7 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
   const money = (c: number) => formatMoney(c, lang);
   const errorText = (res: Response | null, json: { error?: string; errors?: string[] }, fallback: string) =>
     res?.status === 402 ? (blockMessage(json.error, lang) ?? fallback)
-    : json.error === "ai_setup" ? L(lang, "Loro no está conectado todavía (falta la clave de IA). Escribe el gasto a mano.", "Loro isn't connected yet (the AI key is missing). Type the cost yourself.")
+    : aiSetupMessage(json.error, lang) ? `${aiSetupMessage(json.error, lang)} ${L(lang, "Escribe el gasto a mano.", "Type the cost yourself.")}`
     : json.errors?.length ? json.errors.join(" ") : fallback;
 
   async function saveBudgets(e: React.FormEvent) {
@@ -141,10 +141,10 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
           <div className="tile"><span className="kpi-label">{L(lang, "Gastado", "Spent")}</span><span className="tile-value" data-testid="spent">{money(pnl.spentCents)}</span></div>
           <div className="tile"><span className="kpi-label">{L(lang, "Presupuesto", "Budget")}</span><span className="tile-value">{money(pnl.budgetCents)}</span></div>
           <div className={`tile ${pnl.margin.soFarCents < 0 ? "bad" : "good"}`}><span className="kpi-label">{L(lang, "Margen hasta hoy", "Margin so far")}</span><span className="tile-value" data-testid="margin-so-far">{money(pnl.margin.soFarCents)}</span></div>
-          <div className={`tile ${pnl.margin.projectedCents < 0 ? "bad" : ""}`}><span className="kpi-label">{L(lang, "Margen proyectado", "Projected margin")}</span><span className="tile-value" data-testid="margin-projected">{money(pnl.margin.projectedCents)}{pnl.margin.projectedPercent != null ? ` · ${pnl.margin.projectedPercent}%` : ""}</span></div>
+          <div className={`tile ${pnl.margin.projectedCents < 0 ? "bad" : ""}`}><span className="kpi-label">{L(lang, "Margen proyectado", "Projected margin")}</span><span className="tile-value" data-testid="margin-projected">{money(pnl.margin.projectedCents)}</span>{pnl.margin.projectedPercent != null && <span className="kpi-sub">{pnl.margin.projectedPercent}%</span>}</div>
         </div>
         {props.signal && <p className="note warn" style={{ marginTop: 10 }} data-testid="pnl-signal">{props.signal}</p>}
-        <table className="doc" style={{ width: "100%", marginTop: 10 }}>
+        <div className="tbl-scroll" style={{ marginTop: 10 }}><table className="tbl">
           <thead><tr><th style={{ textAlign: "left" }}>{L(lang, "Tipo", "Code")}</th><th style={{ textAlign: "right" }}>{L(lang, "Estimado", "Estimated")}</th><th style={{ textAlign: "right" }}>{L(lang, "Gastado", "Spent")}</th><th style={{ textAlign: "right" }}>{L(lang, "Queda", "Remaining")}</th></tr></thead>
           <tbody>
             {pnl.rows.map((r) => (
@@ -156,7 +156,7 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
 
       <form className="card" onSubmit={saveBudgets} data-testid="budgets">
@@ -170,8 +170,8 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
             </label>
           ))}
         </div>
-        <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
-          <button className="btn primary" disabled={!budgetsDirty || busy !== null} data-testid="save-budgets">{busy === "budgets" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar presupuesto", "Save budget")}</button>
+        <div className="form-foot">
+          <button className="btn primary" disabled={!budgetsDirty || busy !== null} aria-busy={busy === "budgets" || undefined} data-testid="save-budgets">{busy === "budgets" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar presupuesto", "Save budget")}</button>
         </div>
       </form>
 
@@ -182,9 +182,9 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={2000} placeholder={L(lang, "Hoy trabajaron Pedro y Luis 8 horas, y $340 de pintura en Home Depot", "Pedro and Luis worked 8 hours today, and $340 of paint at Home Depot")} data-testid="cost-text" />
         </label>
         <div className="row" style={{ flexWrap: "wrap", marginTop: 8 }}>
-          <button type="button" className="btn primary" onClick={parse} disabled={busy !== null || !aiReady || !text.trim()} data-testid="parse-costs">{busy === "parse" ? L(lang, "Leyendo…", "Reading…") : L(lang, "Anotar", "Log it")}</button>
+          <button type="button" className="btn primary" onClick={parse} disabled={busy !== null || !aiReady || !text.trim()} aria-busy={busy === "parse" || undefined} data-testid="parse-costs">{busy === "parse" ? L(lang, "Leyendo…", "Reading…") : L(lang, "Anotar", "Log it")}</button>
           <label className="btn photo-btn">
-            {busy === "receipt" ? L(lang, "Leyendo recibo…", "Reading receipt…") : L(lang, "📷 Foto del recibo", "📷 Receipt photo")}
+            {busy === "receipt" ? L(lang, "Leyendo recibo…", "Reading receipt…") : L(lang, "Foto del recibo", "Receipt photo")}
             <input type="file" accept="image/*" capture="environment" className="sr" data-testid="receipt-photo" disabled={busy !== null || !aiReady} onChange={(e) => { const f = e.target.files?.[0]; if (f) void receipt(f); e.target.value = ""; }} />
           </label>
           <button type="button" className="btn" onClick={manual} disabled={busy !== null} data-testid="manual-cost">{L(lang, "Escribirlo a mano", "Type it")}</button>
@@ -218,7 +218,7 @@ export function ProjectMoney(props: { lang: Lang; projectId: string; budgets: Bu
               </div>
             ))}
             <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button type="button" className="btn primary" onClick={saveAll} disabled={busy !== null} data-testid="save-costs">{busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar gastos", "Save costs")}</button>
+              <button type="button" className="btn primary" onClick={saveAll} disabled={busy !== null} aria-busy={busy === "save" || undefined} data-testid="save-costs">{busy === "save" ? L(lang, "Guardando…", "Saving…") : L(lang, "Guardar gastos", "Save costs")}</button>
             </div>
           </div>
         )}

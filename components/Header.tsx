@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { DemoTour, TOUR_EVENT } from "./DemoTour";
+
+const DEMO = process.env.NEXT_PUBLIC_LORO_DEMO === "1";
+import { LoroDock } from "@/components/LoroDock";
 import { dict } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 
@@ -61,22 +65,32 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
     await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: es ? "en" : "es" }) });
     window.location.reload();
   }
+  async function resetDemo() {
+    if (!window.confirm(es ? "¿Dejar la demo como estaba? Se borra lo que cambiaste." : "Put the demo back the way it was? Your changes will be erased.")) return;
+    setBusy(true);
+    const res = await fetch("/api/demo/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reset: true, lang }) }).catch(() => null);
+    window.location.href = res?.ok ? "/" : "/login";
+  }
   async function signOut() {
     await fetch("/api/logout", { method: "POST" });
     window.location.href = "/login";
   }
 
-  const here = (p: string) => (p === "/" ? path === "/" : path.startsWith(p)) ? "page" : undefined;
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => {
+    setPending(null);
+  }, [path]);
+  const here = (p: string) => (pending ? pending === p : (p === "/" ? path === "/" : path.startsWith(p))) ? "page" : undefined;
   const initial = (user.name || user.email).trim().charAt(0).toUpperCase();
-  const rail: { href: string; label: string; d: string; filled?: boolean; show: boolean }[] = [
+  const rail: { href: string; label: string; d: string; filled?: boolean; show: boolean; phone?: boolean }[] = [
     { href: "/", label: es ? "Nueva" : "New", d: icon.home, filled: true, show: true },
     { href: "/documents", label: t.allDocs, d: icon.dash, show: true },
     { href: "/estimator", label: es ? "Estimador" : "Estimator", d: icon.spark, show: true },
     { href: "/projects", label: es ? "Proyectos" : "Projects", d: icon.projects, show: true },
     { href: "/clients", label: es ? "Clientes" : "Clients", d: icon.people, show: true },
-    { href: "/prices", label: es ? "Precios" : "Prices", d: icon.tag, show: true },
+    { href: "/prices", label: es ? "Precios" : "Prices", d: icon.tag, show: true, phone: false },
     { href: "/settings", label: t.settings, d: icon.settings, show: true },
-    { href: "/account", label: t.myAccount, d: icon.user, show: true },
+    { href: "/account", label: t.myAccount, d: icon.user, show: true, phone: false },
     { href: "/admin", label: "Admin", d: icon.admin, show: user.isAdmin },
   ];
 
@@ -90,11 +104,19 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
         {user.business && (
           <span className="tb-org"><span className="tb-label">{es ? "Negocio:" : "Business:"}</span><b>{user.business}</b></span>
         )}
+        {DEMO && (
+          <span className="tb-demo">
+            <b title={es ? "Datos de ejemplo. Nada se envía." : "Sample data. Nothing is sent."}>Demo</b>
+            <button type="button" onClick={() => window.dispatchEvent(new Event(TOUR_EVENT))}>{es ? "Recorrido" : "Tour"}</button>
+            <button type="button" onClick={resetDemo} disabled={busy} aria-busy={busy || undefined}>{es ? "Reiniciar" : "Reset"}</button>
+          </span>
+        )}
         <form className="tb-search" method="get" action="/documents" role="search">
           <label className="sr" htmlFor="tb-q">{es ? "Buscar facturas y clientes" : "Search invoices and customers"}</label>
-          <input id="tb-q" name="q" type="search" placeholder={es ? "Buscar cliente, número o trabajo…" : "Search customer, number or job…"} />
+          <input id="tb-q" name="q" type="search" placeholder={es ? "Buscar cliente o número…" : "Search customer or number…"} />
           <button type="submit" aria-label={es ? "Buscar" : "Search"}><Icon d={icon.search} /></button>
         </form>
+        <LoroDock lang={lang} />
         <details className="menu" ref={menu}>
           <summary className="avatar" aria-label={t.menu}>{initial}</summary>
           <div className="menu-panel" role="menu">
@@ -104,14 +126,15 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
             </div>
             <Link role="menuitem" href="/account">{t.myAccount}</Link>
             {user.isAdmin && <Link role="menuitem" href="/admin">{t.adminArea}</Link>}
-            <button role="menuitem" onClick={switchLang} disabled={busy}>{es ? "English" : "Español"}</button>
+            <button role="menuitem" onClick={switchLang} disabled={busy} aria-busy={busy || undefined}>{es ? "English" : "Español"}</button>
             <button role="menuitem" onClick={signOut}>{t.signOut}</button>
           </div>
         </details>
       </header>
+      {DEMO && <Suspense fallback={null}><DemoTour lang={lang} /></Suspense>}
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
         {rail.filter((r) => r.show).map((r) => (
-          <Link key={r.href} href={r.href} aria-current={here(r.href)} title={r.label}>
+          <Link key={r.href} href={r.href} aria-current={here(r.href)} title={r.label} onClick={() => setPending(r.href)} data-phone={r.phone === false ? "false" : undefined}>
             <Icon d={r.d} filled={r.filled} />
             <span>{r.label}</span>
           </Link>

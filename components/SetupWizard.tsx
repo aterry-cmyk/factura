@@ -129,7 +129,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
     <div className="setup" lang={lang}>
       {step > 0 && !done && (
         <div className="setup-top">
-          <button type="button" className="btn small ghost" onClick={() => setStep(step - 1)} disabled={busy}>← {t.back}</button>
+          <button type="button" className="btn small ghost" onClick={() => setStep(step - 1)} disabled={busy} aria-busy={busy || undefined}>← {t.back}</button>
           <span className="muted small" aria-live="polite">{t.step(step, STEPS)}</span>
         </div>
       )}
@@ -304,7 +304,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
               {logo ? <img src={logo.url} alt="" /> : <img src="/brand/loro-icon.svg" alt="" className="placeholder" />}
               <label className="btn">
                 {logo ? t.logoChange : t.logoPick}
-                <input type="file" accept="image/png,image/jpeg" className="sr" onChange={(e) => upload(e.target.files?.[0])} disabled={busy} />
+                <input type="file" accept="image/png,image/jpeg" className="sr" onChange={(e) => upload(e.target.files?.[0])} disabled={busy} aria-busy={busy || undefined} />
               </label>
             </div>
             {logoError && <p className="note bad" role="alert">{logoError}</p>}

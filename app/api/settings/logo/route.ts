@@ -1,7 +1,7 @@
 import { fail } from "@/lib/http";
 import { MAX_LOGO_BYTES, logoType } from "@/lib/logo";
 import { getLogo, setLogo } from "@/lib/store";
-import { routeCtx } from "@/lib/session";
+import { ownerOnly, routeCtx } from "@/lib/session";
 
 export async function GET() {
   const ctx = await routeCtx();
@@ -14,6 +14,8 @@ export async function GET() {
 export async function POST(req: Request) {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
+  const denied = ownerOnly(ctx);
+  if (denied) return denied;
   const form = await req.formData().catch(() => null);
   const file = form?.get("logo");
   if (!(file instanceof File)) return fail("no_file", 400);
@@ -28,6 +30,8 @@ export async function POST(req: Request) {
 export async function DELETE() {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
+  const denied = ownerOnly(ctx);
+  if (denied) return denied;
   await setLogo(ctx.accountId, null);
   return Response.json({ ok: true });
 }

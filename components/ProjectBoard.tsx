@@ -14,8 +14,12 @@ const L = (lang: Lang, es: string, en: string) => (lang === "es" ? es : en);
  * a photo per step, "invoice this milestone" when its steps are done, and the customer's link
  * with a ready-to-send update written from the numbers.
  */
-export function ProjectBoard(props: { lang: Lang; project: Project; milestones: Milestone[]; items: ChecklistItem[]; publicLink: string; invoiceBase: string; businessName: string }) {
-  const { lang, project, milestones, publicLink, invoiceBase, businessName } = props;
+export function ProjectBoard(props: {
+  lang: Lang; project: Project; milestones: Milestone[]; items: ChecklistItem[];
+  changeOrders?: { amountCents: number; status: string; invoiceId: string | null }[];
+  publicLink: string; invoiceBase: string; businessName: string;
+}) {
+  const { lang, project, milestones, publicLink, invoiceBase, businessName, changeOrders = [] } = props;
   const es = lang === "es";
   const [items, setItems] = useState(props.items);
   const [busy, setBusy] = useState<string | null>(null);
@@ -23,7 +27,7 @@ export function ProjectBoard(props: { lang: Lang; project: Project; milestones: 
   const [justDone, setJustDone] = useState<string[]>([]);
 
   const percent = percentDone(milestones, items);
-  const money = moneySummary(milestones);
+  const money = moneySummary(milestones, changeOrders);
   const current = currentMilestone(milestones);
   const nextPayment = milestones.find((m) => m.status === "invoiced");
 
@@ -141,8 +145,8 @@ export function ProjectBoard(props: { lang: Lang; project: Project; milestones: 
                         <img src={`/api/projects/${project.id}/photos/${pid}`} alt="" width={56} height={56} style={{ objectFit: "cover", borderRadius: 8 }} />
                       </a>
                     ))}
-                    <label className="btn small photo-btn">
-                      {busy === `photo-${i.id}` ? L(lang, "Subiendo…", "Uploading…") : L(lang, "📷 Foto", "📷 Photo")}
+                    <label className="btn small ghost photo-btn">
+                      {busy === `photo-${i.id}` ? L(lang, "Subiendo…", "Uploading…") : L(lang, "Foto", "Photo")}
                       <input type="file" accept="image/*" capture="environment" className="sr" data-testid="step-photo" onChange={(e) => { const f = e.target.files?.[0]; if (f) void photo(i, f); e.target.value = ""; }} disabled={busy !== null} />
                     </label>
                   </div>
@@ -152,7 +156,7 @@ export function ProjectBoard(props: { lang: Lang; project: Project; milestones: 
             </ul>
             <div className="row" style={{ flexWrap: "wrap" }}>
               {m.status === "pending" && (
-                <button className="btn primary" onClick={() => invoice(m)} disabled={!ready || busy !== null} data-testid="invoice-milestone" title={ready ? "" : L(lang, "Marca todos los pasos primero", "Tick every step first")}>
+                <button className={ready ? "btn primary" : "btn"} onClick={() => invoice(m)} disabled={!ready || busy !== null} data-testid="invoice-milestone" title={ready ? "" : L(lang, "Marca todos los pasos primero", "Tick every step first")}>
                   {busy === `inv-${m.id}` ? L(lang, "Creando factura…", "Creating invoice…") : L(lang, `Cobrar este hito · ${formatMoney(m.amountCents, lang)}`, `Invoice this milestone · ${formatMoney(m.amountCents, lang)}`)}
                 </button>
               )}
@@ -172,7 +176,7 @@ export function ProjectBoard(props: { lang: Lang; project: Project; milestones: 
           <button className="btn" onClick={() => copy(message, L(lang, "Mensaje copiado", "Message copied"))} data-testid="copy-update">{L(lang, "Copiar mensaje de avance", "Copy progress update")}</button>
           <a className="btn" href={wa} target="_blank" rel="noreferrer">WhatsApp</a>
         </div>
-        <pre className="small muted" style={{ whiteSpace: "pre-wrap", marginBottom: 0 }} data-testid="update-text">{message}</pre>
+        <pre className="small muted" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginBottom: 0 }} data-testid="update-text">{message}</pre>
       </section>
 
       {project.status === "active" && (

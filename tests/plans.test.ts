@@ -15,7 +15,7 @@ describe("plans", () => {
 
   it("stops an ended trial and a paused account, but never courtesy for usage", () => {
     expect(blockFor({ ...trial, trialEndsAt: "2026-10-01T00:00:00Z" }, NO_USAGE, "ai", NOW)).toBe("trial_over");
-    expect(blockFor({ ...trial, plan: "pro", trialEndsAt: "2026-10-01T00:00:00Z" }, NO_USAGE, "ai", NOW)).toBeNull();
+    expect(blockFor({ ...trial, plan: "invoicing", trialEndsAt: "2026-10-01T00:00:00Z" }, NO_USAGE, "ai", NOW)).toBeNull();
     expect(blockFor({ ...trial, plan: "comped", status: "suspended" }, NO_USAGE, "document", NOW)).toBe("suspended");
     expect(blockFor({ ...trial, plan: "comped" }, { ...NO_USAGE, documents: 1e6, ai: 1e6 }, "document", NOW)).toBeNull();
   });
@@ -33,8 +33,8 @@ describe("plans", () => {
 
 describe("admin billing", () => {
   it("accepts a clean edit and runs the trial to the end of the chosen day", () => {
-    const r = validateAccountChange({ plan: "pro", status: "active", trialEndsAt: "2026-11-01", monthlyFeeCents: 2900, billingEmail: " Ana@Example.com ", billingNotes: "Zelle" });
-    expect(r).toEqual({ ok: true, value: { plan: "pro", status: "active", trialEndsAt: "2026-11-01T23:59:59.000Z", monthlyFeeCents: 2900, billingEmail: "ana@example.com", billingNotes: "Zelle" } });
+    const r = validateAccountChange({ plan: "invoicing", status: "active", trialEndsAt: "2026-11-01", monthlyFeeCents: 2900, billingEmail: " Ana@Example.com ", billingNotes: "Zelle" });
+    expect(r).toEqual({ ok: true, value: { plan: "invoicing", status: "active", trialEndsAt: "2026-11-01T23:59:59.000Z", monthlyFeeCents: 2900, billingEmail: "ana@example.com", billingNotes: "Zelle" } });
   });
 
   it("names every wrong field", () => {
@@ -49,12 +49,12 @@ describe("admin billing", () => {
       monthlyFeeCents: 0, createdAt: "2026-09-01T00:00:00Z", lastActive: null, documentsThisMonth: 0, aiThisMonth: 0, documentsTotal: 0, claimed: true, ...over,
     });
     const t = platformTotals([
-      row({ plan: "pro", monthlyFeeCents: 2900 }),
-      row({ plan: "pro", monthlyFeeCents: 4900, status: "suspended" }),
+      row({ plan: "invoicing", monthlyFeeCents: 2900 }),
+      row({ plan: "invoicing", monthlyFeeCents: 4900, status: "suspended" }),
       row({ plan: "comped", monthlyFeeCents: 9999 }),
       row({}),
       row({ trialEndsAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-02T00:00:00Z" }),
     ], NOW);
-    expect(t).toEqual({ accounts: 5, trials: 1, trialsOver: 1, pro: 1, comped: 1, suspended: 1, monthlyRevenueCents: 2900, newThisMonth: 1 });
+    expect(t).toEqual({ accounts: 5, trials: 1, trialsOver: 1, paid: 1, comped: 1, suspended: 1, monthlyRevenueCents: 2900, newThisMonth: 1 });
   });
 });

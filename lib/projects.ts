@@ -103,12 +103,41 @@ export function percentDone(
   return Math.round(Math.min(1, Math.max(0, done)) * 100);
 }
 
-/** The money side at a glance: paid, invoiced and not yet paid, and still to invoice. */
-export function moneySummary(milestones: Pick<Milestone, "amountCents" | "status">[]): { paid: number; invoiced: number; remaining: number; total: number } {
-  const total = milestones.reduce((a, m) => a + m.amountCents, 0);
-  const paid = milestones.filter((m) => m.status === "paid").reduce((a, m) => a + m.amountCents, 0);
-  const invoiced = milestones.filter((m) => m.status === "invoiced").reduce((a, m) => a + m.amountCents, 0);
-  return { paid, invoiced, remaining: total - paid - invoiced, total };
+export interface MoneySummary {
+  paid: number;
+  invoiced: number;
+  remaining: number;
+  /** The contract plus approved changes: the one total every screen shows. */
+  total: number;
+  /** The milestones alone, before any change order. */
+  initial: number;
+  /** Approved change orders, positive or negative. */
+  changes: number;
+}
+
+/**
+ * The money side at a glance: paid, invoiced and not yet paid, and still to invoice. Approved
+ * change orders join the total; one billed on a milestone invoice follows that invoice's status,
+ * one not billed yet is still remaining. There is no second total anywhere.
+ */
+export function moneySummary(
+  milestones: (Pick<Milestone, "amountCents" | "status"> & { invoiceId?: string | null })[],
+  changeOrders: { amountCents: number; status: string; invoiceId: string | null }[] = [],
+): MoneySummary {
+  const initial = milestones.reduce((a, m) => a + m.amountCents, 0);
+  let paid = milestones.filter((m) => m.status === "paid").reduce((a, m) => a + m.amountCents, 0);
+  let invoiced = milestones.filter((m) => m.status === "invoiced").reduce((a, m) => a + m.amountCents, 0);
+  const statusOf = new Map(milestones.filter((m) => m.invoiceId).map((m) => [m.invoiceId as string, m.status]));
+  let changes = 0;
+  for (const c of changeOrders) {
+    if (c.status !== "approved") continue;
+    changes += c.amountCents;
+    const st = c.invoiceId ? statusOf.get(c.invoiceId) : undefined;
+    if (st === "paid") paid += c.amountCents;
+    else if (st === "invoiced") invoiced += c.amountCents;
+  }
+  const total = initial + changes;
+  return { paid, invoiced, remaining: total - paid - invoiced, total, initial, changes };
 }
 
 /** The milestone the work is on: the first one not paid, in order. */

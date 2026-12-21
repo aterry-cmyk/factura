@@ -1,6 +1,6 @@
 import { aiConfigured } from "@/lib/ai/config";
 import { cleanAnswers, parseRequest } from "@/lib/ai/parse";
-import { fail, readJson } from "@/lib/http";
+import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { catalog, getSettings } from "@/lib/store";
@@ -31,6 +31,6 @@ export async function POST(req: Request) {
     if (!result.ok) return fail("not_understood", 422, result.error);
     return Response.json(result.value);
   } catch (err) {
-    return fail("ai_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "ai_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

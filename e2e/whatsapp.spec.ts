@@ -1,0 +1,141 @@
+import { randomBytes, sign } from "node:crypto";
+import { testPrivateKey as KEY } from "./telnyx-test-key";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import { db, resetDb, signIn } from "./helpers";
+
+// WhatsApp end to end, with Telnyx and OpenAI replaced by e2e/fake-services.mjs: link a number from
+// Settings, send Loro a voice note, get the draft back, send it, and the client's WhatsApp path.
+const FAKE = "http://127.0.0.1:3199";
+const HOOK = "http://127.0.0.1:3100/api/whatsapp/webhook";
+const ME = "+17035550111";
+const JUAN = "+13015550100";
+
+
+/** A WhatsApp message to Loro's number, signed the way Telnyx signs it. */
+async function inbound(request: APIRequestContext, from: string, body: Record<string, unknown>, opts: { badSignature?: boolean } = {}) {
+  const raw = JSON.stringify({
+    data: { id: `ev_${randomBytes(8).toString("hex")}`, event_type: "message.received", record_type: "event",
+      payload: { direction: "inbound", type: "WHATSAPP", from: { phone_number: from }, to: [{ phone_number: "+14155238886" }], body } },
+  });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = sign(null, Buffer.from(`${ts}|${opts.badSignature ? raw + " " : raw}`), KEY).toString("base64");
+  return request.post(HOOK, { data: raw, headers: { "Content-Type": "application/json", "telnyx-signature-ed25519": sig, "telnyx-timestamp": ts } });
+}
+const text = (t: string) => ({ type: "text", text: { body: t } });
+
+type Call = { url: string; body: string };
+type Sent = { to: string; body: string; doc?: string; template?: { name: string; params: string[] } };
+const sentTo = async (request: APIRequestContext, to: string): Promise<Sent[]> => {
+  const calls = (await (await request.get(`${FAKE}/_calls`)).json()) as Call[];
+  return calls
+    .filter((c) => c.url === "/v2/messages/whatsapp")
+    .map((c) => JSON.parse(c.body) as { to: string; whatsapp_message: { type: string; text?: { body: string }; document?: { link: string }; template?: { name: string; components: { parameters: { text: string }[] }[] } } })
+    .filter((m) => m.to === to)
+    .map((m) => ({
+      to: m.to,
+      body: m.whatsapp_message.text?.body ?? "",
+      doc: m.whatsapp_message.document?.link,
+      template: m.whatsapp_message.template ? { name: m.whatsapp_message.template.name, params: m.whatsapp_message.template.components[0].parameters.map((p) => p.text) } : undefined,
+    }));
+};
+/** Waits for the next reply Loro sends to this number (the work runs after Twilio gets its answer). */
+async function nextReply(request: APIRequestContext, to: string, before: number, match: RegExp): Promise<Sent> {
+  let found: Sent | undefined;
+  await expect.poll(async () => {
+    found = (await sentTo(request, to)).slice(before).find((p) => match.test(p.body));
+    return Boolean(found);
+  }, { timeout: 20_000, message: `no reply matching ${match}` }).toBe(true);
+  return found!;
+}
+
+test.describe.configure({ mode: "serial" });
+
+// Other suites re-apply the schema, whose older usage check doesn't know these kinds.
+test.afterAll(async () => {
+  const sql = db();
+  await sql`delete from usage_events where kind in ('whatsapp','transcribe_seconds')`;
+  await sql.end();
+});
+
+test("link a WhatsApp, make an invoice by voice note, and send it", async ({ page, request }) => {
+  await resetDb({ settings: { business_name: "Pintura Hernández" } });
+  const sql = db();
+  const [{ id: acct }] = await sql`select id from accounts`;
+  await sql`update settings set payment_methods = ${sql.json({ zelle: { enabled: true, handle: "703-555-0199" } })} where account_id = ${acct}`;
+  await sql`insert into customers (account_id, name, phone) values (${acct}, 'Juan', ${JUAN})`;
+  await sql.end();
+  await signIn(page);
+
+  // A forged message is refused.
+  expect((await inbound(request, ME, text("hola"), { badSignature: true })).status()).toBe(403);
+  // An unknown number learns nothing about any business.
+  let before = (await sentTo(request, ME)).length;
+  expect((await inbound(request, ME, text("hola"))).status()).toBe(200);
+  const unknown = await nextReply(request, ME, before, /no está conectado/);
+  expect(unknown.body).not.toContain("Pintura");
+
+  // Settings → WhatsApp → Connect: a code and a link to Loro's number.
+  await page.goto("/settings");
+  await page.getByTestId("whatsapp-connect").click();
+  const code = (await page.getByTestId("whatsapp-code").textContent())!.trim();
+  expect(code).toMatch(/^LORO-/);
+  await expect(page.getByRole("link", { name: "Abrir WhatsApp" })).toHaveAttribute("href", `https://wa.me/14155238886?text=${encodeURIComponent(code)}`);
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text(code));
+  await expect(page.getByTestId("whatsapp-linked")).toContainText("(703) 555-0111", { timeout: 15_000 });
+  await nextReply(request, ME, before, /Listo, José/);
+
+  // A voice note → "I heard…" → the draft with its PDF and the three choices.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, { type: "audio", audio: { url: `${FAKE}/media/voice.ogg`, mime_type: "audio/ogg; codecs=opus", id: "wamid.1" } });
+  await nextReply(request, ME, before, /Escuché: "Factura para Juan, pintar la cocina 2200"/);
+  const draft = await nextReply(request, ME, before, /Factura F-0001 — Juan/);
+  expect(draft.body).toContain("1. Enviar al cliente");
+  // The PDF follows the summary.
+  const pdf = (await sentTo(request, ME)).slice(before).find((m) => m.doc);
+  expect(pdf?.doc).toMatch(/\/i\/[\w-]+\/pdf$/);
+  const s2 = db();
+  expect((await s2`select count(*)::int as n from documents`)[0].n).toBe(1);
+  await s2.end();
+
+  // "1": Juan hasn't agreed to WhatsApp from Loro's number; texts are connected, so it goes by text.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("1"));
+  await nextReply(request, ME, before, /Enviada a Juan por mensaje de texto/);
+
+  // A typed request makes a second draft; the invoice page sends it from his own WhatsApp.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("Factura para Juan, pintar la cocina 2200"));
+  await nextReply(request, ME, before, /Factura F-0002 — Juan/);
+  await page.goto("/documents");
+  await page.getByText("F-0002").first().click();
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}/);
+  const docUrl = page.url();
+  await expect(page.getByText("Hecha por WhatsApp por")).toBeVisible();
+  await expect(page.getByTestId("share-whatsapp")).toHaveAttribute("href", /^https:\/\/wa\.me\/13015550100\?text=Hola%20Juan%2C%20te%20mando%20la%20factura%20F-0002/);
+  await expect(page.getByTestId("send-whatsapp")).toHaveCount(0);
+  const [popup] = await Promise.all([page.waitForEvent("popup").catch(() => null), page.getByTestId("share-whatsapp").click()]);
+  await popup?.close();
+  await page.getByTestId("shared-mark-sent").click();
+  await expect(page.getByText("Enviada desde el WhatsApp de")).toBeVisible();
+
+  // Juan agrees to WhatsApp → Loro's number sends the approved template, and his reply is passed on.
+  const s3 = db();
+  const [c] = await s3`select id from customers where name = 'Juan'`;
+  await s3.end();
+  await page.goto(`/clients/${c.id}`);
+  await page.getByTestId("client-whatsapp-ok").check();
+  await page.getByTestId("save-client").click();
+  await expect(page.getByText("Cliente guardado.")).toBeVisible();
+  await page.goto(docUrl);
+  await page.getByTestId("send-whatsapp").click();
+  await expect(page.getByRole("status")).toContainText("✓");
+  const tpl = (await sentTo(request, JUAN)).at(-1)!;
+  expect(tpl.template?.name).toBe("loro_invoice_es");
+  expect(tpl.template?.params.slice(0, 3)).toEqual(["Juan", "Pintura Hernández", "F-0002"]);
+
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, JUAN, text("¿Puedo pagar el viernes?"));
+  const fwd = await nextReply(request, ME, before, /Juan \(F-0002\) respondió/);
+  expect(fwd.body).toContain("¿Puedo pagar el viernes?");
+});

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { PayMethod } from "./money";
 
 // Online payments with Stripe Connect (Express accounts, destination charges). Each business
 // connects its own Stripe account; the customer pays on Stripe's page; the money goes to the
@@ -63,7 +64,11 @@ export interface StripeAccount {
   id: string;
   charges_enabled: boolean;
   details_submitted: boolean;
+  /** Per capability: "active", "inactive" or "pending". Bank payments are offered only when active. */
+  capabilities?: Record<string, string>;
 }
+
+export const achEnabled = (a: Pick<StripeAccount, "capabilities">): boolean => a.capabilities?.us_bank_account_ach_payments === "active";
 
 /** A new Express account for this business, ready for Stripe's own sign-up pages. */
 export function createAccount(input: { email: string; businessName: string; accountId: string }) {
@@ -109,21 +114,33 @@ export interface CheckoutSession {
 export function createCheckout(input: {
   stripeAccountId: string; docId: string; accountId: string; token: string; number: string; businessName: string;
   amountCents: number; customerEmail: string; appUrl: string; lang: "es" | "en";
+  /** The method the customer chose on the pay screen; both are offered when none was. */
+  method?: PayMethod;
+  /** The method fee the customer covers, as its own line (never part of the invoice amount). */
+  methodFeeCents?: number;
+  methodLabel?: string;
 }) {
   const fee = feeCents(input.amountCents);
+  const methodFee = input.methodFeeCents ?? 0;
   return stripe<CheckoutSession>("POST", "/v1/checkout/sessions", {
     mode: "payment",
     locale: input.lang,
     customer_email: input.customerEmail || undefined,
-    line_items: [{
-      quantity: 1,
-      price_data: {
-        currency: "usd",
-        unit_amount: input.amountCents,
-        product_data: { name: `${input.lang === "es" ? "Factura" : "Invoice"} ${input.number} · ${input.businessName}`.slice(0, 250) },
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: input.amountCents,
+          product_data: { name: `${input.lang === "es" ? "Factura" : "Invoice"} ${input.number} · ${input.businessName}`.slice(0, 250) },
+        },
       },
-    }],
-    payment_method_types: ["card", "us_bank_account"],
+      ...(methodFee > 0 ? [{
+        quantity: 1,
+        price_data: { currency: "usd", unit_amount: methodFee, product_data: { name: (input.methodLabel || (input.lang === "es" ? "Comisión por método de pago" : "Payment method fee")).slice(0, 250) } },
+      }] : []),
+    ],
+    payment_method_types: input.method === "ach" ? ["us_bank_account"] : input.method === "card" ? ["card"] : ["card", "us_bank_account"],
     payment_intent_data: {
       application_fee_amount: fee > 0 ? fee : undefined,
       on_behalf_of: input.stripeAccountId,
@@ -133,7 +150,7 @@ export function createCheckout(input: {
     metadata: { loro_doc: input.docId, loro_account: input.accountId, loro_token: input.token },
     success_url: `${input.appUrl}/i/${input.token}?pago=ok`,
     cancel_url: `${input.appUrl}/i/${input.token}`,
-  }, `checkout-${input.docId}-${input.amountCents}-${Math.floor(Date.now() / 600_000)}`);
+  }, `checkout-${input.docId}-${input.amountCents}-${input.method ?? "any"}-${methodFee}-${Math.floor(Date.now() / 600_000)}`);
 }
 
 /**

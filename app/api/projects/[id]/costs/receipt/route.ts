@@ -2,7 +2,7 @@ import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { aiConfigured } from "@/lib/ai/config";
 import { readReceipt } from "@/lib/ai/costs";
 import { photoType } from "@/lib/ai/read-photo";
-import { fail } from "@/lib/http";
+import { aiErrorCode, fail } from "@/lib/http";
 import { MAX_PHOTO_BYTES } from "@/lib/projects";
 import { addPhoto, getProject } from "@/lib/projects-store";
 import { routeCtx } from "@/lib/session";
@@ -35,6 +35,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const photoId = await addPhoto(ctx.accountId, view.project.id, null, { bytes: Buffer.from(bytes), type });
     return Response.json({ reading: result.value, photoId });
   } catch (err) {
-    return fail("read_failed", 502, err);
+    return fail(aiErrorCode(err) ?? "read_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

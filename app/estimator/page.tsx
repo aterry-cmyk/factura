@@ -14,7 +14,7 @@ export default async function EstimatorPage() {
   const settings = await getSettings(ctx.accountId);
   if (!settings.onboarded) redirect("/welcome");
   return (
-    <main className="wrap">
+    <main className="wrap mid">
       <Header lang={settings.lang} user={headerUser(ctx)} />
       <Estimator lang={settings.lang} defaults={settings} ai={aiConfigured()} images={falConfigured()} cloudVoice={azureConfigured()} model={MODEL} />
     </main>

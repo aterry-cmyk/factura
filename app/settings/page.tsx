@@ -1,12 +1,17 @@
 import { Header } from "@/components/Header";
 import { SettingsForm } from "@/components/SettingsForm";
 import { VoiceSettings } from "@/components/VoiceSettings";
+import { WhatsAppLink } from "@/components/WhatsAppLink";
+import { transcribeConfigured } from "@/lib/transcribe";
+import { whatsappConfigured } from "@/lib/whatsapp/telnyx";
+import { linkStatus } from "@/lib/whatsapp/links";
+import { isDemo } from "@/lib/demo";
 import { aiConfigured } from "@/lib/ai/config";
 import { azureConfigured } from "@/lib/azure-speech";
 import { dict } from "@/lib/i18n";
 import { emailConfigured, smsConfigured } from "@/lib/send";
 import { getSettings, setStripeStatus } from "@/lib/store";
-import { feePercent, getAccount, stripeConfigured } from "@/lib/payments";
+import { achEnabled, feePercent, getAccount, stripeConfigured } from "@/lib/payments";
 import { PaymentsSettings } from "@/components/PaymentsSettings";
 import { PricingSettings } from "@/components/PricingSettings";
 import { onebuildConfigured } from "@/lib/prices/onebuild";
@@ -17,26 +22,45 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
   const ctx = await pageCtx();
   let s = await getSettings(ctx.accountId);
-  // Coming back from Stripe (or still waiting on it): ask Stripe where the account stands.
-  if (s.stripeAccountId && stripeConfigured() && !s.stripeReady) {
+  // Coming back from Stripe (or still waiting on it, or on bank payments): ask Stripe where the account stands.
+  if (s.stripeAccountId && stripeConfigured() && (!s.stripeReady || !s.stripeAchEnabled)) {
     const acct = await getAccount(s.stripeAccountId);
     if (acct.ok) {
-      await setStripeStatus(ctx.accountId, { chargesEnabled: acct.data.charges_enabled, detailsSubmitted: acct.data.details_submitted });
+      await setStripeStatus(ctx.accountId, { chargesEnabled: acct.data.charges_enabled, detailsSubmitted: acct.data.details_submitted, achEnabled: achEnabled(acct.data) });
       s = await getSettings(ctx.accountId);
     }
   }
   const t = dict(s.lang);
   const connections: [string, boolean, string][] = [
-    ["Asistente / Assistant (Anthropic)", aiConfigured(), "ANTHROPIC_API_KEY"],
+    [s.lang === "es" ? "Asistente (Anthropic)" : "Assistant (Anthropic)", aiConfigured(), "ANTHROPIC_API_KEY"],
     ["Email (Resend)", emailConfigured(), "RESEND_API_KEY, EMAIL_FROM"],
     ["SMS (Twilio)", smsConfigured(), "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM"],
+    ["WhatsApp (Telnyx)", whatsappConfigured(), "TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_WHATSAPP_NUMBER"],
+    [s.lang === "es" ? "Notas de voz a texto (OpenAI)" : "Voice notes to text (OpenAI)", transcribeConfigured(), "OPENAI_API_KEY"],
     [s.lang === "es" ? "Voz natural (Azure Speech)" : "Natural voice (Azure Speech)", azureConfigured(), "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION"],
     [s.lang === "es" ? "Recordatorios automáticos" : "Automatic reminders", Boolean(process.env.CRON_SECRET), "CRON_SECRET"],
     [s.lang === "es" ? "Cobros en línea (Stripe)" : "Online payments (Stripe)", stripeConfigured(), "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET"],
     [s.lang === "es" ? "Tarifas por condado (1build)" : "County cost data (1build)", onebuildConfigured(), "ONEBUILD_API_KEY"],
   ];
+  const whatsapp = <WhatsAppLink lang={s.lang} ready={whatsappConfigured() && !isDemo()} linked={await linkStatus(ctx.userId)} />;
+  if (ctx.role !== "owner") {
+    // Team members: their language and Loro's voice. The business, payments, crew and team are the owner's.
+    return (
+      <main className="wrap narrow">
+        <Header lang={s.lang} user={headerUser(ctx)} />
+        <h1>{t.settings}</h1>
+        <p className="note" data-testid="member-settings">
+          {s.lang === "es"
+            ? `Estás en el equipo de ${s.name || ctx.accountName || "este negocio"}. Los datos del negocio, los pagos, la cuadrilla y el equipo los cambia ${s.ownerName || "el dueño"}.`
+            : `You're on the team at ${s.name || ctx.accountName || "this business"}. The business details, payments, crew and team are changed by ${s.ownerName || "the owner"}.`}
+        </p>
+        {whatsapp}
+        <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} cloud={azureConfigured()} />
+      </main>
+    );
+  }
   return (
-    <main className="wrap">
+    <main className="wrap narrow">
       <Header lang={s.lang} user={headerUser(ctx)} />
       <h1>{t.settings}</h1>
       <SettingsForm
@@ -44,6 +68,18 @@ export default async function SettingsPage() {
         hasLogo={s.hasLogo}
         business={{ name: s.name, ownerName: s.ownerName, address: s.address, phone: s.phone, email: s.email, website: s.website }}
       />
+      {whatsapp}
+      {ctx.role === "owner" && (
+        <section className="card">
+          <div className="row">
+            <div className="grow">
+              <h3 style={{ margin: 0 }}>{s.lang === "es" ? "Equipo" : "Team"}</h3>
+              <p className="muted small" style={{ margin: "4px 0 0" }}>{s.lang === "es" ? "Quién entra a esta cuenta: invita a tu gente de la oficina o de la cuadrilla." : "Who signs in to this account: invite your office or crew."}</p>
+            </div>
+            <a className="btn" href="/settings/team">{s.lang === "es" ? "Abrir" : "Open"}</a>
+          </div>
+        </section>
+      )}
       <section className="card">
         <div className="row">
           <div className="grow">
@@ -57,6 +93,7 @@ export default async function SettingsPage() {
       <PaymentsSettings
         lang={s.lang} configured={stripeConfigured()} connected={Boolean(s.stripeAccountId)} ready={s.stripeReady}
         detailsSubmitted={s.stripeDetailsSubmitted} feePercent={feePercent()} owner={ctx.role === "owner"}
+        achEnabled={s.stripeAchEnabled} fees={{ achFeeBps: s.achFeeBps, achFeeCapCents: s.achFeeCapCents, cardFeeBps: s.cardFeeBps }}
       />
       <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} cloud={azureConfigured()} />
       {!ctx.isAdmin && (

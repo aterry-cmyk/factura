@@ -73,7 +73,7 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
       {field("address", t.yourAddress)}
       {field("website", "Web")}
       {msg && <p className={`note ${msg.kind}`} role="status">{msg.text}</p>}
-      <button className="btn primary" onClick={save} disabled={busy}>{t.save}</button>
+      <button className="btn secondary" onClick={save} disabled={busy} aria-busy={busy || undefined}>{t.save}</button>
     </section>
   );
 }

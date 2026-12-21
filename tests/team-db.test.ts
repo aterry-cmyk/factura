@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import postgres from "postgres";
+
+// Team logins against a real Postgres (TEST_DATABASE_URL; wiped): a team link joins the owner's
+// account and never creates another business, the plan's seats are enforced, an email with its own
+// account can't be added, and removing a member takes their sign-in and sessions with it.
+const url = process.env.TEST_DATABASE_URL;
+const suite = url ? describe : describe.skip;
+
+suite("team logins", () => {
+  const db = url ? postgres(url, { max: 1, onnotice: () => {} }) : null!;
+  let team: typeof import("@/lib/team");
+  let accounts: typeof import("@/lib/accounts");
+  let A = "";
+  let owner = "";
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = url;
+    await db.unsafe(readFileSync("db/schema.sql", "utf8"));
+    team = await import("@/lib/team");
+    accounts = await import("@/lib/accounts");
+  });
+  beforeEach(async () => {
+    await db`truncate auth_tokens, auth_attempts, sessions, memberships, users, accounts restart identity cascade`;
+    await db`delete from settings`;
+    const [a] = await db`insert into accounts (name, plan) values ('Pintura Hernández', 'crm') returning id`;
+    const [u] = await db`insert into users (email, name, password_hash) values ('jose@example.com', 'José', 'x') returning id`;
+    await db`insert into memberships (account_id, user_id, role) values (${a.id}, ${u.id}, 'owner')`;
+    await db`insert into settings (account_id, business_name) values (${a.id}, 'Pintura Hernández')`;
+    A = String(a.id);
+    owner = String(u.id);
+  });
+  afterAll(async () => {
+    await db.end();
+    const { sql } = await import("@/lib/db");
+    await sql().end();
+  });
+
+  const join = async (token: string, email: string) =>
+    accounts.signUp({ name: "Luis", email, password: "Prueba2026x", invite: token, ip: "1.2.3.4" });
+
+  it("joins the owner's account as a member, without making another business", async () => {
+    const inv = await team.createTeamInvite(A, "crm", "luis@example.com", owner);
+    if (!inv.ok) throw new Error(inv.error);
+    expect((await team.teamInvite(inv.token))?.business).toBe("Pintura Hernández");
+    const r = await join(inv.token, "luis@example.com");
+    expect(r).toMatchObject({ ok: true, accountId: A });
+    const [{ n }] = await db`select count(*)::int as n from accounts`;
+    expect(n).toBe(1);
+    const t = await team.getTeam(A, "crm");
+    expect(t.members.map((m) => [m.email, m.role])).toEqual([["jose@example.com", "owner"], ["luis@example.com", "member"]]);
+    expect(t.invites).toEqual([]);
+    // The link works once.
+    expect((await join(inv.token, "luis@example.com")).ok).toBe(false);
+  });
+
+  it("only lets the invited email use the link", async () => {
+    const inv = await team.createTeamInvite(A, "crm", "luis@example.com", owner);
+    if (!inv.ok) throw new Error(inv.error);
+    expect(await join(inv.token, "otro@example.com")).toEqual({ ok: false, error: "invite_needed" });
+  });
+
+  it("enforces the plan's logins and refuses an email that has its own account", async () => {
+    expect(await team.createTeamInvite(A, "invoicing", "luis@example.com", owner)).toEqual({ ok: false, error: "no_seats" });
+    expect(await team.createTeamInvite(A, "crm", "jose@example.com", owner)).toEqual({ ok: false, error: "email_taken" });
+    expect((await team.createTeamInvite(A, "crm", "luis@example.com", owner)).ok).toBe(true);
+    expect(await team.createTeamInvite(A, "crm", "luis@example.com", owner)).toEqual({ ok: false, error: "already_invited" });
+    for (let i = 0; i < 8; i++) expect((await team.createTeamInvite(A, "crm", `p${i}@example.com`, owner)).ok).toBe(true);
+    expect(await team.createTeamInvite(A, "crm", "one-more@example.com", owner)).toEqual({ ok: false, error: "no_seats" });
+  });
+
+  it("removes a member with their sign-in and sessions, never the owner", async () => {
+    const inv = await team.createTeamInvite(A, "crm", "luis@example.com", owner);
+    if (!inv.ok) throw new Error(inv.error);
+    const r = await join(inv.token, "luis@example.com");
+    if (!r.ok) throw new Error(r.error);
+    await db`insert into sessions (id, user_id, account_id, expires_at) values ('s1', ${r.userId}, ${A}, now() + interval '1 day')`;
+    expect(await team.removeMember(A, owner)).toBe(false);
+    expect(await team.removeMember(A, r.userId)).toBe(true);
+    expect((await db`select id from users where id = ${r.userId}`).length).toBe(0);
+    expect((await db`select id from sessions where id = 's1'`).length).toBe(0);
+  });
+
+  it("cancels a pending invite only in its own account", async () => {
+    const inv = await team.createTeamInvite(A, "crm", "luis@example.com", owner);
+    if (!inv.ok) throw new Error(inv.error);
+    const [{ id }] = (await team.getTeam(A, "crm")).invites;
+    const [other] = await db`insert into accounts (name) values ('Otro') returning id`;
+    expect(await team.cancelTeamInvite(String(other.id), id)).toBe(false);
+    expect(await team.cancelTeamInvite(A, id)).toBe(true);
+    expect(await team.teamInvite(inv.token)).toBeNull();
+  });
+});

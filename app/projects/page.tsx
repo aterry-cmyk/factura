@@ -20,7 +20,7 @@ export default async function ProjectsPage() {
   const lang = settings.lang;
   const es = lang === "es";
   return (
-    <main className="wrap">
+    <main className="wrap mid">
       <Header lang={lang} user={headerUser(ctx)} />
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 className="grow" style={{ margin: 0 }}>{es ? "Proyectos" : "Projects"}</h1>

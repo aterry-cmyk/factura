@@ -44,7 +44,7 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
         ))}
       </div>
       <section className="card" data-testid="rollup">
-        <table className="doc" style={{ width: "100%" }}>
+        <div className="tbl-scroll"><table className="tbl">
           <thead>
             <tr>
               <th style={{ textAlign: "left" }}>{labels[period][es ? 0 : 1]}</th>
@@ -66,11 +66,12 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
             ))}
             {rows.length === 0 && <tr><td colSpan={8} className="muted">{es ? "Todavía no hay gastos ni cobros en este proyecto." : "No costs or payments on this project yet."}</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </section>
       <section className="card">
         <h3 style={{ marginTop: 0 }}>{es ? "Estimado contra real" : "Estimate against actual"}</h3>
-        <table className="doc" style={{ width: "100%" }}>
+        <div className="tbl-scroll"><table className="tbl">
+          <thead><tr><th>{es ? "Tipo de costo" : "Cost type"}</th><th className="num">{es ? "Estimado" : "Estimated"}</th><th className="num">{es ? "Gastado" : "Spent"}</th><th className="num">{es ? "% del estimado" : "% of estimate"}</th></tr></thead>
           <tbody>
             {pnl.rows.map((r) => (
               <tr key={r.code}><td>{codeLabel(r.code, lang)}</td><td style={{ textAlign: "right" }}>{money(r.estimatedCents)}</td><td style={{ textAlign: "right" }}>{money(r.spentCents)}</td><td style={{ textAlign: "right" }}>{r.percentOfEstimate != null ? `${r.percentOfEstimate}%` : "—"}</td></tr>
@@ -79,7 +80,7 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
             <tr><td><strong>{es ? "Margen hasta hoy (cobrado − gastado)" : "Margin so far (received − spent)"}</strong></td><td colSpan={3} style={{ textAlign: "right" }}><strong>{money(pnl.margin.soFarCents)}</strong></td></tr>
             <tr><td><strong>{es ? "Margen proyectado al terminar" : "Projected margin at the end"}</strong></td><td colSpan={3} style={{ textAlign: "right" }}><strong>{money(pnl.margin.projectedCents)}{pnl.margin.projectedPercent != null ? ` (${pnl.margin.projectedPercent}%)` : ""}</strong></td></tr>
           </tbody>
-        </table>
+        </table></div>
         <p className="muted small" style={{ marginBottom: 0 }}>{es ? "La proyección escala lo gastado según el avance del proyecto; con 0% de avance usa el presupuesto." : "The projection scales what was spent by how far along the project is; at 0% it uses the budget."}</p>
       </section>
     </main>

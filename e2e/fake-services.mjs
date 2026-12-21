@@ -4,7 +4,8 @@ import http from "node:http";
 
 const calls = [];
 let azureFails = false;
-let stripeReady = false; // tests flip this through /_stripe: has the business finished Stripe's sign-up? // tests flip this through /_azure to check the fallback to the device's voice
+let stripeReady = false; // tests flip this through /_stripe: has the business finished Stripe's sign-up?
+let stripeAch = true; // /_stripe?ach=0: the account can't take bank payments // tests flip this through /_azure to check the fallback to the device's voice
 const port = Number(process.env.FAKE_PORT || 3199);
 
 function answerFor(text) {
@@ -58,7 +59,8 @@ http
       if (req.url === "/_calls") return send(200, calls);
       if (req.url?.startsWith("/_stripe")) {
         stripeReady = req.url.includes("ready=1");
-        return send(200, { stripeReady });
+        stripeAch = !req.url.includes("ach=0");
+        return send(200, { stripeReady, stripeAch });
       }
       if (req.url?.startsWith("/_azure")) {
         azureFails = req.url.includes("fail=1");
@@ -103,6 +105,37 @@ http
               ],
               notes: ["Confirmar las medidas de la isla."],
             } }],
+          });
+        }
+        // Loro's chat: a plain answer that repeats a figure from the page, or a plan when asked for one
+        // on the new-project page.
+        if (String(params.system ?? "").startsWith("You are Loro")) {
+          const last = params.messages[params.messages.length - 1];
+          const asked = String(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
+          const page = /<page>\n([\s\S]*?)\n<\/page>/.exec(String(params.messages[0].content))?.[1] ?? "";
+          const canPlan = (params.tools ?? []).some((t) => t.name === "plan_project");
+          if (canPlan && /plan|hitos|anticipo/i.test(asked)) {
+            return send(200, {
+              id: "msg_fake", type: "message", role: "assistant", model: params.model, stop_reason: "tool_use", stop_sequence: null,
+              usage: { input_tokens: 400, output_tokens: 90 },
+              content: [
+                { type: "text", text: "Listo, puse el plan en el formulario: cuatro hitos con 20% de anticipo." },
+                { type: "tool_use", id: "toolu_fake", name: "plan_project", input: { milestones: [
+                  { name: "Anticipo", share_percent: 20, days: 1, steps: ["Fecha de inicio acordada"] },
+                  { name: "Demolición", share_percent: 20, days: 3, steps: ["Proteger el área", "Quitar lo viejo"] },
+                  { name: "Instalación", share_percent: 40, days: 7, steps: ["Plomería", "Azulejo", "Muebles"] },
+                  { name: "Entrega", share_percent: 20, days: 1, steps: ["Limpieza", "Recorrido final"] },
+                ] } },
+              ],
+            });
+          }
+          const contract = /contract (\$[\d,.]+)/.exec(page)?.[1];
+          const owed = /Owed on sent invoices: (\$[\d,.]+)/.exec(page)?.[1];
+          const text = contract ? `El contrato es de ${contract}. Lo que falta por cobrar lo ves en la pestaña Avance.` : owed ? `Te deben ${owed} en facturas enviadas.` : "Eso no lo tengo en esta página.";
+          return send(200, {
+            id: "msg_fake", type: "message", role: "assistant", model: params.model, stop_reason: "end_turn", stop_sequence: null,
+            usage: { input_tokens: 300, output_tokens: 30 },
+            content: [{ type: "text", text: `**${text}**` }],
           });
         }
         const toolNames = (params.tools ?? []).map((t) => t.name);
@@ -199,7 +232,10 @@ http
       // Stripe: accounts, onboarding links, dashboard links and payment pages.
       if (req.url === "/v1/accounts" && req.method === "POST") return send(200, { id: "acct_fake123", charges_enabled: false, details_submitted: false });
       if (req.url?.startsWith("/v1/accounts/") && req.url.endsWith("/login_links")) return send(200, { url: "https://connect.stripe.test/express/acct_fake123" });
-      if (req.url?.startsWith("/v1/accounts/")) return send(200, { id: "acct_fake123", charges_enabled: stripeReady, details_submitted: stripeReady });
+      if (req.url?.startsWith("/v1/accounts/")) return send(200, {
+        id: "acct_fake123", charges_enabled: stripeReady, details_submitted: stripeReady,
+        capabilities: { card_payments: stripeReady ? "active" : "inactive", transfers: stripeReady ? "active" : "inactive", us_bank_account_ach_payments: stripeReady && stripeAch ? "active" : "inactive" },
+      });
       if (req.url === "/v1/account_links") return send(200, { url: "https://connect.stripe.test/setup/acct_fake123" });
       if (req.url === "/v1/checkout/sessions") {
         const p = new URLSearchParams(body);
@@ -210,6 +246,14 @@ http
       }
       if (req.url === "/emails") return send(200, { id: "email_fake" });
       if (req.url?.includes("/Messages.json")) return send(201, { sid: "SM_fake" });
+      // OpenAI speech to text: every voice note says the same thing.
+      if (req.url === "/v1/audio/transcriptions") return send(200, { text: "Factura para Juan, pintar la cocina 2200", usage: { type: "duration", seconds: 6 } });
+      // Telnyx WhatsApp: sending, and a voice note Telnyx kept.
+      if (req.url === "/v2/messages/whatsapp") return send(200, { data: { id: "wa_fake", record_type: "message" } });
+      if (req.url?.startsWith("/media/")) {
+        res.writeHead(200, { "Content-Type": "audio/ogg" });
+        return res.end(Buffer.alloc(4000, 7));
+      }
       send(404, { error: "unknown" });
     });
   })

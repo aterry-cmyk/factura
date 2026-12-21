@@ -1,0 +1,15 @@
+<!-- Loro on the website. The clips have an almost-white background (250-254 of 255);
+     mix-blend-mode: multiply makes it disappear into a white page, so no box shows. -->
+<style>
+  .loro-video { width: 100%; max-width: 420px; height: auto; mix-blend-mode: multiply; display: block; }
+  @media (prefers-reduced-motion: reduce) { .loro-video { display: none; } .loro-still { display: block !important; } }
+</style>
+
+<!-- Waving (square). Swap the file for loro-escucho.mp4 or loro-pagada.mp4. -->
+<video class="loro-video" src="loro-hola.mp4" poster="loro-parado.png"
+       autoplay muted loop playsinline preload="metadata" aria-label="Loro, the Factura parrot, waving"></video>
+<img class="loro-still" src="loro-parado.png" alt="Loro, the Factura parrot" style="display:none; max-width:420px">
+
+<!-- Flying across (wide 16:9), good for a hero banner. -->
+<video class="loro-video" style="max-width: 900px" src="loro-vuela.mp4" poster="loro-vuela.png"
+       autoplay muted loop playsinline preload="metadata" aria-label="Loro flying with an invoice"></video>

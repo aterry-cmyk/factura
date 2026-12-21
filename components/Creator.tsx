@@ -58,7 +58,7 @@ export interface Prefill {
   ai: { model: string; promptVersion: string };
 }
 
-export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill, children }: { lang: Lang; defaults: Settings; ai: boolean; cloudVoice?: boolean; edit?: Doc; prefill?: Prefill; children?: React.ReactNode }) {
+export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = false, edit, prefill, children }: { lang: Lang; defaults: Settings; ai: boolean; cloudVoice?: boolean; cloudEars?: boolean; edit?: Doc; prefill?: Prefill; children?: React.ReactNode }) {
   const t = dict(lang);
   const [stage, setStage] = useState<Stage>(edit || prefill ? "review" : "speak");
   const [transcript, setTranscript] = useState("");
@@ -105,7 +105,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
 
   const appendHeard = useCallback((text: string) => setTranscript((prev) => (prev ? `${prev} ${text}` : text)), []);
   const locale = localeFor(defaults.country, lang);
-  const speech = useSpeech(locale, appendHeard);
+  const speech = useSpeech(locale, appendHeard, cloudEars);
   const voice = useVoice(locale, defaults.voiceOn, cloudVoice);
   const [summary, setSummary] = useState("");
 
@@ -114,7 +114,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
     speech.start();
   }
 
-  const answerSpeech = useSpeech(locale, useCallback((text: string) => setDraftAnswer((d) => (d ? `${d} ${text}` : text)), []));
+  const answerSpeech = useSpeech(locale, useCallback((text: string) => setDraftAnswer((d) => (d ? `${d} ${text}` : text)), []), cloudEars);
 
   async function parse(withAnswers?: { question: string; answer: string }[]): Promise<Parsed | null> {
     setBusy(true);
@@ -379,6 +379,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
           <button
             className={`mic${listening ? " on" : ""}`}
             onClick={listening ? speech.stop : listen}
+            disabled={speech.state === "transcribing"}
+            aria-busy={speech.state === "transcribing"}
             aria-label={listening ? t.listening : t.tapToTalk}
             data-testid="mic"
           >
@@ -387,7 +389,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
             </svg>
           </button>
         )}
-        <p className="muted small">{listening ? t.listening : speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}</p>
+        <p className="muted small">{listening ? (cloudEars ? (lang === "es" ? "Te escucho… toca otra vez cuando termines." : "Listening… tap again when you're done.") : t.listening) : speech.state === "transcribing" ? (lang === "es" ? "Escribiendo lo que dijiste…" : "Writing down what you said…") : speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}</p>
         <div style={{ textAlign: "left" }}>
           <label htmlFor="heard">{t.orType}</label>
           <textarea
@@ -402,13 +404,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
             <label className="btn photo-btn">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
               {t.fromPhoto}
-              <input ref={photoInput} type="file" accept="image/*" multiple className="sr" onChange={(e) => readPhoto(e.target.files)} disabled={busy} data-testid="photo-input" />
+              <input ref={photoInput} type="file" accept="image/*" multiple className="sr" onChange={(e) => readPhoto(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="photo-input" />
             </label>
             <span className="muted small">{t.fromPhotoHint}</span>
             <label className="btn photo-btn">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 12h8v2H8zm0 4h8v2H8z"/></svg>
               {lang === "es" ? "Desde los planos (PDF)" : "From the plans (PDF)"}
-              <input ref={plansInput} type="file" accept="application/pdf" className="sr" onChange={(e) => readPlans(e.target.files)} disabled={busy} data-testid="plans-input" />
+              <input ref={plansInput} type="file" accept="application/pdf" className="sr" onChange={(e) => readPlans(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="plans-input" />
             </label>
           </div>
         )}
@@ -416,8 +418,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
         {!ai && (
           <p className="note warn" style={{ textAlign: "left" }}>
             {lang === "es"
-              ? "El asistente necesita configuración (ANTHROPIC_API_KEY). Mientras tanto, puedes escribir los conceptos tú."
-              : "The assistant needs setup (ANTHROPIC_API_KEY). Meanwhile, you can type the items yourself."}
+              ? "Loro no está conectado todavía. Mientras tanto, puedes escribir los conceptos tú."
+              : "Loro isn't connected yet. Meanwhile, you can type the items yourself."}
           </p>
         )}
         {error && <p className="note bad" role="alert">{error}</p>}
@@ -436,14 +438,14 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
           <section className="card dialog stack" role="dialog" aria-modal="true" aria-labelledby="details-q" data-testid="details">
             <div className="row">
               <span className="muted small grow">{t.detailsTitle} · {asking + 1} {t.of} {followUps.length}</span>
-              <button className="btn small ghost" onClick={() => answerQuestion("")} disabled={busy}>{t.skip}</button>
+              <button className="btn small ghost" onClick={() => answerQuestion("")} disabled={busy} aria-busy={busy || undefined}>{t.skip}</button>
             </div>
             <div className="progress"><span style={{ width: `${((asking + 1) / followUps.length) * 100}%` }} /></div>
             <h2 id="details-q" style={{ margin: "4px 0" }}>{q.question}</h2>
             {q.options.length > 0 && (
               <div className="chips">
                 {q.options.map((o) => (
-                  <button key={o} className="chip big" onClick={() => answerQuestion(o)} disabled={busy}>{o}</button>
+                  <button key={o} className="chip big" onClick={() => answerQuestion(o)} disabled={busy} aria-busy={busy || undefined}>{o}</button>
                 ))}
               </div>
             )}
@@ -455,14 +457,14 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
                 value={draftAnswer + (answerSpeech.interim ? ` ${answerSpeech.interim}` : "")}
                 onChange={(e) => setDraftAnswer(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && draftAnswer.trim()) answerQuestion(draftAnswer); }}
-                disabled={busy}
+                disabled={busy} aria-busy={busy || undefined}
               />
               {answerSpeech.state !== "unsupported" && (
                 <button
                   className={`btn small${hearingAnswer ? " danger" : ""}`}
                   aria-label={hearingAnswer ? t.listening : t.tapToTalk}
                   onClick={() => (hearingAnswer ? answerSpeech.stop() : (voice.stop(), answerSpeech.start()))}
-                  disabled={busy}
+                  disabled={busy} aria-busy={busy || undefined}
                 >
                   🎤
                 </button>
@@ -507,7 +509,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, edit, prefill,
           )}
           {summary && defaults.voiceOn && voice.supported && voice.match !== "none" && (
             <div>
-              <button className="btn small" onClick={() => voice.speak(summary)} data-testid="listen-again">🔊 {t.listenAgain}</button>
+              <button className="btn small" onClick={() => voice.speak(summary)} data-testid="listen-again">{t.listenAgain}</button>
             </div>
           )}
           <div>

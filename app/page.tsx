@@ -1,3 +1,4 @@
+import { transcribeConfigured } from "@/lib/transcribe";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Creator } from "@/components/Creator";
@@ -24,7 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const first = settings.ownerName.split(" ")[0];
 
   return (
-    <main className="wrap">
+    <main className="wrap mid">
       <Header lang={settings.lang} user={headerUser(ctx)} />
       {!editDoc && first && <p className="muted" style={{ margin: "0 0 8px" }}>{t.hello}, {first} 👋</p>}
       <Creator
@@ -33,6 +34,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         defaults={settings}
         ai={aiConfigured()}
         cloudVoice={azureConfigured()}
+        cloudEars={transcribeConfigured()}
         edit={editDoc && editDoc.status === "draft" ? editDoc : undefined}
       >
       {!editDoc && (

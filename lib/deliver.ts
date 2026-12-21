@@ -6,9 +6,38 @@ import { emailConfigured, sendEmail, sendSms, smsConfigured } from "./send";
 import { recordUsage } from "./accounts";
 import { getLogo, markReminded, markSent, recordEvent } from "./store";
 import type { Doc } from "./types";
+import { isDemo } from "./demo";
+import { sql } from "./db";
+import { sendWhatsApp, whatsappConfigured, type WaTemplate } from "./whatsapp/telnyx";
 
-export type Channel = "email" | "sms";
-export type DeliverResult = { ok: true } | { ok: false; reason: "setup" | "no_recipient" | "closed" | "failed" };
+export type Channel = "email" | "sms" | "whatsapp";
+export type DeliverResult = { ok: true } | { ok: false; reason: "setup" | "no_recipient" | "no_consent" | "closed" | "failed" | "demo" };
+
+/**
+ * The approved WhatsApp template for this message, per kind and language: "name:language" as
+ * approved by Meta in Telnyx (e.g. "loro_invoice_es:es"). A business may only start a WhatsApp
+ * conversation with an approved template. Variables: 1 client's first name, 2 business, 3 number,
+ * 4 amount, 5 link.
+ */
+export function waTemplate(doc: Pick<Doc, "kind" | "lang">, reminder = false): Omit<WaTemplate, "params"> | null {
+  const what = reminder ? "REMINDER" : doc.kind === "invoice" ? "INVOICE" : "ESTIMATE";
+  const m = /^([a-z0-9_]{1,512}):([a-z]{2}(?:_[A-Z]{2})?)$/.exec(process.env[`TELNYX_WA_TPL_${what}_${doc.lang.toUpperCase()}`] ?? "");
+  return m ? { name: m[1], language: m[2] } : null;
+}
+
+/** Whether this document's client agreed to get WhatsApp messages from Loro's number. */
+export async function clientAgreedToWhatsApp(documentId: string): Promise<boolean> {
+  const [r] = await sql()`select c.whatsapp_ok from documents d join customers c on c.id = d.customer_id where d.id = ${documentId}`;
+  return Boolean(r?.whatsapp_ok);
+}
+
+/** WhatsApp when the client agreed and the template is approved; else email, else text. */
+export async function bestChannel(doc: Doc, reminder = false): Promise<Channel | null> {
+  if (doc.customer.phone && whatsappConfigured() && waTemplate(doc, reminder) && (await clientAgreedToWhatsApp(doc.id))) return "whatsapp";
+  if (doc.customer.email && emailConfigured()) return "email";
+  if (doc.customer.phone && smsConfigured()) return "sms";
+  return null;
+}
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -57,6 +86,8 @@ export async function deliver(
   opts: { reminder?: boolean; today?: string } = {},
 ): Promise<DeliverResult> {
   if (doc.status === "void" || doc.status === "paid") return { ok: false, reason: "closed" };
+  // The public demo never emails or texts anyone, whatever keys it has.
+  if (isDemo()) return { ok: false, reason: "demo" };
   const today = opts.today ?? todayIso();
   const kind = `${opts.reminder ? "reminder" : "sent"}_${channel}`;
   let outcome;
@@ -73,6 +104,24 @@ export async function deliver(
       attachment: { filename: `${doc.number}.pdf`, content: pdf },
     });
     if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.email);
+  } else if (channel === "whatsapp") {
+    const template = waTemplate(doc, opts.reminder);
+    if (!whatsappConfigured() || !template) return { ok: false, reason: "setup" };
+    if (!doc.customer.phone) return { ok: false, reason: "no_recipient" };
+    if (!(await clientAgreedToWhatsApp(doc.id))) return { ok: false, reason: "no_consent" };
+    outcome = await sendWhatsApp(doc.customer.phone, {
+      template: {
+        ...template,
+        params: [
+          doc.customer.name.split(" ")[0] || doc.customer.name,
+          doc.business.name,
+          doc.number,
+          formatMoney(opts.reminder ? amountDueCents(doc, today) : doc.totalCents, doc.lang),
+          publicUrl(doc, base),
+        ],
+      },
+    });
+    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.phone);
   } else {
     if (!smsConfigured()) return { ok: false, reason: "setup" };
     if (!doc.customer.phone) return { ok: false, reason: "no_recipient" };

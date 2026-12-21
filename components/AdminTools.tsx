@@ -16,7 +16,7 @@ async function call(url: string, method: string, body?: object) {
 }
 
 /** A link shown once, with a copy button and the text selectable in case copying is refused. */
-function OneTimeLink({ lang, link, note }: { lang: Lang; link: string; note: string }) {
+export function OneTimeLink({ lang, link, note }: { lang: Lang; link: string; note: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -86,7 +86,7 @@ export function SignupsToggle({ lang, open }: { lang: Lang; open: boolean }) {
         <strong>{value ? L(lang, "Cualquiera puede crear una cuenta", "Anyone can create an account") : L(lang, "Solo con invitación", "Invitation only")}</strong>
         <div className="muted small">{value ? L(lang, "La página de registro está abierta a todos.", "The sign-up page is open to everyone.") : L(lang, "Para crear una cuenta hace falta un enlace de invitación.", "Creating an account needs an invitation link.")}</div>
       </div>
-      <button className="btn small" onClick={flip} disabled={busy} data-testid="signups-toggle">
+      <button className="btn small" onClick={flip} disabled={busy} aria-busy={busy || undefined} data-testid="signups-toggle">
         {value ? L(lang, "Cerrar registro", "Close sign-ups") : L(lang, "Abrir registro", "Open sign-ups")}
       </button>
     </div>
@@ -105,7 +105,7 @@ export function ResetLinkButton({ lang, userId, email }: { lang: Lang; userId: s
   if (link) {
     return <OneTimeLink lang={lang} link={link} note={L(lang, `Para ${email}. Sirve una vez durante 48 horas; cierra su sesión en todos lados.`, `For ${email}. Works once for 48 hours; signs them out everywhere.`)} />;
   }
-  return <button className="btn small" onClick={make} disabled={busy}>{L(lang, "Enlace para cambiar contraseña", "Password reset link")}</button>;
+  return <button className="btn small" onClick={make} disabled={busy} aria-busy={busy || undefined}>{L(lang, "Enlace para cambiar contraseña", "Password reset link")}</button>;
 }
 
 export function AccountBillingForm({
@@ -139,8 +139,13 @@ export function AccountBillingForm({
       <div className="grid2">
         <div className="field">
           <label htmlFor="plan">{L(lang, "Plan", "Plan")}</label>
-          <select id="plan" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}>
-            {PLAN_IDS.map((p) => <option key={p} value={p}>{PLANS[p].name[lang]}</option>)}
+          <select id="plan" value={plan} onChange={(e) => {
+            const next = e.target.value as PlanId;
+            setPlan(next);
+            // A paid plan with no fee yet takes its list price; the admin can still change it.
+            if (PLANS[next].priceCents && !(Number(fee.replace(/[^0-9.]/g, "")) > 0)) setFee((PLANS[next].priceCents / 100).toFixed(2));
+          }}>
+            {PLAN_IDS.map((p) => <option key={p} value={p}>{PLANS[p].name[lang]}{PLANS[p].priceCents ? ` · $${PLANS[p].priceCents / 100}` : ""}</option>)}
           </select>
         </div>
         <div className="field">
@@ -168,7 +173,7 @@ export function AccountBillingForm({
         <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder={L(lang, "Ej.: paga por Zelle el día 5", "E.g. pays by Zelle on the 5th")} />
       </div>
       <div className="row">
-        <button className="btn primary" disabled={busy}>{L(lang, "Guardar", "Save")}</button>
+        <button className="btn primary" disabled={busy} aria-busy={busy || undefined}>{L(lang, "Guardar", "Save")}</button>
         {msg && <span className={msg.ok ? "muted small" : "note bad small"} role="status">{msg.text}</span>}
       </div>
     </form>

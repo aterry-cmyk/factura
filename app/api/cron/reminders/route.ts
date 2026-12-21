@@ -1,15 +1,14 @@
-import { appBase, deliver } from "@/lib/deliver";
+import { appBase, bestChannel, deliver } from "@/lib/deliver";
 import { fail } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { reminderDue } from "@/lib/reminders";
-import { emailConfigured, smsConfigured } from "@/lib/send";
 import { unpaidInvoices } from "@/lib/store";
 
 export const maxDuration = 300;
 
 /**
  * Runs once a day (vercel.json). Vercel sends "Authorization: Bearer $CRON_SECRET".
- * Each due invoice gets one reminder, by email if it has one, otherwise by text.
+ * Each due invoice gets one reminder: WhatsApp if the client agreed, else email, else text.
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -19,7 +18,8 @@ export async function GET(req: Request) {
   const results: { number: string; channel: string; ok: boolean; reason?: string }[] = [];
   for (const doc of await unpaidInvoices()) {
     if (!reminderDue(doc, today)) continue;
-    const channel = doc.customer.email && emailConfigured() ? "email" : doc.customer.phone && smsConfigured() ? "sms" : null;
+    // WhatsApp for clients who agreed to it (approved template), else email, else text.
+    const channel = await bestChannel(doc, true);
     if (!channel) {
       results.push({ number: doc.number, channel: "none", ok: false, reason: "setup" });
       continue;

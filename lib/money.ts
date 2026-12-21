@@ -71,3 +71,64 @@ export function amountDueCents(
 }
 
 export const todayIso = (): string => new Date().toISOString().slice(0, 10);
+
+// ---- Payment-method fees (the owner's settings, never hard-coded) ----
+
+export type PayMethod = "card" | "ach";
+
+/** A method's fee: basis points of the amount, with a cap in cents (0 = no cap). */
+export interface MethodFee {
+  bps: number;
+  capCents: number;
+}
+
+export interface MethodFees {
+  ach: MethodFee;
+  card: MethodFee;
+}
+
+export const MAX_FEE_BPS = 1000; // 10%
+export const MAX_FEE_CAP_CENTS = 10_000_000; // $100,000
+
+/** The fee the customer covers for paying this amount by that method: whole cents, rounded once, never above the cap. */
+export function methodFeeCents(amountCents: number, fee: MethodFee): number {
+  if (amountCents <= 0 || fee.bps <= 0) return 0;
+  const raw = Math.round((amountCents * fee.bps) / 10_000);
+  return fee.capCents > 0 ? Math.min(raw, fee.capCents) : raw;
+}
+
+export interface PaymentOption {
+  method: PayMethod;
+  feeCents: number;
+  totalCents: number;
+}
+
+/** The choices on the pay screen, ACH first when the business's Stripe account can take it. */
+export function paymentOptions(amountCents: number, fees: MethodFees, achAvailable: boolean): PaymentOption[] {
+  const out: PaymentOption[] = [];
+  if (achAvailable) out.push({ method: "ach", feeCents: methodFeeCents(amountCents, fees.ach), totalCents: amountCents + methodFeeCents(amountCents, fees.ach) });
+  out.push({ method: "card", feeCents: methodFeeCents(amountCents, fees.card), totalCents: amountCents + methodFeeCents(amountCents, fees.card) });
+  return out;
+}
+
+/** "1 %" / "2.85 %" / "0.5 %", from basis points, for the fee line. */
+export function bpsText(bps: number): string {
+  const pct = bps / 100;
+  return `${Number.isInteger(pct) ? pct : pct.toFixed(2).replace(/0$/, "")}%`;
+}
+
+/** The owner's fee settings as they come from the browser: whole basis points and cents within the limits. */
+export function validateMethodFees(raw: unknown): { ok: true; value: MethodFees } | { ok: false; errors: string[] } {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const errors: string[] = [];
+  const int = (v: unknown, max: number, key: string): number => {
+    const x = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+    if (!Number.isInteger(x) || x < 0 || x > max) errors.push(`${key}: 0 to ${max}.`);
+    return x;
+  };
+  const value: MethodFees = {
+    ach: { bps: int(r.achFeeBps, MAX_FEE_BPS, "achFeeBps"), capCents: int(r.achFeeCapCents, MAX_FEE_CAP_CENTS, "achFeeCapCents") },
+    card: { bps: int(r.cardFeeBps, MAX_FEE_BPS, "cardFeeBps"), capCents: 0 },
+  };
+  return errors.length ? { ok: false, errors } : { ok: true, value };
+}

@@ -3,7 +3,9 @@ import {
   passwordProblem, tokenId, verifyPassword,
 } from "./auth";
 import { sql } from "./db";
+import { DEMO_AI_PER_DAY, DEMO_AI_PER_VISITOR, isDemo } from "./demo";
 import { blockFor, monthRange, NO_USAGE, type Block, type MonthUsage } from "./plans";
+import { teamInvite } from "./team";
 import type { Ctx } from "./session";
 import type { Lang } from "./types";
 
@@ -89,12 +91,23 @@ export async function signUp(input: {
   if (!name) return { ok: false, error: "name_missing" };
   const problem = passwordProblem(input.password);
   if (problem) return { ok: false, error: problem };
-  const invited = await inviteEmail(input.invite);
-  if (invited !== email && !(await signupsOpen())) return { ok: false, error: "invite_needed" };
+  // A team link joins the inviter's account as a member; it never makes a new business.
+  const team = await teamInvite(input.invite);
+  if (team && team.email !== email) return { ok: false, error: "invite_needed" };
+  const invited = team ? null : await inviteEmail(input.invite);
+  if (!team && invited !== email && !(await signupsOpen())) return { ok: false, error: "invite_needed" };
   if ((await attempts(`signup:${input.ip}`, "1 hour")) >= MAX_SIGNUPS_PER_IP) return { ok: false, error: "too_many" };
   await noteAttempt(`signup:${input.ip}`);
   const hash = await hashPassword(input.password as string);
   try {
+    if (team) {
+      return await sql().begin(async (tx) => {
+        const [u] = await tx`insert into users (email, name, password_hash) values (${email}, ${name}, ${hash}) returning id`;
+        await tx`insert into memberships (account_id, user_id, role) values (${team.accountId}, ${u.id}, 'member')`;
+        await tx`update auth_tokens set used_at = now() where id = ${tokenId(input.invite as string)}`;
+        return { ok: true as const, userId: String(u.id), accountId: team.accountId };
+      });
+    }
     return await sql().begin(async (tx) => {
       const [u] = await tx`insert into users (email, name, password_hash) values (${email}, ${name}, ${hash}) returning id`;
       const [a] = await tx`insert into accounts (name, billing_email) values ('', ${email}) returning id`;
@@ -122,6 +135,35 @@ export async function changePassword(
   if (problem) return { ok: false, error: problem };
   await sql()`update users set password_hash = ${await hashPassword(next as string)} where id = ${userId}`;
   return { ok: true };
+}
+
+/**
+ * Deletes the signed-in person's account (the app stores require it inside the app). An owner
+ * deletes the whole business: its invoices, clients, projects and settings, and the sign-ins of
+ * everyone who only belonged to it. A team member deletes only their own sign-in. Needs their password.
+ */
+export async function deleteMyAccount(
+  ctx: Pick<Ctx, "userId" | "accountId" | "role">, password: unknown,
+): Promise<{ ok: true; wholeBusiness: boolean } | { ok: false; error: "wrong_password" }> {
+  const [u] = await sql()`select password_hash from users where id = ${ctx.userId}`;
+  if (!u || typeof password !== "string" || !(await verifyPassword(password, String(u.password_hash)))) {
+    return { ok: false, error: "wrong_password" };
+  }
+  await sql().begin(async (tx) => {
+    if (ctx.role === "owner") {
+      const people = await tx`select user_id from memberships where account_id = ${ctx.accountId}`;
+      await tx`delete from accounts where id = ${ctx.accountId}`;
+      const ids = people.map((p) => String(p.user_id));
+      if (ids.length)
+        await tx`delete from users u where u.id in ${tx(ids)} and not exists (select 1 from memberships m where m.user_id = u.id)`;
+    } else {
+      await tx`delete from memberships where account_id = ${ctx.accountId} and user_id = ${ctx.userId}`;
+      await tx`delete from users u where u.id = ${ctx.userId} and not exists (select 1 from memberships m where m.user_id = u.id)`;
+    }
+    // Their sessions on this business end with it (an owner's go with the business itself).
+    await tx`delete from sessions where user_id = ${ctx.userId} and account_id = ${ctx.accountId}`;
+  });
+  return { ok: true, wholeBusiness: ctx.role === "owner" };
 }
 
 export async function updateProfile(userId: string, name: unknown): Promise<AuthError | null> {
@@ -221,7 +263,7 @@ export async function claim(input: {
 
 // ---- Usage ----
 
-export type UsageKind = "ai_request" | "document" | "voice_chars" | "email" | "sms";
+export type UsageKind = "ai_request" | "document" | "voice_chars" | "email" | "sms" | "whatsapp" | "transcribe_seconds";
 
 export async function recordUsage(
   accountId: string, kind: UsageKind, quantity = 1, tokens: { input?: number; output?: number } = {},
@@ -254,5 +296,13 @@ export async function monthUsage(accountId: string, now = new Date()): Promise<M
 
 /** Whether this account may make one more document / AI request right now. */
 export async function blockForCtx(ctx: Pick<Ctx, "accountId" | "plan" | "status" | "trialEndsAt">, what: "document" | "ai"): Promise<Block | null> {
-  return blockFor(ctx, await monthUsage(ctx.accountId), what);
+  const usage = await monthUsage(ctx.accountId);
+  if (what === "ai" && isDemo()) {
+    // The public demo shares one AI budget: a few requests per visitor and a daily cap for everyone.
+    if (usage.ai >= DEMO_AI_PER_VISITOR) return "demo_ai";
+    const [r] = await sql()`select coalesce(sum(quantity), 0)::int as n from usage_events
+      where kind = 'ai_request' and created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`;
+    if (Number(r?.n ?? 0) >= DEMO_AI_PER_DAY) return "demo_ai";
+  }
+  return blockFor(ctx, usage, what);
 }

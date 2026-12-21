@@ -1,3 +1,5 @@
+import { changeOrderLine, changesToBill } from "./change-orders";
+import { attachChangeOrdersToInvoice, listChangeOrders } from "./change-orders-store";
 import { sql } from "./db";
 import { milestoneLine, splitAmounts, type ChecklistItem, type Milestone, type MilestoneStatus, type PlanSource, type Project, type ProjectInput, type ProjectStatus } from "./projects";
 import { createDocument, markSent, newToken, recordEvent } from "./store";
@@ -199,21 +201,26 @@ export async function listPhotos(projectId: string): Promise<{ id: string; itemI
 }
 
 /**
- * A milestone becomes an invoice: one line for its amount, sent at once so the customer's link
- * (and the Pagar button) works. The milestone remembers its invoice, and the invoice's status
- * flows back (lib/store.ts syncMilestoneForInvoice) when it is paid, voided or marked unpaid.
+ * A milestone becomes an invoice: one line for its amount, plus a line for each approved change
+ * order not billed yet, sent at once so the customer's link (and the Pagar button) works. The
+ * milestone remembers its invoice, and the invoice's status flows back (lib/store.ts
+ * syncMilestoneForInvoice) when it is paid, voided or marked unpaid.
  */
 export async function invoiceMilestone(acct: string, view: ProjectView, milestoneId: string, settings: Settings, today: string): Promise<Doc | null> {
   const { project } = view;
   const m = view.milestones.find((x) => x.id === milestoneId);
   if (!m || m.status !== "pending") return null;
   const lang: Lang = project.lang;
+  const changes = changesToBill(m.amountCents, await listChangeOrders(project.id));
   const doc = await createDocument(acct, {
     kind: "invoice",
     lang,
     customer: project.customer,
     business: { name: settings.name, ownerName: settings.ownerName, address: settings.address, phone: settings.phone, email: settings.email, website: settings.website },
-    items: [{ description: milestoneLine(project.name, m, lang), quantity: 1, unitPriceCents: m.amountCents, source: "typed" }],
+    items: [
+      { description: milestoneLine(project.name, m, lang), quantity: 1, unitPriceCents: m.amountCents, source: "typed" as const },
+      ...changes.map((c) => ({ description: changeOrderLine(c, lang), quantity: 1, unitPriceCents: c.amountCents, source: "typed" as const })),
+    ],
     state: settings.state,
     taxRate: 0,
     dueDays: settings.dueDays,
@@ -226,6 +233,7 @@ export async function invoiceMilestone(acct: string, view: ProjectView, mileston
   await markSent(doc.id);
   await sql()`update milestones set status = 'invoiced', invoice_id = ${doc.id}, done_at = coalesce(done_at, now())
     where id = ${milestoneId} and account_id = ${acct} and status = 'pending'`;
+  await attachChangeOrdersToInvoice(changes.map((c) => c.id), doc.id);
   await sql()`update projects set updated_at = now() where id = ${project.id}`;
   await recordProjectEvent(project.id, "milestone_invoiced", `${m.name} · ${doc.number}`);
   await recordEvent(doc.id, "created", `${doc.number} · ${project.name}`);
@@ -300,10 +308,14 @@ export async function adoptEstimate(acct: string, projectId: string, estimateId:
 
 // ---- Clients ----
 
-export interface Client { id: string; name: string; company: string; email: string; phone: string; address: string; notes: string; createdAt: string }
+export interface Client {
+  id: string; name: string; company: string; email: string; phone: string; address: string; notes: string; createdAt: string;
+  /** The client agreed to get WhatsApp messages from Loro's number (WhatsApp requires it). */
+  whatsappOk?: boolean;
+}
 export interface ClientCard extends Client { projects: number; documents: number; owedCents: number; paidCents: number }
 
-const toClient = (r: Row): Client => ({ id: s(r.id), name: s(r.name), company: s(r.company), email: s(r.email), phone: s(r.phone), address: s(r.address), notes: s(r.notes), createdAt: iso(r.created_at) ?? "" });
+const toClient = (r: Row): Client => ({ id: s(r.id), name: s(r.name), company: s(r.company), email: s(r.email), phone: s(r.phone), address: s(r.address), notes: s(r.notes), createdAt: iso(r.created_at) ?? "", whatsappOk: Boolean(r.whatsapp_ok) });
 
 export async function listClients(acct: string): Promise<ClientCard[]> {
   const rows = await sql()`select c.*,
@@ -323,7 +335,10 @@ export async function getClient(acct: string, id: string): Promise<Client | null
 
 export async function updateClient(acct: string, id: string, c: Omit<Client, "id" | "createdAt">): Promise<Client | null> {
   if (!isId(id)) return null;
-  const [row] = await sql()`update customers set name = ${c.name}, company = ${c.company}, email = ${c.email}, phone = ${c.phone}, address = ${c.address}, notes = ${c.notes}
+  const ok = c.whatsappOk ?? null;
+  const [row] = await sql()`update customers set name = ${c.name}, company = ${c.company}, email = ${c.email}, phone = ${c.phone}, address = ${c.address}, notes = ${c.notes},
+      whatsapp_ok = coalesce(${ok}::boolean, whatsapp_ok),
+      whatsapp_ok_at = case when ${ok}::boolean is true and not whatsapp_ok then now() when ${ok}::boolean is false then null else whatsapp_ok_at end
     where account_id = ${acct} and id = ${id} returning *`;
   if (!row) return null;
   // The name and contact on the client's open projects and drafts follow.

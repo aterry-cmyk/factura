@@ -102,7 +102,7 @@ export function Schedule(props: { lang: Lang; projectId: string; startsOn: strin
       <section className="card">
         <h3 style={{ marginTop: 0 }}>{L(lang, "Días por hito", "Days per milestone")}</h3>
         <p className="muted small">{L(lang, "Loro propuso estos días por el ritmo normal del oficio; cámbialos a los tuyos. Las fechas van una tras otra.", "Loro proposed these days from the trade's usual pace; change them to yours. The dates run one after another.")}</p>
-        <table className="doc" style={{ width: "100%" }}>
+        <div className="tbl-scroll"><table className="tbl">
           <tbody>
             {laid.map((m) => (
               <tr key={m.id}>
@@ -114,7 +114,7 @@ export function Schedule(props: { lang: Lang; projectId: string; startsOn: strin
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </div>
   );
