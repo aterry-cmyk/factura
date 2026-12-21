@@ -16,7 +16,7 @@ on:
 jobs:
   ios:
     if: inputs.platform != 'android'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     defaults: { run: { working-directory: mobile } }
     steps:
@@ -25,6 +25,12 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci
       - run: npx cap sync ios
+      # Apple only takes builds made with the newest Xcode (26 now, 27 from April 2027).
+      - name: Newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "No Xcode 26+ on this machine"; ls /Applications | grep Xcode; exit 1; }
+          sudo xcode-select -s "$X" && xcodebuild -version
       - name: App Store Connect key
         working-directory: .
         run: |
