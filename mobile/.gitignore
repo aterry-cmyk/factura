@@ -7,3 +7,6 @@ android/app/build
 android/build
 *.jks
 *.p8
+tests/out
+tests/shots
+tests/flows/flow.yaml

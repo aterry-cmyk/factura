@@ -1,0 +1,124 @@
+# Tries Loro's app on the newest iPhone simulator and the newest Android emulator before TestFlight:
+# installs the app, signs in with the sample account and photographs every screen of
+# mobile/tests/flows/walkthrough.yaml. The pictures, the run log and the OS versions are uploaded as
+# "app-check-ios" / "app-check-android". Run from GitHub → Actions → "App check" → Run workflow.
+# Secrets: LORO_TEST_EMAIL, LORO_TEST_PASSWORD (the sample account Apple's reviewer also uses).
+name: App check
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which phones
+        type: choice
+        options: [both, ios, android]
+        default: both
+      android_api:
+        description: Android API level (36 = Android 16)
+        default: "36"
+      flow_b64:
+        description: A different walk-through (base64 of a Maestro flow); empty = the standard one
+        default: ""
+
+jobs:
+  ios:
+    if: inputs.platform != 'android'
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X" && xcodebuild -version
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath $RUNNER_TEMP/dd CODE_SIGNING_ALLOWED=NO build | tail -5
+      - name: Newest iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys,re
+          d=json.load(sys.stdin)["devices"]
+          ios=[k for k in d if "iOS" in k]
+          ios.sort(key=lambda k:[int(x) for x in re.findall(r"\d+",k)])
+          best=ios[-1]
+          phones=[x for x in d[best] if x["name"].startswith("iPhone")]
+          pro=[x for x in phones if "Pro" in x["name"] and "Max" not in x["name"]] or phones
+          print(pro[-1]["udid"])')
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          mkdir -p tests/out
+          xcrun simctl list devices | grep "$UDID" | sed 's/^ *//' > tests/out/device.txt
+          xcrun simctl list runtimes | grep -i ios | tail -1 > tests/out/os-version.txt
+          xcrun simctl install "$UDID" $RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app
+          echo "udid=$UDID" >> $GITHUB_OUTPUT
+      - name: Maestro
+        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
+      - name: Walk through the app
+        working-directory: mobile/tests
+        env:
+          LORO_EMAIL: ${{ secrets.LORO_TEST_EMAIL }}
+          LORO_PASSWORD: ${{ secrets.LORO_TEST_PASSWORD }}
+          FLOW_B64: ${{ inputs.flow_b64 }}
+        run: |
+          if [ -n "$FLOW_B64" ]; then printf '%s' "$FLOW_B64" | base64 -d > flows/flow.yaml; else cp flows/walkthrough.yaml flows/flow.yaml; fi
+          mkdir -p shots out
+          "$HOME/.maestro/bin/maestro" --device ${{ steps.sim.outputs.udid }} test flows/flow.yaml --format junit --output out/report.xml \
+            --test-output-dir out/maestro -e LORO_EMAIL="$LORO_EMAIL" -e LORO_PASSWORD="$LORO_PASSWORD" 2>&1 | tee out/maestro.log || true
+          cp -r shots out/ || true
+          xcrun simctl io ${{ steps.sim.outputs.udid }} screenshot out/last-screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-check-ios, path: mobile/tests/out }
+
+  android:
+    if: inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Build the test app
+        run: cd android && ./gradlew --no-daemon assembleDebug
+      - name: Emulator acceleration
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Maestro
+        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
+      - name: Flow
+        working-directory: mobile/tests
+        env: { FLOW_B64: "${{ inputs.flow_b64 }}" }
+        run: |
+          if [ -n "$FLOW_B64" ]; then printf '%s' "$FLOW_B64" | base64 -d > flows/flow.yaml; else cp flows/walkthrough.yaml flows/flow.yaml; fi
+          mkdir -p out shots
+      - name: Walk through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LORO_EMAIL: ${{ secrets.LORO_TEST_EMAIL }}
+          LORO_PASSWORD: ${{ secrets.LORO_TEST_PASSWORD }}
+        with:
+          api-level: ${{ inputs.android_api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          working-directory: mobile/tests
+          script: ./run-android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-check-android, path: mobile/tests/out }

@@ -1,0 +1,65 @@
+# Loro's walk-through on a phone: signs in with the sample account and visits each main screen,
+# taking a picture at every step. Run by .github/workflows/app-check.yml on the newest iPhone simulator
+# and Android emulator. Steps marked optional are photographed even if a screen looks different, so one
+# broken screen doesn't hide the rest. Nothing is saved or sent: the flow only looks.
+appId: com.loroai.app
+name: Loro walk-through
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+- extendedWaitUntil:
+    visible: "Entrar"
+    timeout: 45000
+- takeScreenshot: shots/01-sign-in
+- tapOn: "Tu email"
+- inputText: ${LORO_EMAIL}
+- tapOn: "Contraseña"
+- inputText: ${LORO_PASSWORD}
+- hideKeyboard
+- tapOn: "Entrar"
+- extendedWaitUntil:
+    visible: "Tap to talk"
+    timeout: 45000
+- takeScreenshot: shots/02-home-new-invoice
+- tapOn:
+    text: "Or type it here"
+    optional: true
+- inputText: "Invoice for John Smith, interior painting, 1200"
+- hideKeyboard
+- takeScreenshot: shots/03-typing-a-request
+- tapOn: "Invoices"
+- extendedWaitUntil:
+    visible: "F-0003"
+    timeout: 30000
+- takeScreenshot: shots/04-invoices
+- tapOn: "F-0003"
+- extendedWaitUntil:
+    visible: "Carlos Ruiz"
+    timeout: 30000
+- takeScreenshot: shots/05-invoice
+- scroll
+- takeScreenshot: shots/06-invoice-actions
+- tapOn: "Projects"
+- extendedWaitUntil:
+    visible: "Bathroom remodel"
+    timeout: 30000
+- takeScreenshot: shots/07-projects
+- tapOn: "Bathroom remodel"
+- extendedWaitUntil:
+    visible: "Deposit"
+    timeout: 30000
+- takeScreenshot: shots/08-project
+- scroll
+- takeScreenshot: shots/09-project-more
+- tapOn: "Clients"
+- extendedWaitUntil:
+    visible: "Ana López"
+    timeout: 30000
+- takeScreenshot: shots/10-clients
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "WhatsApp"
+    timeout: 30000
+- takeScreenshot: shots/11-settings
