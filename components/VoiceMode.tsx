@@ -15,6 +15,8 @@ export function VoiceMode({
   heard,
   interim,
   thinking,
+  speaking = false,
+  convo = [],
   nothing,
   error,
   chosenKind,
@@ -29,6 +31,10 @@ export function VoiceMode({
   heard: string;
   interim: string;
   thinking: boolean;
+  /** Loro's voice is playing. */
+  speaking?: boolean;
+  /** The conversation so far, for the captions. */
+  convo?: { who: "loro" | "me"; text: string }[];
   nothing: string;
   error: string;
   chosenKind: DocKind | null;
@@ -43,6 +49,9 @@ export function VoiceMode({
   const orb = useRef<HTMLButtonElement>(null);
   const listening = state === "listening";
   const words = `${heard}${interim ? ` ${interim}` : ""}`.trim();
+  // Loro's last line stays on screen until he answers it.
+  const last = convo[convo.length - 1];
+  const lastLoro = last?.who === "loro" ? last.text : "";
 
   // The orb's size follows the voice. In a browser that lets us hear the level, from the microphone;
   // in the app (and on iPhone Safari, where a second microphone stream would stop the speech
@@ -56,7 +65,7 @@ export function VoiceMode({
     }
   }, [words]);
   useEffect(() => {
-    if (!listening) return;
+    if (!listening && !speaking) return;
     let raf = 0;
     let level = 0;
     let analyser: AnalyserNode | null = null;
@@ -84,6 +93,9 @@ export function VoiceMode({
         let sum = 0;
         for (const v of buf) sum += ((v - 128) / 128) ** 2;
         target = Math.max(target, Math.min(1, Math.sqrt(sum / buf.length) * 5));
+      } else if (speaking) {
+        // Loro's voice: a lively, speech-like swell.
+        target = 0.3 + 0.25 * Math.abs(Math.sin(t / 170)) * (0.6 + 0.4 * Math.sin(t / 410)) + 0.08 * Math.random();
       } else if (bump.current > 0) {
         target = Math.max(target, 0.25 + 0.55 * bump.current * (0.6 + 0.4 * Math.random()));
         bump.current = Math.max(0, bump.current - 0.06);
@@ -99,7 +111,7 @@ export function VoiceMode({
       ctx?.close().catch(() => {});
       orb.current?.style.setProperty("--lv", "0");
     };
-  }, [listening]);
+  }, [listening, speaking]);
 
   // Escape closes, like any sheet.
   useEffect(() => {
@@ -112,8 +124,10 @@ export function VoiceMode({
     };
   }, [onClose]);
 
-  const status = thinking
-    ? L("Loro está escribiendo…", "Loro is writing…")
+  const status = speaking
+    ? L("Loro está hablando · toca para interrumpir", "Loro is talking · tap to cut in")
+    : thinking
+    ? L("Loro está pensando…", "Loro is thinking…")
     : state === "transcribing"
       ? L("Escribiendo lo que dijiste…", "Writing down what you said…")
       : listening
@@ -146,27 +160,30 @@ export function VoiceMode({
         <button
           ref={orb}
           type="button"
-          className={`vm-orb${listening ? " on" : ""}${thinking || state === "transcribing" ? " think" : ""}`}
+          className={`vm-orb${listening ? " on" : ""}${speaking ? " talk" : ""}${thinking || state === "transcribing" ? " think" : ""}`}
           onClick={listening ? onDone : onTalk}
           disabled={thinking || state === "transcribing"}
-          aria-label={listening ? L("Terminé", "Done") : L("Hablar", "Talk")}
+          aria-label={listening ? L("Terminé", "Done") : speaking ? L("Interrumpir y hablar", "Cut in and talk") : L("Hablar", "Talk")}
         >
           <span className="l l0" />
           <span className="l l1" />
           <span className="l l2" />
           <span className="l l3" />
         </button>
-        {nothing ? (
+        {lastLoro && (
+          <p className={`vm-loro${speaking ? " now" : ""}`} data-testid="voice-loro" aria-live="polite">{lastLoro}</p>
+        )}
+        {nothing && !lastLoro ? (
           <div className="vm-nothing" role="alert" data-testid="voice-nothing">{nothing}</div>
-        ) : error ? (
+        ) : error && !lastLoro ? (
           <div className="vm-nothing bad" role="alert">{error}</div>
-        ) : (
+        ) : words || !lastLoro ? (
           <p className={`vm-words${words ? "" : " hint"}`} data-testid="voice-words">
             {words
               ? words.split(/\s+/).slice(-40).map((w, i) => <span key={i} className="w">{w}</span>)
               : L("Dime el trabajo como se lo dirías a tu cliente", "Say the job the way you'd tell your client")}
           </p>
-        )}
+        ) : null}
       </div>
       <div className="vm-ctl">
         <button type="button" className="vm-btn" onClick={onKeyboard} aria-label={L("Escribir", "Type")}>

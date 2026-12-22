@@ -121,7 +121,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   const [step, setStep] = useState(0);
   const [suggestions, setSuggestions] = useState<{ id: string; name: string; company: string; email: string; phone: string }[]>([]);
 
-  const appendHeard = useCallback((text: string) => setTranscript((prev) => (prev ? `${prev} ${text}` : text)), []);
+  // In the voice conversation, an answer to Loro's question goes to the answer, not the job.
+  const answering = useRef(false);
+  const appendHeard = useCallback((text: string) => {
+    const add = (prev: string) => (prev ? `${prev} ${text}` : text);
+    if (answering.current) setDraftAnswer(add);
+    else setTranscript(add);
+  }, []);
   const locale = localeFor(defaults.country, lang);
   const speech = useSpeech(locale, appendHeard, cloudEars);
   const voice = useVoice(locale, defaults.voiceOn, cloudVoice);
@@ -132,18 +138,53 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     speech.start();
   }
 
+  /**
+   * The voice conversation (like ChatGPT's): he talks, Loro notices when he stops, answers out loud,
+   * asks what's missing out loud, listens to the answer on its own, and opens the invoice when it has
+   * everything. convo is what was said, for the captions.
+   */
+  const [convo, setConvo] = useState<{ who: "loro" | "me"; text: string }[]>([]);
+  const voiceOn = useRef(false);
+  const viaVoice = useRef(false);
+  const vqs = useRef<{ list: { question: string; options: string[] }[]; i: number; given: string[] }>({ list: [], i: 0, given: [] });
+  const say = (who: "loro" | "me", text: string) => setConvo((c) => [...c.slice(-7), { who, text }]);
+  const sayTurn = useRef(0);
+  async function loroSays(text: string, then?: () => void) {
+    const turn = ++sayTurn.current;
+    say("loro", text);
+    await voice.speak(text, true);
+    // Cut off (he tapped to talk) or closed: he's already listening, or gone.
+    if (voiceOn.current && turn === sayTurn.current) then?.();
+  }
+
   function openVoice() {
     setNothing("");
     setError("");
+    setConvo([]);
+    answering.current = false;
+    viaVoice.current = false;
+    voiceOn.current = true;
+    voice.prime();
     setVoiceOpen(true);
     if (speech.state !== "listening" && speech.state !== "transcribing") listen();
   }
   const stopSpeech = speech.stop;
+  const stopVoice = voice.stop;
   const closeVoice = useCallback(() => {
+    voiceOn.current = false;
+    answering.current = false;
     stopSpeech();
+    stopVoice();
     setVoiceOpen(false);
     setNothing("");
-  }, [stopSpeech]);
+  }, [stopSpeech, stopVoice]);
+  /** The circle: while Loro talks, a tap cuts him off and listens (like ChatGPT); otherwise it listens. */
+  function talkNow() {
+    sayTurn.current++;
+    voice.stop();
+    setNothing("");
+    listen();
+  }
   function openTyping() {
     setTypeOpen(true);
     window.setTimeout(() => {
@@ -168,10 +209,32 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     }, 350);
     return () => window.clearTimeout(id);
   }, [doneAsked, speech.state]);
+  // He stopped talking: a pause after his words ends his turn (no button needed). Only where the words
+  // show up as he talks; with the recorder he taps when he's done.
+  const liveWords = `${answering.current ? draftAnswer : transcript} ${speech.interim}`.trim();
+  useEffect(() => {
+    if (!voiceOpen || speech.state !== "listening" || !speech.streams || doneAsked) return;
+    const id = window.setTimeout(voiceDone, liveWords ? 1600 : 9000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceOpen, speech.state, speech.streams, liveWords, doneAsked]);
+
   useEffect(() => {
     if (!judge) return;
+    if (answering.current) {
+      voiceAnswer(draftAnswer.trim());
+      return;
+    }
     const words = transcript.trim().split(/\s+/).filter(Boolean);
+    if (voiceOpen && words.length) say("me", transcript.trim());
     if (words.length < 3) {
+      if (voiceOpen) {
+        void loroSays(
+          words.length
+            ? lang === "es" ? "Necesito un poco más. Dime el cliente, el trabajo y el precio." : "I need a bit more. Tell me the client, the job and the price."
+            : lang === "es" ? "No te escuché. Toca el círculo y dime el cliente, el trabajo y el precio." : "I didn't hear you. Tap the circle and tell me the client, the job and the price.",
+        );
+      }
       setNothing(
         words.length
           ? lang === "es" ? `Solo escuché «${transcript.trim()}». Dime el cliente, el trabajo y el precio: «Factura para Juan, pinté la cocina, $2,200».` : `I only heard “${transcript.trim()}”. Tell me the client, the job and the price: “Invoice for Juan, painted the kitchen, $2,200.”`
@@ -231,7 +294,10 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     voice.prime();
     setNothing("");
     const p = await parse();
-    if (!p) return;
+    if (!p) {
+      if (fromVoice && voiceOn.current) void loroSays(lang === "es" ? "No te entendí. Dímelo otra vez con cada cosa y su precio." : "I didn't get that. Say it again with each thing and its price.");
+      return;
+    }
     // Something short with no client and no price ("Hola") isn't a job: say so instead of opening an
     // empty $0 invoice to review.
     if (fromVoice && !p.customerName && p.items.every((i) => !i.unitPriceCents) && transcript.trim().split(/\s+/).length < 8) {
@@ -240,7 +306,17 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
           ? `No escuché un trabajo en «${transcript.trim()}». Dime el cliente, el trabajo y el precio: «Factura para Juan, pinté la cocina, $2,200».`
           : `I didn't hear a job in “${transcript.trim()}”. Tell me the client, the job and the price: “Invoice for Juan, painted the kitchen, $2,200.”`,
       );
+      if (voiceOn.current) void loroSays(lang === "es" ? "No escuché un trabajo. Dime el cliente, el trabajo y el precio." : "I didn't hear a job. Tell me the client, the job and the price.");
       setTranscript("");
+      return;
+    }
+    viaVoice.current = fromVoice && voiceOn.current;
+    if (p.questions.length && viaVoice.current) {
+      // In the conversation, Loro asks out loud and listens for each answer.
+      setFirstPass(p);
+      setFollowUps(p.questions);
+      vqs.current = { list: p.questions, i: 0, given: p.questions.map(() => "") };
+      askVoice(0);
       return;
     }
     if (p.questions.length) {
@@ -254,6 +330,33 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       voice.speak(`${t.detailsTitle}. ${p.questions[0].question}`);
       return;
     }
+    showParsed(p);
+  }
+
+  function askVoice(i: number) {
+    vqs.current.i = i;
+    answering.current = true;
+    setDraftAnswer("");
+    setNothing("");
+    const q = vqs.current.list[i].question;
+    void loroSays(i === 0 ? `${lang === "es" ? "Bien." : "Got it."} ${q}` : q, () => listen());
+  }
+
+  /** His spoken answer to Loro's question; an empty one skips it. */
+  function voiceAnswer(text: string) {
+    if (text) say("me", text);
+    const v = vqs.current;
+    v.given[v.i] = text;
+    setDraftAnswer("");
+    if (v.i + 1 < v.list.length) return askVoice(v.i + 1);
+    answering.current = false;
+    void finishVoice(v.given);
+  }
+
+  async function finishVoice(given: string[]) {
+    const answered = vqs.current.list.map((f, i) => ({ question: f.question, answer: given[i] ?? "" })).filter((a) => a.answer);
+    const p = answered.length ? await parse(answered) : firstPass;
+    if (!p) return;
     showParsed(p);
   }
 
@@ -297,7 +400,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       questions: [],
     });
     setSummary(said);
-    voice.speak(said);
+    void voice.speak(said, viaVoice.current);
+    viaVoice.current = false;
     setStage("review");
   }
 
@@ -542,14 +646,16 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
         <VoiceMode
           lang={lang}
           state={speech.state}
-          heard={transcript}
+          heard={answering.current ? draftAnswer : transcript}
           interim={speech.interim}
           thinking={busy}
+          speaking={voice.speaking}
+          convo={convo}
           nothing={nothing}
           error={error}
           chosenKind={chosenKind}
           onKind={setChosenKind}
-          onTalk={listen}
+          onTalk={talkNow}
           onDone={voiceDone}
           onKeyboard={() => { closeVoice(); openTyping(); }}
           onClose={closeVoice}

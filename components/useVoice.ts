@@ -30,6 +30,15 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
   const audio = useRef<HTMLAudioElement | null>(null);
   const clips = useRef(new Map<string, string>()); // text → object URL, so "listen again" is instant
   const pending = useRef<AbortController | null>(null);
+  /** True while Loro's voice is playing. */
+  const [speaking, setSpeaking] = useState(false);
+  const done = useRef<(() => void) | null>(null);
+  const settle = useCallback(() => {
+    const d = done.current;
+    done.current = null;
+    setSpeaking(false);
+    d?.();
+  }, []);
 
   useEffect(() => {
     const s = synth();
@@ -56,7 +65,7 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
   const deviceSpeak = useCallback(
     (text: string) => {
       const s = synth();
-      if (!s) return;
+      if (!s) return settle();
       // Talking is a help, never a step: if the device's speech fails, the flow carries on quietly.
       try {
         s.cancel();
@@ -64,12 +73,15 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
         u.lang = picked.voice?.lang ?? locale;
         if (picked.voice) u.voice = picked.voice;
         u.rate = 1;
+        u.onend = settle;
+        u.onerror = settle;
         s.speak(u);
       } catch {
         // nothing to do: the screen already shows everything that would have been said
+        settle();
       }
     },
-    [locale, picked.voice],
+    [locale, picked.voice, settle],
   );
 
   const player = () => (audio.current ??= typeof Audio !== "undefined" ? new Audio() : null);
@@ -83,12 +95,29 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
     } catch {
       // see deviceSpeak
     }
-  }, []);
+    settle();
+  }, [settle]);
 
+  /** Resolves once Loro has finished saying it (or was stopped, or couldn't say it). */
   const speak = useCallback(
-    async (text: string, force = false) => {
-      if ((!enabled && !force) || !text.trim()) return;
+    (text: string, force = false): Promise<void> => {
+      if ((!enabled && !force) || !text.trim()) return Promise.resolve();
       stop();
+      const finished = new Promise<void>((resolve) => {
+        done.current = resolve;
+      });
+      setSpeaking(true);
+      // Never wait forever on a voice that didn't report its end.
+      const guard = window.setTimeout(settle, 4000 + text.length * 110);
+      void finished.then(() => window.clearTimeout(guard));
+      void say(text);
+      return finished;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- say() follows cloud, deviceSpeak and voiceKey
+    [enabled, stop, settle, cloud, deviceSpeak, voiceKey],
+  );
+
+  async function say(text: string) {
       const a = player();
       if (!cloud || !a) return deviceSpeak(text);
       const ctrl = new AbortController();
@@ -108,17 +137,17 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
           clips.current.set(key, url);
         }
         if (ctrl.signal.aborted) return;
+        a.onended = settle;
+        a.onerror = settle;
         a.src = url;
         await a.play();
       } catch (err) {
-        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return settle();
         deviceSpeak(text);
       } finally {
         if (pending.current === ctrl) pending.current = null;
       }
-    },
-    [cloud, deviceSpeak, enabled, stop, voiceKey],
-  );
+  }
 
   /**
    * iPhone Safari only plays sound that began inside a tap. Call this in the tap handler before an
@@ -129,6 +158,8 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
     try {
       const a = player();
       if (cloud && a) {
+        a.onended = null;
+        a.onerror = null;
         a.src = silentWav();
         a.play().catch(() => {});
       } else {
@@ -145,6 +176,7 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
 
   return {
     speak,
+    speaking,
     prime,
     stop,
     cloud,

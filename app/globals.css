@@ -1014,3 +1014,13 @@ html.voice-open, html.voice-open body { overflow: hidden; }
 }
 /* Demo on phones: just the DEMO badge, so the bar's title keeps its room (the tour starts on its own). */
 @media (max-width: 860px) { .tb-demo { padding: 0; box-shadow: none; background: none; } .tb-demo button { display: none; } }
+
+/* Voice conversation: Loro's spoken line, and the orb while Loro talks (parrot green). */
+.vm-loro { margin: 0; max-width: 340px; text-align: center; font: 600 21px/1.38 var(--body); color: var(--ink); animation: ex-in .3s ease-out both; }
+.vm-loro.now { color: #0b6b1a; }
+.vm-orb.talk .l1 { background: radial-gradient(circle at 32% 26%, #eaffd6 0, #7fe06a 30%, #22b33a 58%, #0b7a1e 100%); }
+.vm-orb.talk .l0 { background: radial-gradient(circle, rgba(34,179,58,.36), transparent 64%); }
+.vm-orb .l1 { transition: background .4s ease; }
+.vm-stage:has(.vm-loro) { gap: 18px; }
+.vm-loro + .vm-words { font-size: 19px; color: var(--muted); min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .vm-loro { animation: none; } }

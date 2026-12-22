@@ -36,10 +36,22 @@ type NativeSpeech = {
   addListener(e: "partialResults", f: (d: { matches: string[] }) => void): Promise<{ remove(): void }>;
   addListener(e: "listeningState", f: (d: { status: "started" | "stopped" }) => void): Promise<{ remove(): void }>;
 };
+type Cap = { isNativePlatform?: () => boolean; getPlatform?: () => string; Plugins?: { SpeechRecognition?: NativeSpeech } };
+const capOf = () => (typeof window === "undefined" ? undefined : (window as unknown as { Capacitor?: Cap }).Capacitor);
 function native(): NativeSpeech | null {
-  if (typeof window === "undefined") return null;
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { SpeechRecognition?: NativeSpeech } } }).Capacitor;
+  const cap = capOf();
   return cap?.isNativePlatform?.() ? cap.Plugins?.SpeechRecognition ?? null : null;
+}
+
+/**
+ * The iPhone's recognizer knows only some Spanish: for any other country (Peru, El Salvador, Puerto
+ * Rico…) it silently hears nothing. US Spanish understands every Latin American accent, so those use
+ * it. Android's recognizer knows every country's Spanish.
+ */
+const IOS_SPANISH = new Set(["es-US", "es-MX", "es-ES", "es-CL", "es-CO"]);
+export function nativeLocale(locale: string, platform: string | undefined): string {
+  if (platform !== "ios" || !locale.startsWith("es") || IOS_SPANISH.has(locale)) return locale;
+  return "es-US";
 }
 
 /** The phone's recorder, for server transcription (lib/transcribe.ts). */
@@ -56,13 +68,15 @@ function recorderSupported(): boolean {
 export function useSpeech(locale: string, onFinal: (text: string) => void, cloud = false) {
   const [state, setState] = useState<SpeechState>("idle");
   const [interim, setInterim] = useState("");
+  /** True when the words show up while he talks (so Loro can tell when he's finished). */
+  const [streams, setStreams] = useState(true);
   const rec = useRef<Recognition | null>(null);
   const final = useRef(onFinal);
   useEffect(() => {
     final.current = onFinal;
   }, [onFinal]);
   const media = useRef<MediaRecorder | null>(null);
-  const nat = useRef<{ heard: string; subs: { remove(): void }[] } | null>(null);
+  const nat = useRef<{ heard: string; done: boolean; subs: { remove(): void }[] } | null>(null);
   useEffect(() => {
     if (native()) return; // the app's own recognition is there
     if (cloud ? !recorderSupported() && !ctor() : !ctor()) setState("unsupported");
@@ -139,10 +153,11 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
   const listenNative = useCallback(async (sr: NativeSpeech, lang: string) => {
     const perm = await sr.requestPermissions().catch(() => ({ speechRecognition: "denied" }));
     if (perm.speechRecognition !== "granted") return setState("denied");
-    const run = { heard: "", subs: [] as { remove(): void }[] };
+    const run = { heard: "", done: false, subs: [] as { remove(): void }[] };
     nat.current = run;
     const finish = () => {
-      if (nat.current !== run) return;
+      if (nat.current !== run || run.done) return;
+      run.done = true;
       nat.current = null;
       run.subs.forEach((x) => x.remove());
       setInterim("");
@@ -150,25 +165,34 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
       if (run.heard.trim()) final.current(run.heard.trim());
     };
     run.subs.push(await sr.addListener("partialResults", (d) => {
+      if (run.done) return;
       run.heard = d.matches?.[0] ?? run.heard;
       setInterim(run.heard);
     }));
+    // The iPhone says "stopped" as soon as the microphone closes, a moment before its last words:
+    // wait for them.
     run.subs.push(await sr.addListener("listeningState", (d) => {
-      if (d.status === "stopped") finish();
+      if (d.status === "stopped") window.setTimeout(finish, 700);
     }));
     setState("listening");
     try {
-      const r = (await sr.start({ language: lang, maxResults: 1, partialResults: true, popup: false })) as { matches?: string[] } | undefined;
+      const r = (await sr.start({ language: nativeLocale(lang, capOf()?.getPlatform?.()), maxResults: 1, partialResults: true, popup: false })) as { matches?: string[] } | undefined;
       if (r?.matches?.[0]) run.heard = r.matches[0];
     } catch {
       // Stopped, or the language isn't on this phone: what was heard so far still counts.
+      window.setTimeout(finish, 300);
     }
   }, []);
 
   const start = useCallback(() => {
     const sr = native();
-    if (sr) return void listenNative(sr, locale);
-    return cloud && recorderSupported() ? void record() : begin(locale);
+    if (sr) {
+      setStreams(true);
+      return void listenNative(sr, locale);
+    }
+    const recorder = cloud && recorderSupported();
+    setStreams(!recorder);
+    return recorder ? void record() : begin(locale);
   }, [begin, record, listenNative, cloud, locale]);
 
   const stop = useCallback(() => {
@@ -178,14 +202,15 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
       void sr.stop().catch(() => {}).finally(() => {
         // Some phones don't send "stopped" after a manual stop: finish here too.
         setTimeout(() => {
-          if (nat.current === run) {
+          if (nat.current === run && !run.done) {
+            run.done = true;
             nat.current = null;
             run.subs.forEach((x) => x.remove());
             setInterim("");
             setState("idle");
             if (run.heard.trim()) final.current(run.heard.trim());
           }
-        }, 400);
+        }, 900);
       });
       return;
     }
@@ -194,5 +219,5 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     setState((s) => (s === "listening" ? "idle" : s));
   }, []);
 
-  return { state, interim, start, stop };
+  return { state, interim, streams, start, stop };
 }
