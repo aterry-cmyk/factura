@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, resetDb, signIn } from "./helpers";
+import { db, resetDb, signIn, wizardSignup } from "./helpers";
 
 // Team logins end to end: the owner invites someone from Settings → Team, the link joins the owner's
 // account (no new business), the member works in the same account but can't manage the team or the
@@ -23,10 +23,8 @@ test("an owner invites a team member who joins the same account", async ({ page,
   const member = await ctx.newPage();
   await member.goto(link.replace(/^https?:\/\/[^/]+/, ""));
   await expect(member.getByText("Pintura Hernández")).toBeVisible();
-  await expect(member.getByLabel("Tu email")).toHaveValue("luis@example.com");
-  await member.getByLabel("Tu nombre").fill("Luis Gómez");
-  await member.locator("#password").fill("Prueba2026x");
-  await member.locator("form button.btn.primary").click();
+  // A team member answers about themselves only: no business, no plan.
+  await wizardSignup(member, { name: "Luis Gómez", phone: "7035550133", password: "Prueba2026x" });
   await expect(member).not.toHaveURL(/\/signup/);
 
   // No second business was made: Luis is a member of José's account.

@@ -3,9 +3,12 @@ import type { Lang } from "./types";
 // What each plan allows per calendar month (UTC). Card billing isn't connected: an admin sets the
 // plan, the trial's end and the monthly fee in /admin, and the app enforces the limits here.
 
-export type PlanId = "trial" | "invoicing" | "crm" | "comped";
+export type PlanId = "trial" | "free" | "invoicing" | "crm" | "comped";
 export type AccountStatus = "active" | "suspended";
-export const PLAN_IDS: PlanId[] = ["trial", "invoicing", "crm", "comped"];
+export const PLAN_IDS: PlanId[] = ["free", "trial", "invoicing", "crm", "comped"];
+/** The plans a new business picks from when it signs up. */
+export const SIGNUP_PLANS = ["free", "invoicing", "crm"] as const;
+export type SignupPlan = (typeof SIGNUP_PLANS)[number];
 /** The paid plans, the ones that count toward monthly revenue. */
 export const PAID_PLANS: PlanId[] = ["invoicing", "crm"];
 
@@ -22,6 +25,7 @@ export interface Plan {
 
 // Documents and AI are fair-use ceilings, high enough that a busy contractor never meets them.
 export const PLANS: Record<PlanId, Plan> = {
+  free: { documentsPerMonth: 5, aiPerMonth: 30, seats: 1, priceCents: 0, name: { es: "Gratis", en: "Free" } },
   trial: { documentsPerMonth: 20, aiPerMonth: 60, seats: 3, priceCents: 0, name: { es: "Prueba gratis", en: "Free trial" } },
   invoicing: { documentsPerMonth: 500, aiPerMonth: 1500, seats: 1, priceCents: 4_900, name: { es: "Loro Invoicing", en: "Loro Invoicing" } },
   crm: { documentsPerMonth: 2000, aiPerMonth: 5000, seats: 10, priceCents: 25_000, name: { es: "Loro CRM", en: "Loro CRM" } },

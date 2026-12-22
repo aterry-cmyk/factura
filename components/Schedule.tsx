@@ -70,8 +70,9 @@ export function Schedule(props: { lang: Lang; projectId: string; startsOn: strin
         {note && <p className={`note ${note.kind}`} role="status" style={{ marginTop: 10 }}>{note.text}</p>}
       </section>
 
+      {/* Drawn at full size and scrolled sideways on a phone: shrunk to fit, its labels were unreadable. */}
       <section className="card" style={{ overflowX: "auto" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={L(lang, "Cronograma del proyecto", "Project timeline")} style={{ minWidth: 560, fontSize: 12 }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={L(lang, "Cronograma del proyecto", "Project timeline")} style={{ minWidth: W, fontSize: 12 }}>
           {weeks.map((d) => (
             <g key={d}>
               <line x1={x(d)} x2={x(d)} y1={top - 8} y2={H - 16} stroke="var(--line)" />

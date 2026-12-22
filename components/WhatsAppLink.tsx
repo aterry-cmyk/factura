@@ -58,7 +58,7 @@ export function WhatsAppLink({ lang, ready, linked: initial }: { lang: Lang; rea
   }
 
   return (
-    <section className="card stack" data-testid="whatsapp-card">
+    <section className="card stack" id="whatsapp" data-testid="whatsapp-card">
       <div>
         <h3 style={{ margin: 0 }}>WhatsApp</h3>
         <p className="muted small" style={{ margin: "4px 0 0" }}>

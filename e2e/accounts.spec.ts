@@ -53,14 +53,23 @@ test("the admin makes an invitation and the owner's first invoice exists", async
 
 test("the invited contractor signs up and answers the setup questions", async ({ page }) => {
   await page.goto(`/signup?invite=${invite}`);
-  await expect(page.getByText(`Invitación para ${ROSA.email}`)).toBeVisible();
-  await expect(page.getByLabel("Tu email")).toHaveValue(ROSA.email);
+  // One question per screen; the invited email is already filled in and a short password can't go on.
+  await page.getByTestId("lang-es").click();
   await page.getByLabel("Tu nombre").fill(ROSA.name);
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByRole("button", { name: "Saltar" }).click();
+  await page.getByLabel("Negocio").fill("Techos Díaz");
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByLabel("Celular").fill("7035550177");
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await expect(page.getByLabel("Tu email")).toHaveValue(ROSA.email);
   await page.getByLabel("Contraseña", { exact: true }).fill("corta");
-  await page.getByRole("button", { name: "Crear mi cuenta" }).click();
-  await expect(page.locator(".note.bad[role=alert]")).toHaveText("La contraseña necesita al menos 8 caracteres.");
+  await expect(page.getByRole("button", { name: "Siguiente" })).toBeDisabled();
   await page.getByLabel("Contraseña", { exact: true }).fill(ROSA.password);
-  await page.getByRole("button", { name: "Crear mi cuenta" }).click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByTestId("plan-invoicing").click();
+  await page.getByRole("button", { name: "Siguiente" }).click();
+  await page.getByTestId("wz-whatsapp-no").click();
 
   // New accounts land on the setup questions.
   await expect(page).toHaveURL(/\/welcome$/);
@@ -69,7 +78,8 @@ test("the invited contractor signs up and answers the setup questions", async ({
 
   await expect(page.getByText("Paso 1 de 6")).toBeVisible();
   const next = page.getByRole("button", { name: "Siguiente" });
-  await expect(next).toBeDisabled();
+  // The business name from the sign-up is already here.
+  await expect(page.getByLabel("Nombre del negocio")).toHaveValue("Techos Díaz");
   await page.getByLabel("Nombre del negocio").fill("Techos Díaz");
   await page.getByRole("button", { name: "Techos" }).click();
   await next.click();
@@ -106,6 +116,10 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await page.getByRole("link", { name: "Hacer mi primera factura" }).click();
   await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
   await expect(page.getByText("Hola, Rosa")).toBeVisible();
+  // First time in: Loro's guide. Skipping it is remembered.
+  await expect(page.getByTestId("loro-tour")).toBeVisible();
+  await page.getByTestId("loro-tour").getByRole("button", { name: "Saltar" }).click();
+  await expect(page.getByTestId("loro-tour")).toHaveCount(0);
 
   // What she answered is what's saved.
   const sql = db();

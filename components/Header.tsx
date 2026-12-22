@@ -29,6 +29,8 @@ const icon = {
   projects: "M3 7h6l2 2h10v11H3z M3 7V5h7l2 2 M8 14h8",
   tag: "M20 12l-8 8-9-9V4h7z M8 8h.01",
   people: "M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0z M4 21a8 8 0 0 1 16 0 M19 8a3 3 0 1 1 0 .01",
+  house: "M4 11 12 4l8 7v9h-5v-6H9v6H4z",
+  more: "M5 12h.01 M12 12h.01 M19 12h.01",
 };
 function Icon({ d, filled }: { d: string; filled?: boolean }) {
   return (
@@ -80,18 +82,18 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
   useEffect(() => {
     setPending(null);
   }, [path]);
-  const here = (p: string) => (pending ? pending === p : (p === "/" ? path === "/" : path.startsWith(p))) ? "page" : undefined;
+  const here = (p: string) => (pending ? pending === p : section(p)) ? "page" : undefined;
   const initial = (user.name || user.email).trim().charAt(0).toUpperCase();
-  const rail: { href: string; label: string; d: string; filled?: boolean; show: boolean; phone?: boolean }[] = [
-    { href: "/", label: es ? "Nueva" : "New", d: icon.home, filled: true, show: true },
-    { href: "/documents", label: t.allDocs, d: icon.dash, show: true },
-    { href: "/estimator", label: es ? "Estimador" : "Estimator", d: icon.spark, show: true },
-    { href: "/projects", label: es ? "Proyectos" : "Projects", d: icon.projects, show: true },
-    { href: "/clients", label: es ? "Clientes" : "Clients", d: icon.people, show: true },
-    { href: "/prices", label: es ? "Precios" : "Prices", d: icon.tag, show: true, phone: false },
-    { href: "/settings", label: t.settings, d: icon.settings, show: true },
-    { href: "/account", label: t.myAccount, d: icon.user, show: true, phone: false },
-    { href: "/admin", label: "Admin", d: icon.admin, show: user.isAdmin },
+  // Four places and the microphone in the middle. Everything else (clients, estimator, prices,
+  // team, settings, account) lives in "Más". Estimates live with Projects; Facturas is invoices.
+  const more = ["/more", "/clients", "/estimator", "/prices", "/settings", "/account", "/admin"];
+  const section = (p: string) => (p === "/" ? path === "/" : p === "/more" ? more.some((m) => path.startsWith(m)) : path.startsWith(p));
+  const rail: { href: string; match: string; label: string; d: string; mic?: boolean }[] = [
+    { href: "/", match: "/", label: es ? "Inicio" : "Home", d: icon.house },
+    { href: "/documents?kind=invoice", match: "/documents", label: es ? "Facturas" : "Invoices", d: icon.docs },
+    { href: "/?talk=1", match: "/?talk", label: es ? "Hablar" : "Talk", d: icon.home, mic: true },
+    { href: "/projects", match: "/projects", label: es ? "Proyectos" : "Projects", d: icon.projects },
+    { href: "/more", match: "/more", label: es ? "Más" : "More", d: icon.more },
   ];
 
   return (
@@ -133,12 +135,18 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
       </header>
       {DEMO && <Suspense fallback={null}><DemoTour lang={lang} /></Suspense>}
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
-        {rail.filter((r) => r.show).map((r) => (
-          <Link key={r.href} href={r.href} aria-current={here(r.href)} title={r.label} onClick={() => setPending(r.href)} data-phone={r.phone === false ? "false" : undefined}>
-            <Icon d={r.d} filled={r.filled} />
-            <span>{r.label}</span>
-          </Link>
-        ))}
+        {rail.map((r) =>
+          r.mic ? (
+            <Link key={r.href} href={r.href} className="rail-mic" aria-label={es ? "Hablar con Loro" : "Talk to Loro"} title={r.label} data-testid="rail-mic">
+              <Icon d={r.d} filled />
+            </Link>
+          ) : (
+            <Link key={r.href} href={r.href} aria-current={here(r.match)} title={r.label} onClick={() => setPending(r.match)}>
+              <Icon d={r.d} />
+              <span>{r.label}</span>
+            </Link>
+          ),
+        )}
       </nav>
     </>
   );

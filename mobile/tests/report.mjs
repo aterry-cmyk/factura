@@ -1,19 +1,29 @@
 // Builds one page from an "App check" run: every step's picture, iPhone and Android side by side,
 // with the phone and OS each ran on and where a step failed. Usage:
 //   node mobile/tests/report.mjs <folder with app-check-ios and app-check-android> <out.html>
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [dir, out] = process.argv.slice(2);
 const sides = ["ios", "android"].map((p) => {
   const base = join(dir, `app-check-${p}`);
   const read = (f) => (existsSync(join(base, f)) ? readFileSync(join(base, f), "utf8").trim() : "");
-  const shotsDir = join(base, "shots");
-  const shots = existsSync(shotsDir) ? readdirSync(shotsDir).filter((f) => f.endsWith(".png")).sort() : [];
+  // Maestro keeps takeScreenshot pictures under maestro/<run>/<flow>/takeScreenshot/shots.
+  const found = new Map();
+  const walk = (d) => {
+    if (!existsSync(d)) return;
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/^\d\d-.*\.png$/.test(f)) found.set(f, p);
+    }
+  };
+  walk(base);
+  const shots = [...found.keys()].sort();
   const log = read("maestro.log");
   const failed = /FAILED|Assertion is false|not found/i.test(log) ? (log.split("\n").find((l) => /FAILED|not found|Assertion/i.test(l)) ?? "") : "";
   return {
-    p, base, shots, failed,
+    p, base, shots, found, failed,
     device: read("device.txt"), os: read("os-version.txt"),
     last: existsSync(join(base, "last-screen.png")) ? join(base, "last-screen.png") : "",
   };
@@ -24,7 +34,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">"
 const title = (f) => f.replace(/\.png$/, "").replace(/^\d+-/, "").replace(/-/g, " ");
 const head = (s) => `<div class="side"><h3>${s.p === "ios" ? "iPhone" : "Android"}</h3><p>${esc(s.device || "—")}<br>${esc(s.os || "")}</p>
   <p class="${s.failed ? "bad" : "ok"}">${s.shots.length} screens${s.failed ? ` · stopped: ${esc(s.failed.slice(0, 160))}` : " · walked through"}</p></div>`;
-const cell = (s, f) => (s.shots.includes(f) ? `<img src="${img(join(s.base, "shots", f))}" alt="">` : `<div class="missing">not reached</div>`);
+const cell = (s, f) => (s.shots.includes(f) ? `<img src="${img(s.found.get(f))}" alt="">` : `<div class="missing">not reached</div>`);
 writeFileSync(out, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Loro app check</title>
 <style>body{font:15px/1.45 system-ui;margin:0;background:#f5f8f3;color:#14261d}main{max-width:1100px;margin:0 auto;padding:28px}
 .top{display:grid;grid-template-columns:1fr 1fr;gap:18px}.side{background:#fff;border-radius:14px;padding:14px 18px}

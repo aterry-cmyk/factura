@@ -50,7 +50,7 @@ export function VoiceSettings({
           : t.voiceNone;
 
   return (
-    <section className="card stack" data-testid="voice-settings">
+    <section className="card stack" id="voice" data-testid="voice-settings">
       <h3 style={{ margin: 0 }}>{t.voiceTitle}</h3>
       <div>
         <label htmlFor="country">{t.country}</label>

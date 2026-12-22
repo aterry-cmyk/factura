@@ -10,6 +10,7 @@ export async function POST(req: Request) {
     const r = await signUp({
       name: body?.name, email: body?.email, password: body?.password, invite: body?.invite,
       lang: body?.lang === "en" ? "en" : "es", ip: clientIp(req),
+      profile: body?.profile && typeof body.profile === "object" ? (body.profile as Record<string, unknown>) : undefined,
     });
     if (!r.ok) {
       const status = r.error === "email_taken" ? 409 : r.error === "invite_needed" ? 403 : r.error === "too_many" ? 429 : 400;

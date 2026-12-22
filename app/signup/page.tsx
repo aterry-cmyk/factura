@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/AuthShell";
-import { SignupForm } from "@/components/AuthForms";
+import { SignupWizard } from "@/components/SignupWizard";
 import { inviteEmail, signupsOpen } from "@/lib/accounts";
 import { authText, langParam, SITE_URL } from "@/lib/auth-text";
 import { getCtx } from "@/lib/session";
@@ -26,13 +26,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   return (
     <AuthShell lang={lang} path="/signup" query={invite ? { invite } : {}}>
       {invited || open ? (
-        <>
-          <h1>{t.signupTitle}</h1>
-          <p className="lede">{t.signupIntro}</p>
-          {team && <p className="note">{lang === "es" ? "Te unes al equipo de" : "You're joining the team at"} <strong>{team.business || "Loro"}</strong></p>}
-          {invited && <p className="note">{t.invitedAs} <strong>{invited}</strong></p>}
-          <SignupForm t={t} lang={lang} invite={invited ? invite : undefined} invitedEmail={invited ?? undefined} />
-        </>
+        <SignupWizard initialLang={lang} invite={invited ? invite : undefined} invitedEmail={invited ?? undefined} team={team ? team.business || "Loro" : undefined} />
       ) : (
         <>
           <h1>{t.inviteOnlyTitle}</h1>

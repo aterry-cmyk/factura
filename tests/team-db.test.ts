@@ -91,4 +91,25 @@ suite("team logins", () => {
     expect(await team.cancelTeamInvite(A, id)).toBe(true);
     expect(await team.teamInvite(inv.token)).toBeNull();
   });
+
+  it("a new business from the step-by-step sign-up starts on the plan it chose", async () => {
+    await accounts.setSignupsOpen(true);
+    const free = await accounts.signUp({ name: "Ana", email: "ana@example.com", password: "Prueba2026x", ip: "9.9.9.1",
+      profile: { birthday: "1990-05-01", phone: "7035550111", company: "Ana Remodeling", plan: "free", whatsapp: true } });
+    expect(free.ok).toBe(true);
+    const crm = await accounts.signUp({ name: "Beto", email: "beto@example.com", password: "Prueba2026x", ip: "9.9.9.2",
+      profile: { phone: "7035550112", company: "Beto Roofing", plan: "crm" } });
+    if (!free.ok || !crm.ok) throw new Error("sign-up failed");
+    const [a] = await db`select a.plan, a.requested_plan, a.name, s.business_name, s.phone from accounts a join settings s on s.account_id = a.id where a.id = ${free.accountId}`;
+    expect(a).toMatchObject({ plan: "free", requested_plan: null, name: "Ana Remodeling", business_name: "Ana Remodeling", phone: "+17035550111" });
+    const [b] = await db`select plan, requested_plan from accounts where id = ${crm.accountId}`;
+    expect(b).toMatchObject({ plan: "trial", requested_plan: "crm" });
+    const [u] = await db`select birthday::text as birthday, phone, whatsapp_wanted, tour_done_at from users where email = 'ana@example.com'`;
+    expect(u).toMatchObject({ birthday: "1990-05-01", phone: "+17035550111", whatsapp_wanted: true, tour_done_at: null });
+    expect(await accounts.signUp({ name: "Cy", email: "cy@example.com", password: "Prueba2026x", ip: "9.9.9.3", profile: { phone: "1", company: "C", plan: "free" } }))
+      .toEqual({ ok: false, error: "phone_invalid" });
+    await accounts.setSignupsOpen(false);
+    // Other suites re-apply the whole schema, whose older plan check doesn't know "free".
+    await db`delete from accounts where plan = 'free'`;
+  });
 });

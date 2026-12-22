@@ -21,13 +21,17 @@ export interface Ctx {
   plan: PlanId;
   status: AccountStatus;
   trialEndsAt: string;
+  /** Loro's first-time guide was seen (or skipped). */
+  tourDone: boolean;
+  /** They asked for Loro on WhatsApp when they signed up. */
+  whatsappWanted: boolean;
 }
 
 export async function lookupSession(token: string | undefined): Promise<Ctx | null> {
   if (!looksLikeToken(token)) return null;
   const id = tokenId(token);
   const [r] = await sql()`
-    select s.id as sid, s.last_seen_at, u.id as uid, u.email, u.name, u.is_admin, a.id as aid, a.name as aname,
+    select s.id as sid, s.last_seen_at, u.id as uid, u.email, u.name, u.is_admin, u.tour_done_at, u.whatsapp_wanted, a.id as aid, a.name as aname,
            a.plan, a.status, a.trial_ends_at, m.role
     from sessions s
     join users u on u.id = s.user_id
@@ -51,6 +55,8 @@ export async function lookupSession(token: string | undefined): Promise<Ctx | nu
     plan: r.plan as PlanId,
     status: r.status as AccountStatus,
     trialEndsAt: new Date(r.trial_ends_at as string).toISOString(),
+    tourDone: r.tour_done_at != null,
+    whatsappWanted: Boolean(r.whatsapp_wanted),
   };
 }
 

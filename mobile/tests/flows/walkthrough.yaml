@@ -1,5 +1,6 @@
 # Loro's walk-through on a phone: signs in with the sample account and visits each main screen,
-# taking a picture at every step. Run by .github/workflows/app-check.yml on the newest iPhone simulator
+# taking a picture at every step. Screens after sign-in are opened with loroai://open/<page> links,
+# because the test tool can't reliably read text inside the web pages. Run by .github/workflows/app-check.yml on the newest iPhone simulator
 # and Android emulator. Steps marked optional are photographed even if a screen looks different, so one
 # broken screen doesn't hide the rest. Nothing is saved or sent: the flow only looks.
 appId: com.loroai.app
@@ -23,43 +24,40 @@ name: Loro walk-through
     visible: "Tap to talk"
     timeout: 45000
 - takeScreenshot: shots/02-home-new-invoice
-- tapOn:
-    text: "Or type it here"
-    optional: true
-- inputText: "Invoice for John Smith, interior painting, 1200"
-- hideKeyboard
-- takeScreenshot: shots/03-typing-a-request
-- tapOn: "Invoices"
-- extendedWaitUntil:
-    visible: "F-0003"
-    timeout: 30000
-- takeScreenshot: shots/04-invoices
-- tapOn: "F-0003"
-- extendedWaitUntil:
-    visible: "Carlos Ruiz"
-    timeout: 30000
-- takeScreenshot: shots/05-invoice
+# Each screen is opened by its own link and photographed once it stops moving.
+- openLink: "loroai://open/documents"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/03-invoices
+- openLink: "loroai://open/documents/48c22c4c-fb91-4b24-a16e-f99b9e04f643"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/04-invoice
 - scroll
-- takeScreenshot: shots/06-invoice-actions
-- tapOn: "Projects"
-- extendedWaitUntil:
-    visible: "Bathroom remodel"
-    timeout: 30000
-- takeScreenshot: shots/07-projects
-- tapOn: "Bathroom remodel"
-- extendedWaitUntil:
-    visible: "Deposit"
-    timeout: 30000
-- takeScreenshot: shots/08-project
+- takeScreenshot: shots/05-invoice-send-options
+- openLink: "loroai://open/projects"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/06-projects
+- openLink: "loroai://open/projects/379929eb-6544-4c56-bb7a-6e249ee36927"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/07-project
 - scroll
-- takeScreenshot: shots/09-project-more
-- tapOn: "Clients"
-- extendedWaitUntil:
-    visible: "Ana López"
-    timeout: 30000
-- takeScreenshot: shots/10-clients
-- tapOn: "Settings"
-- extendedWaitUntil:
-    visible: "WhatsApp"
-    timeout: 30000
+- takeScreenshot: shots/08-project-more
+- openLink: "loroai://open/clients"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/09-clients
+- openLink: "loroai://open/estimator"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/10-estimator
+- openLink: "loroai://open/settings"
+- waitForAnimationToEnd:
+    timeout: 12000
 - takeScreenshot: shots/11-settings
+- openLink: "loroai://open/account"
+- waitForAnimationToEnd:
+    timeout: 12000
+- takeScreenshot: shots/12-my-account

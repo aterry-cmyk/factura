@@ -171,7 +171,8 @@ test("the dashboard: KPIs, by age, donuts, to-dos, activity, periods and type ta
   await signIn(page);
   await makeSent(page, "invoice", "Carlos Ruiz", "Pintar 3 cuartos", 310000);
   await page.getByRole("link", { name: "Facturas" }).first().click();
-  await expect(page).toHaveURL(/\/documents$/);
+  await expect(page).toHaveURL(/\/documents\?kind=invoice$/);
+  await page.goto("/documents");
   const kpis = page.getByTestId("totals");
   await expect(kpis.getByRole("link", { name: /Por cobrar\s+\$3,100\.00/ })).toBeVisible();
   await expect(kpis.getByRole("link", { name: /Cobrado\s+\$2,200\.00/ })).toBeVisible();

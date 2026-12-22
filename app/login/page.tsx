@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/AuthShell";
 import { LoginForm } from "@/components/AuthForms";
 import { DemoEnter } from "@/components/DemoEnter";
+import { IntroStory } from "@/components/IntroStory";
 import { isDemo } from "@/lib/demo";
 import { unclaimedAccount } from "@/lib/accounts";
 import { authText, langParam } from "@/lib/auth-text";
@@ -27,6 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const claimable = Boolean(process.env.OWNER_PASSWORD) && (await unclaimedAccount()) !== null;
   return (
     <AuthShell lang={lang} path="/login">
+      <IntroStory lang={lang} signupHref={`/signup${q}`} loginHref={`/login${q}`} />
       <h1>{t.welcomeBack}</h1>
       <p className="lede">{t.loginIntro}</p>
       {claimable && (

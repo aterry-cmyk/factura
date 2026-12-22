@@ -1,0 +1,108 @@
+import { expect, test } from "@playwright/test";
+import { db, resetDb, signIn, wizardSignup } from "./helpers";
+
+// The new Loro (Dec 22): the opening story, the step-by-step sign-up with a plan, Loro's first-time
+// guide, the four-tab menu with the microphone, "Más", and estimates living in Proyectos.
+test.describe.configure({ mode: "serial" });
+
+test("a new contractor sees the story, signs up step by step on the free plan and meets Loro's guide", async ({ browser }) => {
+  await resetDb();
+  const sql = db();
+  await sql`update platform set signups_open = true`;
+  await sql.end();
+  // A brand-new phone: nothing seen yet.
+  const ctx = await browser.newContext({ baseURL: "http://127.0.0.1:3100", locale: "es-US", storageState: { cookies: [], origins: [] } });
+  const page = await ctx.newPage();
+  await page.goto("/login");
+  const intro = page.getByTestId("intro");
+  await expect(intro).toBeVisible();
+  await expect(intro).toContainText("Tu cliente llama");
+  await intro.getByRole("button", { name: "Siguiente" }).click();
+  await expect(intro).toContainText("Loro escribe la factura");
+  await intro.getByRole("button", { name: "Saltar" }).click();
+  await page.getByTestId("intro-signup").click();
+  await expect(page).toHaveURL(/\/signup/);
+
+  await wizardSignup(page, { name: "Mario Vega", birthday: "1988-03-14", company: "Vega Drywall", phone: "(571) 555-0190", email: "mario@example.com", password: "Prueba2026x", plan: "free", whatsapp: true });
+  await expect(page).toHaveURL(/\/welcome$/);
+  const s2 = db();
+  const [r] = await s2`select a.plan, a.requested_plan, a.name, u.phone, u.birthday::text as birthday, u.whatsapp_wanted
+    from users u join memberships m on m.user_id = u.id join accounts a on a.id = m.account_id where u.email = 'mario@example.com'`;
+  // Finish setup in the database so the test reaches Home (the setup screens have their own test).
+  await s2`update settings set onboarded = true, payment_methods = ${s2.json({ cash: { enabled: true } })} where business_name = 'Vega Drywall'`;
+  await s2`update platform set signups_open = false`;
+  await s2.end();
+  expect(r).toMatchObject({ plan: "free", requested_plan: null, name: "Vega Drywall", phone: "+15715550190", birthday: "1988-03-14", whatsapp_wanted: true });
+
+  // The story doesn't play again on this phone.
+  await page.goto("/");
+  const tour = page.getByTestId("loro-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toContainText("Soy Loro");
+  for (let i = 0; i < 5; i++) await tour.getByTestId("tour-next").click();
+  // Asked for WhatsApp → the last stop offers to connect it.
+  await expect(tour).toContainText("WhatsApp");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/account/tour") && r.request().method() === "POST");
+  await tour.getByTestId("tour-next").click();
+  await expect(tour).toHaveCount(0);
+  await saved;
+  await page.reload();
+  await expect(page.getByTestId("loro-tour")).toHaveCount(0);
+  await ctx.close();
+});
+
+test("the menu has four places and the microphone; Más gathers the rest", async ({ page }) => {
+  await resetDb({ settings: { business_name: "Pintura Hernández" } });
+  await signIn(page);
+  const rail = page.locator("nav.rail");
+  await expect(rail.locator("a")).toHaveCount(5);
+  await expect(rail.getByTestId("rail-mic")).toHaveAttribute("href", "/?talk=1");
+  await rail.getByRole("link", { name: "Más" }).click();
+  await expect(page).toHaveURL(/\/more$/);
+  await expect(page.getByTestId("more-plan")).toHaveText("Cortesía");
+  for (const name of ["Clientes", "Estimador", "Precios", "Equipo", "Ajustes del negocio", "Mi cuenta", "Voz de Loro"])
+    await expect(page.getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
+  await expect(rail.getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
+  // "Ver el recorrido" brings Loro's guide back on Home.
+  await page.getByTestId("more-tour").click();
+  await expect(page.getByTestId("loro-tour")).toBeVisible();
+  await page.getByTestId("loro-tour").getByRole("button", { name: "Saltar" }).click();
+
+  // The microphone asks factura or estimado and says where each goes.
+  await rail.getByTestId("rail-mic").click();
+  await page.getByRole("button", { name: "Estimado", exact: true }).click();
+  await expect(page.getByTestId("kind-goes")).toContainText("Va a Proyectos");
+  await page.getByRole("button", { name: "Factura", exact: true }).click();
+  await expect(page.getByTestId("kind-goes")).toContainText("Va a Facturas");
+});
+
+test("estimates wait in Proyectos until they become a project", async ({ page }) => {
+  await signIn(page);
+  const r = await page.evaluate(async () => {
+    const res = await fetch("/api/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      kind: "estimate", lang: "es", customer: { name: "Lucía Ramírez" }, business: { name: "Pintura Hernández" },
+      items: [{ description: "Cerca de madera", quantity: 1, unitPriceCents: 480000, source: "typed", confirmed: true }],
+      state: "", taxEnabled: false, dueDays: 15, reminderDays: 0, paymentMethods: { cash: { enabled: true } }, notes: "", transcript: "",
+    }) });
+    return { status: res.status, json: await res.json() };
+  });
+  expect(r.status).toBe(200);
+  await page.goto(`/projects?new=${r.json.id}`);
+  const list = page.getByTestId("estimate-list");
+  await expect(list).toContainText("Lucía Ramírez");
+  await expect(list).toContainText("$4,800.00");
+  await expect(list.locator("li.is-new")).toContainText("Revisar");
+});
+
+test("the new screens fit a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/login", "/signup"]) {
+    await page.goto(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
+  }
+  await signIn(page);
+  for (const path of ["/", "/more", "/projects", "/documents?kind=invoice"]) {
+    await page.goto(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
+  }
+});

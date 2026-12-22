@@ -45,7 +45,7 @@ describe("admin billing", () => {
 
   it("adds up revenue from active Pro accounts only", () => {
     const row = (over: Partial<AccountRow>): AccountRow => ({
-      id: "x", name: "", ownerEmail: "", ownerName: "", plan: "trial", status: "active", trialEndsAt: "2026-10-20T00:00:00Z",
+      id: "x", name: "", ownerEmail: "", ownerName: "", plan: "trial", requestedPlan: null, status: "active", trialEndsAt: "2026-10-20T00:00:00Z",
       monthlyFeeCents: 0, createdAt: "2026-09-01T00:00:00Z", lastActive: null, documentsThisMonth: 0, aiThisMonth: 0, documentsTotal: 0, claimed: true, ...over,
     });
     const t = platformTotals([

@@ -62,7 +62,11 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
             // eslint-disable-next-line @next/next/no-img-element
             <img src={`/api/settings/logo?v=${logoVersion}`} alt="Logo" style={{ maxHeight: 64, maxWidth: 180, background: "#fff", borderRadius: 8, padding: 4 }} />
           )}
-          <input type="file" accept="image/png,image/jpeg" aria-label={t.logo} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} style={{ maxWidth: 260 }} />
+          {/* A Loro button in place of the phone's plain "Choose File / No file chosen" box. */}
+          <label className="btn small" style={{ cursor: "pointer" }}>
+            {logoVersion > 0 ? (lang === "es" ? "Cambiar logo" : "Change logo") : lang === "es" ? "Subir logo" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg" aria-label={t.logo} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} className="sr" />
+          </label>
           {logoVersion > 0 && <button className="btn small danger" onClick={removeLogo}>{t.removeLogo}</button>}
         </div>
       </div>

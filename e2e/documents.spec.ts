@@ -47,7 +47,10 @@ test("lists every document with totals, search, filters, CSV and bulk actions", 
   await sql`update documents set due_date = current_date - 10 where id = ${ids[0]}`;
   await sql.end();
 
+  // The menu's Facturas opens invoices only; the full list (estimates too) is /documents.
   await page.getByRole("link", { name: "Facturas" }).click();
+  await expect(page).toHaveURL(/\/documents\?kind=invoice$/);
+  await page.goto("/documents");
   await expect(page.getByRole("heading", { name: "Todas tus facturas y estimados" })).toBeVisible();
   const totals = page.getByTestId("totals");
   await expect(totals.getByRole("link", { name: /Por cobrar\s+\$3,100\.00/ })).toBeVisible();

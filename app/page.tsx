@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Creator } from "@/components/Creator";
 import { Header } from "@/components/Header";
+import { LoroTour } from "@/components/LoroTour";
+import { isDemo } from "@/lib/demo";
 import { aiConfigured } from "@/lib/ai/config";
 import { azureConfigured } from "@/lib/azure-speech";
 import { dict, statusLabel } from "@/lib/i18n";
@@ -27,6 +29,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   return (
     <main className="wrap mid">
       <Header lang={settings.lang} user={headerUser(ctx)} />
+      {!ctx.tourDone && !editDoc && !isDemo() && <LoroTour lang={settings.lang} plan={ctx.plan} whatsapp={ctx.whatsappWanted} />}
       {!editDoc && first && <p className="muted" style={{ margin: "0 0 8px" }}>{t.hello}, {first} 👋</p>}
       <Creator
         key={editDoc?.id ?? "new"}

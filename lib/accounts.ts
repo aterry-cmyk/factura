@@ -6,6 +6,7 @@ import { sql } from "./db";
 import { DEMO_AI_PER_DAY, DEMO_AI_PER_VISITOR, isDemo } from "./demo";
 import { blockFor, monthRange, NO_USAGE, type Block, type MonthUsage } from "./plans";
 import { teamInvite } from "./team";
+import { readSignupProfile, type SignupProblem, type SignupProfile } from "./signup";
 import type { Ctx } from "./session";
 import type { Lang } from "./types";
 
@@ -84,7 +85,9 @@ export async function inviteEmail(token: unknown): Promise<string | null> {
  */
 export async function signUp(input: {
   name: unknown; email: unknown; password: unknown; invite?: unknown; lang?: Lang; ip: string;
-}): Promise<{ ok: true; userId: string; accountId: string } | { ok: false; error: AuthError }> {
+  /** The step-by-step sign-up's other answers (birthday, cell, business, plan, WhatsApp). */
+  profile?: Record<string, unknown>;
+}): Promise<{ ok: true; userId: string; accountId: string } | { ok: false; error: AuthError | SignupProblem }> {
   const email = normalEmail(input.email);
   if (!email) return { ok: false, error: "invalid_email" };
   const name = cleanName(input.name);
@@ -96,23 +99,38 @@ export async function signUp(input: {
   if (team && team.email !== email) return { ok: false, error: "invite_needed" };
   const invited = team ? null : await inviteEmail(input.invite);
   if (!team && invited !== email && !(await signupsOpen())) return { ok: false, error: "invite_needed" };
+  // Someone joining a team doesn't name a business or pick a plan; a new business does both.
+  let profile: SignupProfile | null = null;
+  if (input.profile) {
+    const p = readSignupProfile(input.profile, { needsCompany: !team });
+    if (!p.ok) return { ok: false, error: p.error };
+    profile = p.value;
+  }
   if ((await attempts(`signup:${input.ip}`, "1 hour")) >= MAX_SIGNUPS_PER_IP) return { ok: false, error: "too_many" };
   await noteAttempt(`signup:${input.ip}`);
   const hash = await hashPassword(input.password as string);
   try {
     if (team) {
       return await sql().begin(async (tx) => {
-        const [u] = await tx`insert into users (email, name, password_hash) values (${email}, ${name}, ${hash}) returning id`;
+        const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted)
+          values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${profile?.phone ?? ""}, ${profile?.whatsapp ?? false}) returning id`;
         await tx`insert into memberships (account_id, user_id, role) values (${team.accountId}, ${u.id}, 'member')`;
         await tx`update auth_tokens set used_at = now() where id = ${tokenId(input.invite as string)}`;
         return { ok: true as const, userId: String(u.id), accountId: team.accountId };
       });
     }
     return await sql().begin(async (tx) => {
-      const [u] = await tx`insert into users (email, name, password_hash) values (${email}, ${name}, ${hash}) returning id`;
-      const [a] = await tx`insert into accounts (name, billing_email) values ('', ${email}) returning id`;
+      const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted)
+        values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${profile?.phone ?? ""}, ${profile?.whatsapp ?? false}) returning id`;
+      // Free starts free. A paid plan starts on the trial and is switched on by the Loro team
+      // (cards aren't connected yet); what they asked for is kept for the admin console.
+      const plan = profile?.plan === "free" ? "free" : "trial";
+      const requested = profile && profile.plan !== "free" ? profile.plan : null;
+      const [a] = await tx`insert into accounts (name, billing_email, plan, requested_plan)
+        values (${profile?.company ?? ""}, ${email}, ${plan}, ${requested}) returning id`;
       await tx`insert into memberships (account_id, user_id, role) values (${a.id}, ${u.id}, 'owner')`;
-      await tx`insert into settings (account_id, owner_name, email, lang) values (${a.id}, ${name}, ${email}, ${input.lang ?? "es"})`;
+      await tx`insert into settings (account_id, owner_name, email, lang, business_name, phone)
+        values (${a.id}, ${name}, ${email}, ${input.lang ?? "es"}, ${profile?.company ?? ""}, ${profile?.phone ?? ""})`;
       if (invited) await tx`update auth_tokens set used_at = now() where id = ${tokenId(input.invite as string)}`;
       return { ok: true as const, userId: String(u.id), accountId: String(a.id) };
     });
@@ -247,8 +265,9 @@ export async function claim(input: {
   const hash = await hashPassword(input.password as string);
   try {
     return await sql().begin(async (tx) => {
-      const [u] = await tx`insert into users (email, name, password_hash, is_admin)
-        values (${email}, ${name}, ${hash}, true) returning id`;
+      // The owner from before accounts already knows Loro: no first-time guide.
+      const [u] = await tx`insert into users (email, name, password_hash, is_admin, tour_done_at)
+        values (${email}, ${name}, ${hash}, true, now()) returning id`;
       await tx`insert into memberships (account_id, user_id, role) values (${acct.id}, ${u.id}, 'owner')`;
       await tx`update accounts set billing_email = ${email} where id = ${acct.id}`;
       return { ok: true as const, userId: String(u.id), accountId: acct.id };

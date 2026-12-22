@@ -83,6 +83,9 @@ export default async function AdminPage() {
                     <span className={`badge ${r.status === "suspended" || over ? "bad" : r.plan === "trial" ? "warn" : ""}`}>
                       {r.status === "suspended" ? (es ? "Pausada" : "Paused") : PLANS[r.plan].name[lang]}
                     </span>
+                    {r.requestedPlan && r.plan !== r.requestedPlan && (
+                      <div className="small" data-testid="requested-plan">{es ? "Pidió" : "Asked for"} <strong>{PLANS[r.requestedPlan].name[lang]}</strong></div>
+                    )}
                     {r.plan === "trial" && r.status === "active" && (
                       <div className="muted small">{over ? (es ? "vencida" : "ended") : es ? `${trialDaysLeft(r.trialEndsAt)} días` : `${trialDaysLeft(r.trialEndsAt)} days`}</div>
                     )}

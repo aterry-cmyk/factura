@@ -234,11 +234,13 @@ a.chip { text-decoration: none; color: inherit; display: inline-block; }
 .pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 34px; }
 .banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--sun-soft); border: 1px solid var(--sun); border-radius: 12px; padding: 12px 14px; font-size: 15px; }
 @media (max-width: 860px) {
-  .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .auth-art { order: -1; padding: 18px 16px 22px; }
-  .auth-blob { width: 150px; box-shadow: 0 6px 0 #14261d; }
-  .auth-bubble { top: 16px; right: calc(50% - 150px); font-size: 18px; }
-  .auth-body { margin-top: 0; padding-top: 12px; }
+  /* Phones: Loro big and centred on yellow, the form in a white sheet below it. */
+  .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; background: var(--sun); }
+  .auth-art { order: -1; padding: calc(20px + env(safe-area-inset-top, 0px)) 16px 40px; min-height: 42vh; }
+  .auth-blob { width: min(64vw, 270px); box-shadow: 0 8px 0 #14261d; }
+  .auth-bubble { top: calc(22px + env(safe-area-inset-top, 0px)); right: calc(50% - min(32vw, 135px) - 10px); font-size: 20px; }
+  .auth-form { background: var(--bg); border-radius: 30px 30px 0 0; margin-top: -26px; position: relative; padding-top: 14px; box-shadow: 0 -8px 30px rgba(20,38,29,.12); }
+  .auth-body { margin-top: 0; padding-top: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .auth-blob video { display: none; } .auth-blob { background: #fff url(/brand/loro-hola.jpg) center/cover; } }
 
@@ -357,14 +359,21 @@ body:has(.topbar) { padding: var(--top-h) 0 0 76px; }
 .rail a { width: 60px; display: grid; justify-items: center; gap: 3px; padding: 9px 0 7px; border-radius: 14px; color: #9db0a4; text-decoration: none; font-size: 10.5px; font-weight: 700; text-align: center; line-height: 1.1; }
 .rail a:hover { color: #fff; background: var(--frame-2, #1d2e25); }
 .rail a[aria-current="page"] { color: #14261d; background: var(--sun); }
+.rail a.rail-mic { width: 58px; height: 58px; border-radius: 999px; background: var(--sun); color: #14261d; display: grid; place-items: center; padding: 0; margin: 6px 0; box-shadow: 0 8px 20px rgba(255,184,26,.35); }
+.rail a.rail-mic:hover { background: #ffc94a; color: #14261d; }
+.rail a.rail-mic svg { width: 28px; height: 28px; }
+.rail a[href="/more"] svg path { stroke-width: 3.4; }
 @media (max-width: 860px) {
-  body:has(.topbar) { padding: var(--top-h) 0 76px 0; }
-  .tb-org { display: none; }
+  body:has(.topbar) { padding: var(--top-h) 0 calc(84px + env(safe-area-inset-bottom, 0px)) 0; }
+  .tb-org { background: none; padding: 0; font: 700 16px/1.2 var(--body); max-width: none; flex: 1; }
+  .tb-org .tb-label { display: none; }
   .tb-brand { width: auto; }
   .tb-brand span { display: none; }
-  .tb-search { max-width: none; margin-left: 0; }
-  .rail { top: auto; bottom: 0; right: 0; width: auto; height: 68px; flex-direction: row; justify-content: space-around; padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); }
-  .rail a { width: auto; flex: 1; max-width: 90px; }
+  /* Search lives on the Facturas page on phones; the bar keeps only who you are. */
+  .tb-search { display: none; }
+  .rail { top: auto; bottom: 0; right: 0; width: auto; height: auto; flex-direction: row; justify-content: space-around; align-items: flex-end; padding: 8px 6px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--frame-1, #14261d); }
+  .rail a { width: auto; flex: 1; max-width: 90px; font-size: 11.5px; }
+  .rail a.rail-mic { flex: none; width: 66px; height: 66px; margin: -30px 4px 0; box-shadow: 0 10px 24px rgba(255,184,26,.45), 0 0 0 6px var(--frame-1, #14261d); }
 }
 
 /* Dashboard (Facturas page) */
@@ -668,3 +677,86 @@ input, select, textarea { transition: border-color .15s ease, box-shadow .15s ea
 /* The phone's notch and status bar (the iPhone app and home-screen app draw under them). */
 :root { --safe-top: env(safe-area-inset-top, 0px); --top-h: calc(64px + var(--safe-top)); }
 .nav-progress { top: var(--safe-top); }
+
+/* "Más" (Dec 22): business card, quick tiles, grouped rows like the phone's own settings. */
+.more-page h1 { margin: 4px 0 14px; }
+.mo-me { display: flex; align-items: center; gap: 14px; background: var(--frame, #14261d); color: #fff; border-radius: 22px; padding: 18px; margin-bottom: 14px; }
+.mo-logo { width: 58px; height: 58px; border-radius: 16px; background: var(--sun); color: #14261d; display: grid; place-items: center; font: 800 24px var(--display); flex: none; overflow: hidden; }
+.mo-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.mo-who b { display: block; font-size: 18px; }
+.mo-who small { display: block; color: #c9dccf; font-size: 13.5px; }
+.mo-plan { display: inline-block; margin-top: 7px; background: var(--sun); color: #14261d; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; }
+.mo-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 6px; }
+.mo-quick a { background: var(--card); border-radius: 18px; padding: 14px 8px; text-align: center; font-size: 14px; font-weight: 700; color: var(--ink); text-decoration: none; box-shadow: 0 1px 2px rgba(20,38,29,.06); }
+.mo-quick a:hover { box-shadow: 0 6px 18px -8px rgba(20,38,29,.25); }
+.mo-quick .mo-ic { width: 46px; height: 46px; margin: 0 auto 8px; }
+.mo-quick small { display: block; color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.mo-group h2 { font-size: 13px; color: var(--muted); margin: 18px 4px 8px; font-family: var(--body); font-weight: 700; }
+.mo-group ul { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 20px; overflow: hidden; box-shadow: 0 1px 2px rgba(20,38,29,.06); }
+.mo-group li + li { border-top: 1px solid var(--line); }
+.mo-group li > a, .mo-group li > button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 13px 14px; min-height: 56px; color: var(--ink); }
+.mo-group li > a:hover, .mo-group li > button:hover { background: rgba(20,38,29,.03); }
+.mo-group li > a:focus-visible, .mo-group li > button:focus-visible { outline: 3px solid var(--sun); outline-offset: -3px; }
+.mo-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+.mo-txt { min-width: 0; }
+.mo-txt b { display: block; font-size: 15.5px; }
+.mo-txt small { display: block; color: var(--muted); font-size: 13px; }
+.mo-end { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); flex: none; }
+.mo-badge { background: #e1f3e6; color: #1f6b35; font-weight: 700; font-size: 12px; border-radius: 999px; padding: 2px 9px; }
+.mo-badge.off { background: #f1ecdf; color: var(--muted); }
+
+/* Proyectos: the estimates waiting for an answer (Dec 22). */
+.est-list h2, .est-h { font-size: 15px; color: var(--muted); font-family: var(--body); font-weight: 700; margin: 18px 4px 8px; }
+.est-list .pill { margin-top: 6px; display: inline-block; }
+.pill.due { background: #fff1cc; color: #7a5200; }
+.list li.is-new > a { box-shadow: inset 0 0 0 2.5px var(--sun); background: #fff8e6; }
+
+/* The opening story (Dec 22). */
+.intro { position: fixed; inset: 0; z-index: 90; background: #fbf6ea; color: #14261d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: calc(24px + env(safe-area-inset-top, 0px)) 22px calc(24px + env(safe-area-inset-bottom, 0px)); text-align: center; overflow-y: auto; }
+.intro > * { width: 100%; max-width: 420px; }
+.intro-skip { all: unset; cursor: pointer; position: absolute; top: calc(14px + env(safe-area-inset-top, 0px)); right: 18px; width: auto !important; font-weight: 700; color: #5d6b62; padding: 10px; }
+.intro-stage { width: min(78vw, 340px) !important; aspect-ratio: 1; border-radius: 40px; overflow: hidden; margin: 0 auto; }
+.intro-stage.small { width: min(62vw, 250px) !important; border-radius: 999px; }
+.intro-stage video { width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
+.intro-cap { font: 800 clamp(24px, 6vw, 30px)/1.15 var(--display); margin: 4px 0 0; min-height: 2.4em; }
+.intro-cash { font: 800 56px/1 var(--display); color: #2f9e44; margin: 0; }
+.intro-dots { display: flex; justify-content: center; gap: 6px; }
+.intro-dots i { width: 8px; height: 8px; border-radius: 9px; background: #e6dfcc; transition: width .2s; }
+.intro-dots i.on { width: 24px; background: var(--sun); }
+.intro-end { display: grid; gap: 12px; }
+.intro-end h1 { margin: 6px 0 0; font-size: clamp(30px, 7vw, 40px); }
+.intro-end .lede { color: #5d6b62; margin: 0 0 8px; }
+
+/* Step-by-step sign-up (Dec 22). */
+.wz { display: grid; gap: 14px; }
+.wz-top { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
+.wz-back { all: unset; cursor: pointer; font-weight: 700; color: var(--muted); padding: 6px 0; }
+.wz-bar { height: 6px; background: var(--line); border-radius: 9px; overflow: hidden; }
+.wz-bar i { display: block; height: 100%; background: var(--sun); border-radius: 9px; transition: width .3s; }
+.wz-q { font-size: clamp(28px, 6vw, 36px) !important; line-height: 1.1; margin: 6px 0 0; }
+.wz-opt { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: 14px; background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 16px; min-height: 60px; }
+.wz-opt[aria-pressed="true"] { border-color: var(--sun); background: #fff8e6; }
+.wz-opt:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.wz-flag { font-size: 30px; }
+.wz-plan { flex-direction: column; align-items: stretch; gap: 6px; }
+.wz-plan-top { display: flex; align-items: center; gap: 10px; }
+.wz-plan-top b { font: 800 20px var(--display); }
+.wz-tag { font-size: 12px; font-weight: 700; background: #2f9e44; color: #fff; border-radius: 999px; padding: 2px 9px; }
+.wz-price { margin-left: auto; font: 800 22px var(--display); text-align: right; }
+.wz-price small { display: block; font: 500 12px var(--body); color: var(--muted); }
+.wz-plan ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.wz-center { text-align: center; }
+.wz-wa { width: 76px; height: 76px; border-radius: 22px; background: #25d366; display: grid; place-items: center; margin: 4px auto 0; }
+@media (prefers-color-scheme: dark) { .wz-opt[aria-pressed="true"] { background: #2a2614; } }
+
+/* Loro's first-time guide (Dec 22). */
+.tour-lo { position: fixed; inset: 0; z-index: 85; background: rgba(8, 16, 11, .55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.tour-lo-spot { position: fixed; border-radius: 22px; box-shadow: 0 0 0 4px var(--sun), 0 0 0 9999px rgba(8, 16, 11, .35); pointer-events: none; transition: all .25s ease; }
+.tour-lo-card { position: relative; display: flex; gap: 14px; align-items: center; background: var(--card); color: var(--ink); border-radius: 24px; padding: 16px 18px; max-width: 460px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.tour-lo-card video { width: 96px; height: 96px; border-radius: 999px; object-fit: cover; flex: none; mix-blend-mode: multiply; background: #fff; }
+.tour-lo-card p { margin: 0 0 10px; font-weight: 600; font-size: 16px; }
+.tour-lo-dots { display: flex; gap: 5px; margin-bottom: 10px; }
+.tour-lo-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); }
+.tour-lo-dots i.on { width: 20px; background: var(--sun); }
+@media (max-width: 860px) { .tour-lo { align-items: flex-start; padding-top: calc(var(--top-h) + 16px); } .tour-lo-card video { width: 72px; height: 72px; } }
+@media (prefers-reduced-motion: reduce) { .tour-lo-spot { transition: none; } }

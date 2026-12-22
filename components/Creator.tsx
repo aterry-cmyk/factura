@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dict, US_STATES } from "@/lib/i18n";
 import { formatMoney, lineTotalCents, parseMoney, totals } from "@/lib/money";
 import type { Doc, DocKind, Lang, LateFee, PaymentMethods, PriceSource, Settings } from "@/lib/types";
@@ -76,6 +76,11 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   const [kind, setKind] = useState<DocKind>(edit?.kind ?? prefill?.kind ?? "invoice");
   /** What the owner picked on Home; null lets Loro tell from the words. */
   const [chosenKind, setChosenKind] = useState<DocKind | null>(null);
+  // The microphone in the menu (/?talk=1) brings you here: put the choice and the mic in view.
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("talk") === "1")
+      document.querySelector(".kind-pick")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, []);
   const [photoNote, setPhotoNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const plansInput = useRef<HTMLInputElement>(null);
@@ -371,7 +376,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
               <button key={k} type="button" aria-pressed={chosenKind === k} onClick={() => setChosenKind(chosenKind === k ? null : k)}>{label}</button>
             ))}
           </div>
-          {!chosenKind && <span className="muted small">{t.makeAuto}</span>}
+          <span className="muted small" data-testid="kind-goes">
+            {!chosenKind
+              ? `${t.makeAuto} · ${lang === "es" ? "una factura va a Facturas; un estimado, a Proyectos" : "an invoice goes to Invoices; an estimate, to Projects"}`
+              : chosenKind === "invoice"
+                ? lang === "es" ? "Va a Facturas y se cobra." : "It goes to Invoices, to be paid."
+                : lang === "es" ? "Va a Proyectos: cuando el cliente lo acepta, se vuelve proyecto." : "It goes to Projects: when the client accepts, it becomes a project."}
+          </span>
         </div>
         <h1>{t.speakPrompt}</h1>
         <p className="muted small">{chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample}</p>

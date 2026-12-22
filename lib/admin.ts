@@ -10,6 +10,8 @@ export interface AccountRow {
   ownerEmail: string;
   ownerName: string;
   plan: PlanId;
+  /** The paid plan they picked when they signed up, waiting for the Loro team to switch it on. */
+  requestedPlan: "invoicing" | "crm" | null;
   status: AccountStatus;
   trialEndsAt: string;
   monthlyFeeCents: number;
@@ -26,7 +28,7 @@ const iso = (v: unknown): string | null => (v == null ? null : new Date(v as str
 export async function listAccounts(now = new Date()): Promise<AccountRow[]> {
   const { start } = monthRange(now);
   const rows = await sql()`
-    select a.id, coalesce(nullif(s.business_name, ''), nullif(a.name, ''), '') as name, a.plan, a.status,
+    select a.id, coalesce(nullif(s.business_name, ''), nullif(a.name, ''), '') as name, a.plan, a.requested_plan, a.status,
       a.trial_ends_at, a.monthly_fee_cents, a.created_at,
       o.email as owner_email, o.name as owner_name,
       (select max(greatest(se.last_seen_at, u.last_login_at)) from memberships m join users u on u.id = m.user_id
@@ -46,6 +48,7 @@ export async function listAccounts(now = new Date()): Promise<AccountRow[]> {
     ownerEmail: r.owner_email ? String(r.owner_email) : "",
     ownerName: r.owner_name ? String(r.owner_name) : "",
     plan: r.plan as PlanId,
+    requestedPlan: r.requested_plan === "invoicing" || r.requested_plan === "crm" ? r.requested_plan : null,
     status: r.status as AccountStatus,
     trialEndsAt: iso(r.trial_ends_at)!,
     monthlyFeeCents: Number(r.monthly_fee_cents),

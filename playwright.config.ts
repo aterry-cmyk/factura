@@ -48,6 +48,8 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3100",
     locale: "es-US",
+    // The opening story plays once per device; every test starts with it seen (e2e/redesign.spec.ts plays it).
+    storageState: "e2e/intro-seen.json",
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : undefined,
   },
   // Two copies of one build on the same test database: 3100 has a stand-in Azure Speech (natural

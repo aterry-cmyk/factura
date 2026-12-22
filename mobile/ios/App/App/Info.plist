@@ -4,12 +4,25 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Loro escucha lo que dices para escribir tus facturas y estimados. / Loro listens to what you say to write your invoices and estimates.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Loro convierte lo que dices en texto para escribir tus facturas y estimados. / Loro turns what you say into text to write your invoices and estimates.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Para tomar fotos de tus notas, recibos y obras. / To take photos of your notes, receipts and jobs.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Para elegir fotos de tus notas, recibos y obras. / To choose photos of your notes, receipts and jobs.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.loroai.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>loroai</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
