@@ -175,7 +175,9 @@ export function LoroChat({ lang, compact = false, autoFocus = false }: { lang: L
           disabled={meta?.ready === false}
           data-testid="loro-input"
         />
-        <button type="submit" className="btn secondary" disabled={disabled || !text.trim()} data-testid="loro-send">{L(lang, "Enviar", "Send")}</button>
+        <button type="submit" className="loro-sendbtn" disabled={disabled || !text.trim()} data-testid="loro-send" aria-label={L(lang, "Enviar", "Send")}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
         {turns.length > 0 && <button type="button" className="btn ghost small" onClick={clear} disabled={busy} aria-busy={busy || undefined}>{L(lang, "Borrar", "Clear")}</button>}
       </form>
     </div>

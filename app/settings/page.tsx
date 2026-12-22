@@ -68,6 +68,7 @@ export default async function SettingsPage() {
         hasLogo={s.hasLogo}
         business={{ name: s.name, ownerName: s.ownerName, address: s.address, phone: s.phone, email: s.email, website: s.website }}
       />
+      <h2 className="set-h">{s.lang === "es" ? "Tu gente y WhatsApp" : "Your people and WhatsApp"}</h2>
       {whatsapp}
       {ctx.role === "owner" && (
         <section className="card">
@@ -89,12 +90,14 @@ export default async function SettingsPage() {
           <a className="btn" href="/settings/crew">{s.lang === "es" ? "Abrir" : "Open"}</a>
         </div>
       </section>
+      <h2 className="set-h">{s.lang === "es" ? "Precios y cobros" : "Prices and payments"}</h2>
       <PricingSettings lang={s.lang} markupPercent={s.markupPercent} contingencyPercent={s.contingencyPercent} />
       <PaymentsSettings
         lang={s.lang} configured={stripeConfigured()} connected={Boolean(s.stripeAccountId)} ready={s.stripeReady}
         detailsSubmitted={s.stripeDetailsSubmitted} feePercent={feePercent()} owner={ctx.role === "owner"}
         achEnabled={s.stripeAchEnabled} fees={{ achFeeBps: s.achFeeBps, achFeeCapCents: s.achFeeCapCents, cardFeeBps: s.cardFeeBps }}
       />
+      <h2 className="set-h">{s.lang === "es" ? "La voz de Loro" : "Loro's voice"}</h2>
       <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} cloud={azureConfigured()} />
       {!ctx.isAdmin && (
         <section className="card">

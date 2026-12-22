@@ -35,16 +35,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn primary" href="/projects/new">{es ? "Nuevo proyecto" : "New project"}</Link>
       </div>
       {projects.length > 0 && (
-        <section className="tiles" data-testid="business-month">
-          <div className="tile good"><span className="kpi-label">{es ? "Cobrado este mes" : "Received this month"}</span><span className="tile-value">{formatMoney(thisMonth.receivedCents, lang)}</span></div>
-          <div className="tile"><span className="kpi-label">{es ? "Gastado este mes" : "Spent this month"}</span><span className="tile-value">{formatMoney(thisMonth.spentCents, lang)}</span></div>
-          <div className={`tile ${thisMonth.receivedCents - thisMonth.spentCents < 0 ? "bad" : ""}`}><span className="kpi-label">{es ? "Neto este mes" : "Net this month"}</span><span className="tile-value">{formatMoney(thisMonth.receivedCents - thisMonth.spentCents, lang)}</span></div>
-          <div className="tile"><span className="kpi-label">{es ? "Neto este año" : "Net this year"}</span><span className="tile-value">{formatMoney(months.reduce((a, m) => a + m.receivedCents - m.spentCents, 0), lang)}</span></div>
+        <section className="sum-strip wide" data-testid="business-month">
+          <div className="good"><span>{es ? "Cobrado este mes" : "Received this month"}</span><b>{formatMoney(thisMonth.receivedCents, lang).replace(/\.00$/, "")}</b></div>
+          <div><span>{es ? "Gastado este mes" : "Spent this month"}</span><b>{formatMoney(thisMonth.spentCents, lang).replace(/\.00$/, "")}</b></div>
+          <div className={thisMonth.receivedCents - thisMonth.spentCents < 0 ? "bad" : ""}><span>{es ? "Neto este mes" : "Net this month"}</span><b>{formatMoney(thisMonth.receivedCents - thisMonth.spentCents, lang).replace(/\.00$/, "")}</b></div>
+          <div className="hide-phone"><span>{es ? "Neto este año" : "Net this year"}</span><b>{formatMoney(months.reduce((a, m) => a + m.receivedCents - m.spentCents, 0), lang).replace(/\.00$/, "")}</b></div>
         </section>
       )}
       {estimates.length > 0 && (
         <section className="est-list" data-testid="estimate-list">
-          <h2>{es ? "Estimados · esperando respuesta" : "Estimates · awaiting an answer"}</h2>
+          <h2>{es ? "Estimados esperando respuesta" : "Estimates awaiting an answer"}</h2>
           <ul className="list">
             {estimates.map((e) => {
               const st = String(e.status);
@@ -65,14 +65,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               );
             })}
           </ul>
-          <p className="muted small">{es ? "Cuando el cliente acepta un estimado, conviértelo en proyecto y Loro arma sus etapas de pago." : "When the client accepts an estimate, turn it into a project and Loro sets up its payment stages."}</p>
         </section>
       )}
       {projects.length > 0 && estimates.length > 0 && <h2 className="est-h">{es ? "Proyectos en curso" : "Projects in progress"}</h2>}
       {projects.length === 0 ? (
         <section className="card">
-          <p style={{ marginTop: 0 }}>{es ? "Un proyecto es un trabajo grande que se cobra por hitos: el cliente paga a medida que avanzas y ve las fotos en su enlace." : "A project is a big job paid in milestones: the customer pays as you go and sees the photos on their link."}</p>
-          <p className="muted small">{es ? "Empieza desde un estimado aceptado (botón «Crear proyecto» en el estimado) o desde cero." : "Start from an accepted estimate (the “Create project” button on it) or from scratch."}</p>
+          <p style={{ marginTop: 0 }}>{es ? "Un trabajo grande que se cobra por etapas: el cliente paga a medida que avanzas." : "A big job paid in stages: the client pays as the work moves."}</p>
           <Link className="btn primary" href="/projects/new">{es ? "Crear el primero" : "Create the first one"}</Link>
         </section>
       ) : (

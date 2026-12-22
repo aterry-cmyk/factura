@@ -7,6 +7,7 @@ import type { Doc, DocKind, Lang, LateFee, PaymentMethods, PriceSource, Settings
 import { REMINDER_CHOICES } from "@/lib/types";
 import { localeFor, spokenSummary } from "@/lib/voice";
 import { useSpeech } from "./useSpeech";
+import { VoiceMode } from "./VoiceMode";
 import { useVoice } from "./useVoice";
 import { shrinkPhoto } from "./shrinkPhoto";
 import { blockMessage } from "@/lib/plans";
@@ -76,10 +77,22 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   const [kind, setKind] = useState<DocKind>(edit?.kind ?? prefill?.kind ?? "invoice");
   /** What the owner picked on Home; null lets Loro tell from the words. */
   const [chosenKind, setChosenKind] = useState<DocKind | null>(null);
-  // The microphone in the menu (/?talk=1) brings you here: put the choice and the mic in view.
+  /** Listening full screen (VoiceMode), the typing box on phones, and "I heard no job". */
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
+  const [nothing, setNothing] = useState("");
+  const heardBox = useRef<HTMLTextAreaElement>(null);
+  const examples = useMemo(
+    () =>
+      lang === "es"
+        ? ["«Factura para Juan, pinté la cocina, $2,200»", "«Estimado para Ana: baño completo, $8,500»", "«Factura a Carlos, 3 cuartos, $3,100 y materiales $400»"]
+        : ["“Invoice for Juan, painted the kitchen, $2,200”", "“Estimate for Ana: full bathroom, $8,500”", "“Invoice Carlos, 3 rooms, $3,100 plus $400 materials”"],
+    [lang],
+  );
+  const [exIndex, setExIndex] = useState(0);
   useEffect(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("talk") === "1")
-      document.querySelector(".kind-pick")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const id = window.setInterval(() => setExIndex((i) => (i + 1) % 3), 3600);
+    return () => window.clearInterval(id);
   }, []);
   const [photoNote, setPhotoNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -119,6 +132,74 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     speech.start();
   }
 
+  function openVoice() {
+    setNothing("");
+    setError("");
+    setVoiceOpen(true);
+    if (speech.state !== "listening" && speech.state !== "transcribing") listen();
+  }
+  const stopSpeech = speech.stop;
+  const closeVoice = useCallback(() => {
+    stopSpeech();
+    setVoiceOpen(false);
+    setNothing("");
+  }, [stopSpeech]);
+  function openTyping() {
+    setTypeOpen(true);
+    window.setTimeout(() => {
+      heardBox.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      heardBox.current?.focus({ preventScroll: true });
+    }, 60);
+  }
+  /** "Listo" in VoiceMode: stop listening, then (once the words are in) let Loro write it. */
+  const [doneAsked, setDoneAsked] = useState(false);
+  function voiceDone() {
+    if (speech.state === "listening") speech.stop();
+    setDoneAsked(true);
+  }
+  // Once listening has stopped, wait a moment for the last words, then judge them in a fresh render
+  // (so the words checked and sent are the latest ones, not the ones from when "Listo" was tapped).
+  const [judge, setJudge] = useState(0);
+  useEffect(() => {
+    if (!doneAsked || speech.state === "listening" || speech.state === "transcribing") return;
+    const id = window.setTimeout(() => {
+      setDoneAsked(false);
+      setJudge((n) => n + 1);
+    }, 350);
+    return () => window.clearTimeout(id);
+  }, [doneAsked, speech.state]);
+  useEffect(() => {
+    if (!judge) return;
+    const words = transcript.trim().split(/\s+/).filter(Boolean);
+    if (words.length < 3) {
+      setNothing(
+        words.length
+          ? lang === "es" ? `Solo escuché «${transcript.trim()}». Dime el cliente, el trabajo y el precio: «Factura para Juan, pinté la cocina, $2,200».` : `I only heard “${transcript.trim()}”. Tell me the client, the job and the price: “Invoice for Juan, painted the kitchen, $2,200.”`
+          : lang === "es" ? "No escuché nada. Toca el círculo y dime el trabajo." : "I didn't hear anything. Tap the circle and tell me the job.",
+      );
+      setTranscript("");
+      return;
+    }
+    void understand(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [judge]);
+  // The microphone in the menu: on Home it opens listening here (loro:talk); from another page it
+  // comes with ?talk=1.
+  useEffect(() => {
+    const onTalk = () => openVoice();
+    window.addEventListener("loro:talk", onTalk);
+    if (new URLSearchParams(window.location.search).get("talk") === "1") {
+      window.history.replaceState(null, "", window.location.pathname);
+      openVoice();
+    }
+    return () => window.removeEventListener("loro:talk", onTalk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Leaving the speaking screen (review, questions) closes listening.
+  useEffect(() => {
+    if (stage !== "speak") setVoiceOpen(false);
+  }, [stage]);
+
   const answerSpeech = useSpeech(locale, useCallback((text: string) => setDraftAnswer((d) => (d ? `${d} ${text}` : text)), []), cloudEars);
 
   async function parse(withAnswers?: { question: string; answer: string }[]): Promise<Parsed | null> {
@@ -145,11 +226,23 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     return (await res.json()) as Parsed;
   }
 
-  async function understand() {
+  async function understand(fromVoice = false) {
     speech.stop();
     voice.prime();
+    setNothing("");
     const p = await parse();
     if (!p) return;
+    // Something short with no client and no price ("Hola") isn't a job: say so instead of opening an
+    // empty $0 invoice to review.
+    if (fromVoice && !p.customerName && p.items.every((i) => !i.unitPriceCents) && transcript.trim().split(/\s+/).length < 8) {
+      setNothing(
+        lang === "es"
+          ? `No escuché un trabajo en «${transcript.trim()}». Dime el cliente, el trabajo y el precio: «Factura para Juan, pinté la cocina, $2,200».`
+          : `I didn't hear a job in “${transcript.trim()}”. Tell me the client, the job and the price: “Invoice for Juan, painted the kitchen, $2,200.”`,
+      );
+      setTranscript("");
+      return;
+    }
     if (p.questions.length) {
       // Ask first; the invoice is written once he's answered or skipped.
       setFirstPass(p);
@@ -368,81 +461,100 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     const hearingAnswer = answerSpeech.state === "listening";
     return (
       <>
-      <section className="card center stack">
-        <div className="kind-pick" role="group" aria-label={t.whatToMake}>
-          <span className="muted small">{t.whatToMake}</span>
-          <div className="seg">
-            {([["invoice", t.makeInvoice], ["estimate", t.makeEstimate]] as const).map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={chosenKind === k} onClick={() => setChosenKind(chosenKind === k ? null : k)}>{label}</button>
-            ))}
-          </div>
-          <span className="muted small" data-testid="kind-goes">
-            {!chosenKind
-              ? `${t.makeAuto} · ${lang === "es" ? "una factura va a Facturas; un estimado, a Proyectos" : "an invoice goes to Invoices; an estimate, to Projects"}`
-              : chosenKind === "invoice"
-                ? lang === "es" ? "Va a Facturas y se cobra." : "It goes to Invoices, to be paid."
-                : lang === "es" ? "Va a Proyectos: cuando el cliente lo acepta, se vuelve proyecto." : "It goes to Projects: when the client accepts, it becomes a project."}
+      <section className="home-talk">
+        <button type="button" className="talkcard" onClick={openVoice} disabled={speech.state === "unsupported"} data-testid="mic" aria-label={t.tapToTalk}>
+          <span className="tc-orb" aria-hidden="true"><span /><span /></span>
+          <h1>{t.speakPrompt}</h1>
+          <span className="tc-ex" key={exIndex}>{examples[exIndex]}</span>
+          <span className="tc-go">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" /></svg>
+            {speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}
           </span>
-        </div>
-        <h1>{t.speakPrompt}</h1>
-        <p className="muted small">{chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample}</p>
-        {speech.state !== "unsupported" && (
-          <button
-            className={`mic${listening ? " on" : ""}`}
-            onClick={listening ? speech.stop : listen}
-            disabled={speech.state === "transcribing"}
-            aria-busy={speech.state === "transcribing"}
-            aria-label={listening ? t.listening : t.tapToTalk}
-            data-testid="mic"
-          >
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
-            </svg>
+        </button>
+        <div className="quick">
+          {ai && (
+            <label className="qk">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+              <span>{lang === "es" ? "Foto" : "Photo"}</span>
+              <input ref={photoInput} type="file" accept="image/*" multiple className="sr" aria-label={t.fromPhoto} onChange={(e) => readPhoto(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="photo-input" />
+            </label>
+          )}
+          {ai && (
+            <label className="qk">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h6" /></svg>
+              <span>{lang === "es" ? "Planos PDF" : "Plans PDF"}</span>
+              <input ref={plansInput} type="file" accept="application/pdf" className="sr" aria-label={lang === "es" ? "Desde los planos (PDF)" : "From the plans (PDF)"} onChange={(e) => readPlans(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="plans-input" />
+            </label>
+          )}
+          <button type="button" className="qk" onClick={openTyping} aria-expanded={typeOpen} data-testid="open-typing">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            <span>{lang === "es" ? "Escribir" : "Type"}</span>
           </button>
-        )}
-        <p className="muted small">{listening ? (cloudEars ? (lang === "es" ? "Te escucho… toca otra vez cuando termines." : "Listening… tap again when you're done.") : t.listening) : speech.state === "transcribing" ? (lang === "es" ? "Escribiendo lo que dijiste…" : "Writing down what you said…") : speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}</p>
-        <div style={{ textAlign: "left" }}>
-          <label htmlFor="heard">{t.orType}</label>
-          <textarea
-            id="heard"
-            value={transcript + (speech.interim ? ` ${speech.interim}` : "")}
-            onChange={(e) => setTranscript(e.target.value)}
-            placeholder={(chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample).replace(/^[^:]+:\s*/, "").replace(/[«»"“”]/g, "")}
-          />
         </div>
-        {ai && (
-          <div className="photo-row">
-            <label className="btn photo-btn">
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
-              {t.fromPhoto}
-              <input ref={photoInput} type="file" accept="image/*" multiple className="sr" onChange={(e) => readPhoto(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="photo-input" />
-            </label>
-            <span className="muted small">{t.fromPhotoHint}</span>
-            <label className="btn photo-btn">
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 2h8l6 6v14H6zm7 1.5V9h5.5zM8 12h8v2H8zm0 4h8v2H8z"/></svg>
-              {lang === "es" ? "Desde los planos (PDF)" : "From the plans (PDF)"}
-              <input ref={plansInput} type="file" accept="application/pdf" className="sr" onChange={(e) => readPlans(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="plans-input" />
-            </label>
+        <div className={`card stack type-box${typeOpen || transcript || photoNote || error ? " open" : ""}`} data-testid="type-box">
+          {!voiceOpen && (
+            <div className="kind-pick" role="group" aria-label={t.whatToMake}>
+              <div className="seg">
+                {([[null, t.makeAuto], ["invoice", t.makeInvoice], ["estimate", t.makeEstimate]] as const).map(([k, label]) => (
+                  <button key={label} type="button" aria-pressed={chosenKind === k} onClick={() => setChosenKind(k)}>{label}</button>
+                ))}
+              </div>
+              <span className="muted small" data-testid="kind-goes">
+                {!chosenKind
+                  ? lang === "es" ? "Una factura va a Facturas; un estimado, a Proyectos" : "An invoice goes to Invoices; an estimate, to Projects"
+                  : chosenKind === "invoice"
+                    ? lang === "es" ? "Va a Facturas y se cobra" : "It goes to Invoices, to be paid"
+                    : lang === "es" ? "Va a Proyectos: si el cliente acepta, se vuelve proyecto" : "It goes to Projects: if the client accepts, it becomes one"}
+              </span>
+            </div>
+          )}
+          <div>
+            <label htmlFor="heard">{t.orType}</label>
+            <textarea
+              id="heard"
+              ref={heardBox}
+              value={transcript + (speech.interim && !voiceOpen ? ` ${speech.interim}` : "")}
+              onChange={(e) => setTranscript(e.target.value)}
+              placeholder={(chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample).replace(/^[^:]+:\s*/, "").replace(/[«»"“”]/g, "")}
+            />
+            <p className="muted small" style={{ margin: "6px 0 0" }}>{chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample}</p>
           </div>
-        )}
-        {photoNote && <p className={`note ${photoNote.kind === "bad" ? "bad" : ""}`} role="status" data-testid="photo-note" style={{ textAlign: "left" }}>{photoNote.text}</p>}
-        {!ai && (
-          <p className="note warn" style={{ textAlign: "left" }}>
-            {lang === "es"
-              ? "Loro no está conectado todavía. Mientras tanto, puedes escribir los conceptos tú."
-              : "Loro isn't connected yet. Meanwhile, you can type the items yourself."}
-          </p>
-        )}
-        {error && <p className="note bad" role="alert">{error}</p>}
-        <div className="row">
-          <button className="btn primary grow" onClick={understand} disabled={!ai || busy || transcript.trim().length < 3}>
-            {busy ? t.thinking : t.continue}
-          </button>
-          <button className="btn" onClick={manual}>
-            {lang === "es" ? "Escribir a mano" : "Type it myself"}
-          </button>
+          {photoNote && <p className={`note ${photoNote.kind === "bad" ? "bad" : ""}`} role="status" data-testid="photo-note">{photoNote.text}</p>}
+          {!ai && (
+            <p className="note warn">
+              {lang === "es"
+                ? "Loro no está conectado todavía. Mientras tanto, puedes escribir los conceptos tú."
+                : "Loro isn't connected yet. Meanwhile, you can type the items yourself."}
+            </p>
+          )}
+          {error && !voiceOpen && <p className="note bad" role="alert">{error}</p>}
+          <div className="row">
+            <button className="btn primary grow" onClick={() => understand()} disabled={!ai || busy || transcript.trim().length < 3}>
+              {busy ? t.thinking : t.continue}
+            </button>
+            <button className="btn" onClick={manual}>
+              {lang === "es" ? "Escribir a mano" : "Type it myself"}
+            </button>
+          </div>
         </div>
       </section>
+      {voiceOpen && (
+        <VoiceMode
+          lang={lang}
+          state={speech.state}
+          heard={transcript}
+          interim={speech.interim}
+          thinking={busy}
+          nothing={nothing}
+          error={error}
+          chosenKind={chosenKind}
+          onKind={setChosenKind}
+          onTalk={listen}
+          onDone={voiceDone}
+          onKeyboard={() => { closeVoice(); openTyping(); }}
+          onClose={closeVoice}
+        />
+      )}
       {children}
       {stage === "details" && q && (
         <div className="overlay" role="presentation">

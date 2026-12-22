@@ -10,6 +10,9 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
   const [msg, setMsg] = useState<{ kind: "" | "bad"; text: string } | null>(null);
   const [logoVersion, setLogoVersion] = useState(hasLogo ? 1 : 0);
   const [busy, setBusy] = useState(false);
+  /** Changed since the last save: the Guardar button sticks to the bottom of the screen until saved. */
+  const [saved, setSaved] = useState(JSON.stringify({ ...initial, phone: initial.phone.replace(/^\+1/, "") }));
+  const dirty = JSON.stringify(b) !== saved;
 
   async function save() {
     setBusy(true);
@@ -19,7 +22,10 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
       body: JSON.stringify({ business: b }),
     }).catch(() => null);
     setBusy(false);
-    if (res?.ok) return setMsg({ kind: "", text: t.saved });
+    if (res?.ok) {
+      setSaved(JSON.stringify(b));
+      return setMsg({ kind: "", text: t.saved });
+    }
     const json = res ? ((await res.json().catch(() => ({}))) as { errors?: string[] }) : {};
     setMsg({ kind: "bad", text: json.errors?.map((e) => e.replace(/^[\w.]+: /, "")).join(" ") ?? t.errorGeneric });
   }
@@ -55,6 +61,7 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
 
   return (
     <section className="card stack">
+      <h3 style={{ margin: 0 }}>{lang === "es" ? "Tu negocio" : "Your business"}</h3>
       <div>
         <label>{t.logo}</label>
         <div className="row">
@@ -72,12 +79,16 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
       </div>
       {field("name", t.businessName)}
       {field("ownerName", t.yourName)}
-      {field("phone", t.yourPhone, "tel")}
-      {field("email", t.yourEmail, "email")}
+      <div className="grid2">
+        {field("phone", t.yourPhone, "tel")}
+        {field("email", t.yourEmail, "email")}
+      </div>
       {field("address", t.yourAddress)}
       {field("website", "Web")}
       {msg && <p className={`note ${msg.kind}`} role="status">{msg.text}</p>}
-      <button className="btn secondary" onClick={save} disabled={busy} aria-busy={busy || undefined}>{t.save}</button>
+      <div className={`save-bar${dirty ? " dirty" : ""}`}>
+        <button className="btn secondary" onClick={save} disabled={busy} aria-busy={busy || undefined}>{t.save}</button>
+      </div>
     </section>
   );
 }

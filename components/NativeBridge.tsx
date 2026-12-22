@@ -27,9 +27,14 @@ export function NativeBridge() {
     // Android keeps its own light status bar strip above the page → dark text (the app check showed
     // white text on it, unreadable).
     const android = cap.getPlatform?.() === "android";
-    p.StatusBar?.setStyle({ style: android ? "LIGHT" : "DARK" }).catch(() => {});
+    // The top bar is light now (dark in dark mode): dark status-bar text on light, light on dark.
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const setBar = () => p.StatusBar?.setStyle({ style: dark.matches ? "DARK" : "LIGHT" }).catch(() => {});
+    setBar();
+    dark.addEventListener?.("change", setBar);
+    void android;
     const onClick = (e: MouseEvent) => {
-      const el = (e.target as HTMLElement | null)?.closest?.(".btn.primary, .mic");
+      const el = (e.target as HTMLElement | null)?.closest?.(".btn.primary, .mic, .talkcard, .rail-mic, .vm-orb, .vm-btn.big");
       if (el) p.Haptics?.impact({ style: "LIGHT" }).catch(() => {});
     };
     document.addEventListener("click", onClick, true);
@@ -43,6 +48,7 @@ export function NativeBridge() {
     Promise.resolve(p.App?.addListener("appUrlOpen", (e) => go(e.url))).then((s) => (sub = s ?? undefined)).catch(() => {});
     return () => {
       document.removeEventListener("click", onClick, true);
+      dark.removeEventListener?.("change", setBar);
       sub?.remove();
     };
   }, []);

@@ -19,7 +19,14 @@ interface Reading {
 type Look = Reading | { error: string } | null;
 interface Product extends EstimatorProduct { search: string }
 
-const ICONS: Record<Space, string> = { exterior: "🏠", kitchen: "🍳", bathroom: "🛁", basement: "🛋️", room: "🪟" };
+// Line icons, the same weight as the rest of the app.
+const ICONS: Record<Space, string> = {
+  exterior: "M3 11 12 4l9 7 M5 10v10h14V10 M10 20v-6h4v6",
+  kitchen: "M4 4h16v6H4z M4 10v10h16V10 M8 7h.01 M12 7h.01 M9 14h6",
+  bathroom: "M4 12h16v3a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M6 12V6a2 2 0 0 1 4 0 M7 20l-1 2 M17 20l1 2",
+  basement: "M3 9 12 3l9 6v12H3z M7 21v-5h10v5 M7 13h10",
+  room: "M4 4h16v16H4z M12 4v16 M4 12h16",
+};
 
 const toDataUrl = (blob: Blob) =>
   new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(blob); });
@@ -305,7 +312,7 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
           {spaceIds.map((s) => (
             <button key={s} type="button" className="est-trade" aria-pressed={hint === s} data-space={s}
               onClick={() => { if (hint !== s) { setHint(s); setPhoto(""); setLook(null); setSpace(s); setTrades([]); setDesign({}); } }}>
-              <span className="est-ico" aria-hidden="true">{ICONS[s]}</span><b>{SPACES[s].label[lang]}</b>
+              <span className="est-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d={ICONS[s]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span><b>{SPACES[s].label[lang]}</b>
             </button>
           ))}
           <button type="button" className="est-trade" aria-pressed={hint === "none"} data-space="none"

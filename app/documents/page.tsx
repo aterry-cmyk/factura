@@ -94,9 +94,47 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   ];
 
   return (
-    <main className="wrap full">
+    <main className="wrap full docs-page">
       <Header lang={lang} user={headerUser(ctx)} />
       <h1 className="sr">{t.allDocsTitle}</h1>
+
+      {/* Phones: what's owed and what came in, then the list; the full dashboard sits below it. */}
+      <section className="ph-only ph-docs" aria-label={L("Resumen", "Summary")}>
+        <div className="sum-strip">
+          <Link href={`/documents${q({ status: "sent", kind: "invoice" })}`}><span>{t.owed}</span><b>{money(totals.owed.cents).replace(/\.00$/, "")}</b></Link>
+          <Link href={`/documents${q({ status: "paid", kind: "invoice" })}`} className="good"><span>{L("Cobrado", "Collected")} · {periodLabel[period].toLowerCase()}</span><b>{money(sum.invoices.collected.cents).replace(/\.00$/, "")}</b></Link>
+        </div>
+        <div className="chips swipe" role="group" aria-label={L("Estado", "Status")}>
+          {statusChips.map(([s2, label]) => (
+            <Link key={s2} href={`/documents${q({ status: s2 })}`} className="chip" aria-pressed={f.status === s2}>{label}</Link>
+          ))}
+          <details className="sheet-pick">
+            <summary className="chip more-chip">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+              {periodLabel[period]}
+            </summary>
+            <div className="bsheet" role="dialog" aria-label={L("Período", "Period")}>
+              <span className="menu-grab" aria-hidden="true" />
+              <h2>{L("Período", "Period")}</h2>
+              <div className="chips">
+                {PERIODS.map((p2) => (
+                  <Link key={p2} className="chip" aria-pressed={p2 === period} href={`/documents${filtersQuery(f)}${filtersQuery(f) ? "&" : "?"}period=${p2}`}>{periodLabel[p2]}</Link>
+                ))}
+              </div>
+              <h2>{L("Ver", "Show")}</h2>
+              <div className="chips">
+                {tabs.map(([k, label]) => (
+                  <Link key={k} className="chip" aria-pressed={tab === k} href={`/documents${q({ ...{}, kind: k, status: "all", q: "", from: null, to: null })}`}>{label}</Link>
+                ))}
+              </div>
+              <a className="bsheet-row" href={`/api/documents/export${filtersQuery(f, { page: 1 })}`} download>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+                {t.exportCsv}
+              </a>
+            </div>
+          </details>
+        </div>
+      </section>
 
       <section className="db-bar card" aria-label={L("Filtros", "Filters")}>
         <div className="db-field">
@@ -250,8 +288,8 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         </aside>
       </div>
 
-      <h2 className="list-title">{tab === "estimate" ? L("Tus estimados", "Your estimates") : tab === "invoice" ? L("Tus facturas", "Your invoices") : L("Todos tus documentos", "All your documents")}</h2>
-      <section className="card stack">
+      <h2 className="list-title hide-phone">{tab === "estimate" ? L("Tus estimados", "Your estimates") : tab === "invoice" ? L("Tus facturas", "Your invoices") : L("Todos tus documentos", "All your documents")}</h2>
+      <section className="card stack list-tools">
         <form className="filters" method="get" action="/documents">
           <input type="search" name="q" defaultValue={f.q} placeholder={t.searchPlaceholder} aria-label={t.searchPlaceholder} className="grow" />
           {f.kind !== "all" && <input type="hidden" name="kind" value={f.kind} />}

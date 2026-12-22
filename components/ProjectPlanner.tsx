@@ -129,9 +129,20 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
     );
   }
 
+  /** On phones the form is two steps (the job, then stages and payments); on wide screens both show. */
+  const [pstep, setPstep] = useState<1 | 2>(1);
+  function nextStep(e: React.MouseEvent<HTMLButtonElement>) {
+    const first = e.currentTarget.closest("section");
+    const bad = first?.querySelector<HTMLInputElement>("input:invalid");
+    if (bad) return bad.reportValidity();
+    setPstep(2);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   return (
-    <form className="stack" onSubmit={save} data-testid="project-planner">
-      <section className="card">
+    <form className={`stack planner step-${pstep}`} onSubmit={save} data-testid="project-planner">
+      <p className="ph-only muted small pl-steps" aria-live="polite">{L(lang, `Paso ${pstep} de 2`, `Step ${pstep} of 2`)}<span className="progress"><span style={{ width: pstep === 1 ? "50%" : "100%" }} /></span></p>
+      <section className="card pl-1">
         <h2 style={{ marginTop: 0 }}>{L(lang, "El trabajo", "The job")}</h2>
         {estimate && (
           <p className="note" data-testid="from-estimate">
@@ -164,9 +175,11 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
             <input value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} inputMode="email" maxLength={200} />
           </label>
         </div>
+        <button type="button" className="btn primary ph-only pl-next" onClick={nextStep}>{L(lang, "Siguiente: etapas y pagos", "Next: stages and payments")}</button>
       </section>
 
-      <section className="card">
+      <section className="card pl-2">
+        <button type="button" className="btn ghost small ph-only pl-back" onClick={() => setPstep(1)}>← {L(lang, "El trabajo", "The job")}</button>
         <div className="row" style={{ alignItems: "baseline" }}>
           <h2 className="grow" style={{ margin: 0 }}>{L(lang, "Hitos y pagos", "Milestones and payments")}</h2>
           {plan.length > 0 && (

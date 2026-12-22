@@ -57,6 +57,11 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
   useEffect(() => {
     function away(e: MouseEvent) {
       if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.open = false;
+      // Bottom sheets (<details class="sheet-pick">): a tap outside the sheet closes it.
+      document.querySelectorAll<HTMLDetailsElement>("details.sheet-pick[open]").forEach((d) => {
+        const t = e.target as Node;
+        if (!d.querySelector(".bsheet")?.contains(t) && !d.querySelector("summary")?.contains(t)) d.open = false;
+      });
     }
     document.addEventListener("click", away);
     return () => document.removeEventListener("click", away);
@@ -88,6 +93,28 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
   // team, settings, account) lives in "Más". Estimates live with Projects; Facturas is invoices.
   const more = ["/more", "/clients", "/estimator", "/prices", "/settings", "/account", "/admin"];
   const section = (p: string) => (p === "/" ? path === "/" : p === "/more" ? more.some((m) => path.startsWith(m)) : path.startsWith(p));
+  // On phones the bar says where you are: a greeting on Home, the page's name elsewhere.
+  const first = (user.name || "").trim().split(/\s+/)[0];
+  const titles: [string, string, string][] = [
+    ["/documents", "Facturas", "Invoices"], ["/projects/new", "Nuevo proyecto", "New project"], ["/projects", "Proyectos", "Projects"], ["/more", "Más", "More"],
+    ["/clients", "Clientes", "Clients"], ["/estimator", "Estimador", "Estimator"], ["/prices", "Precios", "Prices"],
+    ["/settings", "Ajustes", "Settings"], ["/account", es ? "Mi cuenta" : "My account", "My account"], ["/admin", "Admin", "Admin"],
+  ];
+  const named = titles.find(([p]) => path.startsWith(p));
+  const title = path === "/" ? (first ? `${es ? "Hola" : "Hi"}, ${first}` : "Loro AI") : named ? (es ? named[1] : named[2]) : user.business || "Loro AI";
+  // On a section's own page the bar's title is the page title, so phones hide the page's repeat of it
+  // (detail pages — a project, an invoice — keep theirs).
+  const titled = ["/projects", "/projects/new", "/clients", "/more", "/settings", "/account", "/prices"].includes(path);
+  useEffect(() => {
+    if (titled) document.documentElement.dataset.titled = "";
+    else delete document.documentElement.dataset.titled;
+  }, [titled]);
+  /** The microphone on Home opens listening right there; elsewhere it goes Home and opens it. */
+  function talk(e: React.MouseEvent) {
+    if (path !== "/") return;
+    e.preventDefault();
+    window.dispatchEvent(new Event("loro:talk"));
+  }
   const rail: { href: string; match: string; label: string; d: string; mic?: boolean }[] = [
     { href: "/", match: "/", label: es ? "Inicio" : "Home", d: icon.house },
     { href: "/documents?kind=invoice", match: "/documents", label: es ? "Facturas" : "Invoices", d: icon.docs },
@@ -103,6 +130,10 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
           <img src="/brand/loro-icon.svg" alt="" width={32} height={32} />
           <span>Loro AI</span>
         </Link>
+        <span className="tb-who" data-testid="tb-who">
+          <b className="ellipsis">{title}</b>
+          {user.business && title !== user.business && <span className="ellipsis">{user.business}</span>}
+        </span>
         {user.business && (
           <span className="tb-org"><span className="tb-label">{es ? "Negocio:" : "Business:"}</span><b>{user.business}</b></span>
         )}
@@ -121,7 +152,9 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
         <LoroDock lang={lang} />
         <details className="menu" ref={menu}>
           <summary className="avatar" aria-label={t.menu}>{initial}</summary>
+          <div className="menu-scrim" aria-hidden="true" onClick={() => { if (menu.current) menu.current.open = false; }} />
           <div className="menu-panel" role="menu">
+            <span className="menu-grab" aria-hidden="true" />
             <div className="menu-who">
               <strong className="ellipsis">{user.name || user.email}</strong>
               <span className="muted small ellipsis">{user.email}</span>
@@ -137,7 +170,7 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
         {rail.map((r) =>
           r.mic ? (
-            <Link key={r.href} href={r.href} className="rail-mic" aria-label={es ? "Hablar con Loro" : "Talk to Loro"} title={r.label} data-testid="rail-mic">
+            <Link key={r.href} href={r.href} onClick={talk} className="rail-mic" aria-label={es ? "Hablar con Loro" : "Talk to Loro"} title={r.label} data-testid="rail-mic">
               <Icon d={r.d} filled />
             </Link>
           ) : (
