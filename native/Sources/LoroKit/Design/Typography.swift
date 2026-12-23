@@ -9,12 +9,22 @@ public enum LoroFonts {
   public static func register() {
     guard !registered else { return }
     registered = true
-    for name in ["Baloo2", "DMSans"] {
+    for name in faces {
       guard let url = Bundle.module.url(forResource: name, withExtension: "ttf") else { continue }
       CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
   }
   nonisolated(unsafe) private static var registered = false
+  /// One file per weight (not one variable file): every weight has its own plain name, which is
+  /// what an iPhone looks fonts up by. The first iPhone build showed the variable DM Sans falling
+  /// back to the system font.
+  public static let faces = ["Baloo2-Bold", "Baloo2-ExtraBold", "DMSans-Regular", "DMSans-Medium", "DMSans-SemiBold", "DMSans-Bold"]
+
+  /// True when a face really is installed under that name (not silently replaced by another font).
+  public static func available(_ face: String) -> Bool {
+    let font = CTFontCreateWithName(face as CFString, 16, nil)
+    return (CTFontCopyPostScriptName(font) as String) == face
+  }
 }
 
 public enum TypeStyle: CaseIterable {
@@ -55,6 +65,8 @@ public enum TypeStyle: CaseIterable {
     case .caption: "DMSans-Medium"
     }
   }
+  /// The font file's own name for this style.
+  public var faceName: String { face }
   var relativeTo: Font.TextStyle {
     switch self {
     case .display: .largeTitle

@@ -49,6 +49,10 @@ func decodeChecks() {
     check(Set(obj.keys) == ["role", "text"], "a chat turn sends only role and text")
   } else { check(false, "chat turn encodes") }
 
+  LoroFonts.register()
+  for face in LoroFonts.faces { check(LoroFonts.available(face), "font: \(face) is installed under its own name") }
+  for style in TypeStyle.allCases { check(LoroFonts.faces.contains(style.faceName), "type: \(style) uses a bundled face") }
+
   check(Money.parse("$2,200") == 220_000, "money: $2,200")
   check(Money.parse("49.5") == 4950, "money: 49.5")
   check(Money.parse("abc") == nil && Money.parse("") == nil && Money.parse("1.234") == nil, "money: not a price")

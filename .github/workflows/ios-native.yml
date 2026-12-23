@@ -56,7 +56,7 @@ jobs:
           [ -d "$APP" ] || { echo "::error::No app was built"; exit 1; }
           mkdir -p $RUNNER_TEMP/screens
           shoot() { # device name, tag
-            UDID=$(xcrun simctl list devices available | grep -F "$1 (" | head -1 | grep -oE '[0-9A-F-]{36}')
+            UDID=$(xcrun simctl list devices available | grep -F "$1 (" | head -1 | grep -oE '[0-9A-F-]{36}' || true)
             [ -n "$UDID" ] || { echo "No simulator called $1"; return 0; }
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
@@ -72,7 +72,8 @@ jobs:
           }
           xcrun simctl list devices available | grep -i iphone | head -20
           shoot "iPhone 17" 17
-          shoot "iPhone SE (3rd generation)" se
+          shoot "iPhone 17 Pro Max" max
+          shoot "iPhone 17e" 17e
           ls $RUNNER_TEMP/screens | wc -l
       - uses: actions/upload-artifact@v4
         if: always()
