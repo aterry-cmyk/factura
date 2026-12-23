@@ -12,6 +12,10 @@ const recorders = () => {
   w.__spoken = [];
   HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
     if (this.src.startsWith("blob:")) w.__played.push(this.src);
+    // Like a real phone, the clip ends a moment later (Loro then says the next piece).
+    // The stand-in clips aren't real sound: the browser's "can't decode" error is not Loro's concern here.
+    this.onerror = null;
+    window.setTimeout(() => this.dispatchEvent(new Event("ended")), 30);
     return Promise.resolve();
   };
   HTMLMediaElement.prototype.pause = function () {};
@@ -101,8 +105,8 @@ test("the summary is read in Loro's voice, US Latino; if the voice service fails
   await page.getByLabel("O escríbelo aquí").fill("Factura para Juan, pintar la cocina 2200");
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
-  await expect.poll(async () => (await played(page)).length).toBe(1);
-  const said = (await openaiCalls(page)).at(-1)!;
+  await expect.poll(async () => (await played(page)).length).toBe(2);
+  const said = (await openaiCalls(page)).at(-2)!;
   expect(said.voice).toBe("cedar");
   expect(said.instructions).toContain("Estados Unidos");
   expect(said.input).toContain("Una factura para Juan: Pintar la cocina, $2,200");

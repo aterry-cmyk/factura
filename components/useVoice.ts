@@ -117,33 +117,55 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
     [enabled, stop, settle, cloud, deviceSpeak, voiceKey],
   );
 
+  // One clip for a piece of what Loro says (kept, so the same words never cost twice).
+  async function clip(text: string, signal: AbortSignal): Promise<string> {
+    const key = `${voiceKey}|${text}`;
+    const kept = clips.current.get(key);
+    if (kept) return kept;
+    const res = await fetch("/api/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`speak ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    clips.current.set(key, url);
+    return url;
+  }
+
+  // Loro starts talking as soon as the first sentence is ready: every sentence is asked for at once
+  // and played in order, so the rest is ready while the first one plays (instead of waiting for all).
   async function say(text: string) {
       const a = player();
       if (!cloud || !a) return deviceSpeak(text);
       const ctrl = new AbortController();
       pending.current = ctrl;
+      const pieces = speakPieces(text);
+      const urls = pieces.map((p) => clip(p, ctrl.signal));
+      urls.forEach((u) => u.catch(() => {}));
+      let played = 0;
       try {
-        const key = `${voiceKey}|${text}`;
-        let url = clips.current.get(key);
-        if (!url) {
-          const res = await fetch("/api/speak", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text }),
-            signal: ctrl.signal,
+        for (const u of urls) {
+          const url = await u;
+          if (ctrl.signal.aborted) return;
+          await new Promise<void>((resolve, reject) => {
+            a.onended = () => resolve();
+            ctrl.signal.addEventListener("abort", () => resolve(), { once: true });
+            a.onerror = () => reject(new Error("play"));
+            a.src = url;
+            a.play().catch(reject);
           });
-          if (!res.ok) throw new Error(`speak ${res.status}`);
-          url = URL.createObjectURL(await res.blob());
-          clips.current.set(key, url);
+          played++;
+          if (ctrl.signal.aborted) return;
         }
-        if (ctrl.signal.aborted) return;
-        a.onended = settle;
-        a.onerror = settle;
-        a.src = url;
-        await a.play();
+        settle();
       } catch (err) {
         if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return settle();
-        deviceSpeak(text);
+        // What wasn't said yet goes to the phone's own voice.
+        const rest = pieces.slice(played).join(" ");
+        if (rest) deviceSpeak(rest);
+        else settle();
       } finally {
         if (pending.current === ctrl) pending.current = null;
       }
@@ -185,4 +207,19 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
     match: cloud ? ("exact" as const) : picked.match,
     loaded: cloud || voices.length > 0,
   };
+}
+
+/**
+ * What Loro says, in pieces it can start on quickly: sentence by sentence, with very short ones joined
+ * to the next so it never sounds choppy. The first piece is kept short so the voice starts at once.
+ */
+export function speakPieces(text: string): string[] {
+  const sentences = text.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
+  const out: string[] = [];
+  for (const s of sentences) {
+    const last = out[out.length - 1];
+    if (last !== undefined && (last.length < 25 || (out.length > 1 && last.length + s.length < 160))) out[out.length - 1] = `${last} ${s}`;
+    else out.push(s);
+  }
+  return out.length ? out : [text];
 }

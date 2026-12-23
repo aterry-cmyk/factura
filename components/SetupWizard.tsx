@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/error-text";
 import { useEffect, useRef, useState } from "react";
 import { dict, US_STATES } from "@/lib/i18n";
 import { DUE_CHOICES, stepOfError } from "@/lib/setup";
@@ -100,7 +101,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
     if (res?.ok) return setStep(LOGO_STEP);
     const data = (await res?.json().catch(() => null)) as { errors?: string[] } | null;
     const list = data?.errors?.length ? data.errors : [t.saveFailed];
-    setErrors(list.map((e) => e.replace(/^[\w.]+: /, "")));
+    setErrors(list.map((e) => errorText(e, lang)));
     if (data?.errors?.length) setStep(Math.min(...data.errors.map(stepOfError)));
   }
 

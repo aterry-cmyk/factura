@@ -71,14 +71,23 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 
   const periodLabel: Record<Period, string> = { month: L("Este mes", "This month"), "30": L("Últimos 30 días", "Last 30 days"), "90": L("Últimos 90 días", "Last 90 days"), year: L("Este año", "This year") };
   const rate = acceptanceRate(sum.estimates.accepted.count, sum.estimates.declined.count);
-  const kpis = [
+  // Each tab shows its own numbers: estimates never show what's owed, invoices never show acceptance.
+  const isEst = tab === "estimate";
+  const isInv = tab === "invoice";
+  const allKpis = [
     { label: t.owed, value: money(totals.owed.cents), sub: `${t.docsCount(totals.owed.count)} · ${t.withLateFees}`, href: q({ status: "sent", kind: "invoice" }), tone: "blue" },
     { label: t.overdueTotal, value: money(totals.overdue.cents), sub: t.docsCount(totals.overdue.count), href: q({ status: "overdue", kind: "invoice" }), tone: totals.overdue.count ? "bad" : "" },
     { label: L("Cobrado", "Collected"), value: money(sum.invoices.collected.cents), sub: `${periodLabel[period]} · ${t.docsCount(sum.invoices.collected.count)}`, href: q({ status: "paid", kind: "invoice" }), tone: "good" },
     { label: L("Facturado", "Invoiced"), value: money(sum.invoices.issued.cents), sub: `${periodLabel[period]} · ${t.docsCount(sum.invoices.issued.count)}`, href: q({ kind: "invoice" }), tone: "" },
     { label: L("Estimados abiertos", "Open estimates"), value: money(est.open.cents), sub: L(`${est.open.count} esperando respuesta`, `${est.open.count} awaiting an answer`), href: q({ kind: "estimate", status: "sent" }), tone: "blue" },
     { label: L("Tasa de aceptación", "Acceptance rate"), value: rate === null ? "—" : `${rate}%`, sub: L(`${sum.estimates.accepted.count} sí · ${sum.estimates.declined.count} no`, `${sum.estimates.accepted.count} yes · ${sum.estimates.declined.count} no`), href: q({ kind: "estimate", status: "accepted" }), tone: "" },
+    { label: L("Estimados enviados", "Estimates sent"), value: money(sum.estimates.sent.cents), sub: `${periodLabel[period]} · ${t.docsCount(sum.estimates.sent.count)}`, href: q({ kind: "estimate" }), tone: "", est: true },
+    { label: L("Aceptados", "Accepted"), value: money(sum.estimates.accepted.cents), sub: `${periodLabel[period]} · ${t.docsCount(sum.estimates.accepted.count)}`, href: q({ kind: "estimate", status: "accepted" }), tone: "good", est: true },
   ];
+  const estLabels = [L("Estimados abiertos", "Open estimates"), L("Tasa de aceptación", "Acceptance rate")];
+  const kpis = isEst
+    ? allKpis.filter((k) => estLabels.includes(k.label) || ("est" in k && k.est))
+    : allKpis.filter((k) => !("est" in k && k.est) && (!isInv || !estLabels.includes(k.label)));
   const ages = aging(open, today);
   const owedNow = ages.current.cents + ages.d1_30.cents + ages.d31_60.cents + ages.d61.cents;
   const ageRows = ([["current", L("Al día", "Not due yet")], ["d1_30", L("1–30 días tarde", "1–30 days late")], ["d31_60", L("31–60 días tarde", "31–60 days late")], ["d61", L("Más de 60 días", "Over 60 days")]] as const)
@@ -102,10 +111,17 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 
       {/* Phones: what's owed and what came in, then the list; the full dashboard sits below it. */}
       <section className="ph-only ph-docs" aria-label={L("Resumen", "Summary")}>
-        <div className="sum-strip">
-          <Link href={`/documents${q({ status: "sent", kind: "invoice" })}`}><span>{t.owed}</span><b>{money(totals.owed.cents).replace(/\.00$/, "")}</b></Link>
-          <Link href={`/documents${q({ status: "paid", kind: "invoice" })}`} className="good"><span>{L("Cobrado", "Collected")} · {periodLabel[period].toLowerCase()}</span><b>{money(sum.invoices.collected.cents).replace(/\.00$/, "")}</b></Link>
-        </div>
+        {isEst ? (
+          <div className="sum-strip">
+            <Link href={`/documents${q({ status: "sent", kind: "estimate" })}`}><span>{L("Esperando respuesta", "Awaiting an answer")}</span><b>{money(est.open.cents).replace(/\.00$/, "")}</b></Link>
+            <Link href={`/documents${q({ status: "accepted", kind: "estimate" })}`} className="good"><span>{L("Aceptados", "Accepted")} · {periodLabel[period].toLowerCase()}</span><b>{money(sum.estimates.accepted.cents).replace(/\.00$/, "")}</b></Link>
+          </div>
+        ) : (
+          <div className="sum-strip">
+            <Link href={`/documents${q({ status: "sent", kind: "invoice" })}`}><span>{t.owed}</span><b>{money(totals.owed.cents).replace(/\.00$/, "")}</b></Link>
+            <Link href={`/documents${q({ status: "paid", kind: "invoice" })}`} className="good"><span>{L("Cobrado", "Collected")} · {periodLabel[period].toLowerCase()}</span><b>{money(sum.invoices.collected.cents).replace(/\.00$/, "")}</b></Link>
+          </div>
+        )}
         <div className="chips swipe" role="group" aria-label={L("Estado", "Status")}>
           {statusChips.map(([s2, label]) => (
             <Link key={s2} href={`/documents${q({ status: s2 })}`} className="chip" aria-pressed={f.status === s2}>{label}</Link>
@@ -174,7 +190,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           </section>
 
           <div className="db-row">
-            <section className="card db-aging" data-testid="aging">
+            {!isEst && <section className="card db-aging" data-testid="aging">
               <div className="db-card-head"><h2>{L("Antigüedad", "By age")}</h2><span className="pill">{money(owedNow)}</span></div>
               <ul className="hbars">
                 {ageRows.map((a) => (
@@ -192,32 +208,32 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                   <li key={o.name}><Link href={`/documents${q({ status: "sent", kind: "invoice", from: null, to: null, q: o.name })}`}>{o.name}</Link><strong className="amount">{money(o.cents)}</strong></li>
                 ))}</ol>
               ) : <p className="muted small" style={{ margin: 0 }}>{L("Nadie te debe ahora mismo.", "Nobody owes you right now.")}</p>}
-            </section>
-            <section className="card" data-testid="estimate-donut">
+            </section>}
+            {!isInv && <section className="card" data-testid="estimate-donut">
               <Donut title={L("Estimados", "Estimates")} money={money} center={String(sum.estimates.sent.count)} sub={L("enviados", "sent")}
                 parts={[
                   { label: L("Aceptados", "Accepted"), value: sum.estimates.accepted.cents, color: "var(--accent)" },
                   { label: L("Esperando", "Waiting"), value: sum.estimates.open.cents, color: "var(--chart-1)" },
                   { label: L("Rechazados", "Declined"), value: sum.estimates.declined.cents, color: "var(--muted)" },
                 ]} />
-            </section>
-            <section className="card" data-testid="payments-donut">
+            </section>}
+            {!isEst && <section className="card" data-testid="payments-donut">
               <Donut title={L("Cobros", "Payments")} money={money} center={money(sum.invoices.collected.cents).replace(/\.00$/, "")} sub={periodLabel[period]}
                 parts={[
                   { label: L("En línea", "Online"), value: sum.invoices.online.cents, color: "var(--chart-1)" },
                   { label: L("A mano", "By hand"), value: manual, color: "var(--chart-2)" },
                 ]} />
-            </section>
-            <section className="minis">
+            </section>}
+            {!isEst && <section className="minis">
               <div className="mini"><span>{L("Borradores", "Drafts")}</span><b>{sum.drafts}</b></div>
               <div className="mini"><span>{L("Recordatorios enviados", "Reminders sent")}</span><b>{sum.remindersSent}</b></div>
               <div className="mini"><span>{L("Días promedio para cobrar", "Average days to get paid")}</span><b>{sum.invoices.avgDaysToPay ?? "—"}</b></div>
               <div className="mini"><span>{L("Cobrado en línea", "Collected online")}</span><b className="blue">{money(sum.invoices.online.cents)}</b></div>
-            </section>
+            </section>}
           </div>
 
           <div className="summaries">
-            <section className="card">
+            {!isEst && <section className="card">
               <h2>{L("Resumen de facturas", "Invoice summary")}</h2>
               <dl className="sum">
                 <div><dt>{L("Emitidas", "Issued")}</dt><dd>{money(sum.invoices.issued.cents)} <small>({sum.invoices.issued.count})</small></dd></div>
@@ -227,8 +243,8 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 <div><dt>{L("Anuladas", "Voided")}</dt><dd>{sum.invoices.voided}</dd></div>
                 <div><dt>{L("Borradores", "Drafts")}</dt><dd>{totals.drafts}</dd></div>
               </dl>
-            </section>
-            <section className="card">
+            </section>}
+            {!isInv && <section className="card">
               <h2>{L("Resumen de estimados", "Estimate summary")}</h2>
               <dl className="sum">
                 <div><dt>{L("Enviados", "Sent")}</dt><dd>{money(sum.estimates.sent.cents)} <small>({sum.estimates.sent.count})</small></dd></div>
@@ -238,8 +254,8 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 <div><dt>{L("Pasados a factura", "Turned into invoices")}</dt><dd>{sum.estimates.converted}</dd></div>
                 <div><dt>{L("Tasa de aceptación", "Acceptance rate")}</dt><dd>{rate === null ? "—" : `${rate}%`}</dd></div>
               </dl>
-            </section>
-            <section className="card">
+            </section>}
+            {!isEst && <section className="card">
               <h2>{L("Resumen de cobros", "Payment summary")}</h2>
               <dl className="sum">
                 <div><dt>{L("Cobrado", "Collected")}</dt><dd className="good">{money(sum.invoices.collected.cents)}</dd></div>
@@ -249,13 +265,13 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 <div><dt>{L("Recordatorios enviados", "Reminders sent")}</dt><dd>{sum.remindersSent}</dd></div>
                 <div><dt>{L("Período", "Period")}</dt><dd>{periodLabel[period]}</dd></div>
               </dl>
-            </section>
+            </section>}
           </div>
 
-          <section className="card" data-testid="invoice-chart">
+          {!isEst && <section className="card" data-testid="invoice-chart">
             <MonthBars lang={lang} months={months} money={money} title={L("Facturado y cobrado por mes", "Invoiced and collected by month")}
               series={[{ name: L("Facturado", "Invoiced"), color: "1", values: inv.map((m) => m.billed) }, { name: L("Cobrado", "Collected"), color: "2", values: inv.map((m) => m.collected) }]} />
-          </section>
+          </section>}
         </div>
 
         <aside className="db-side">

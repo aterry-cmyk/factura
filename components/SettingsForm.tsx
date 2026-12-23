@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/error-text";
 import { useState } from "react";
 import { dict } from "@/lib/i18n";
 import type { Business, Lang } from "@/lib/types";
@@ -27,7 +28,7 @@ export function SettingsForm({ lang, hasLogo, business: initial }: { lang: Lang;
       return setMsg({ kind: "", text: t.saved });
     }
     const json = res ? ((await res.json().catch(() => ({}))) as { errors?: string[] }) : {};
-    setMsg({ kind: "bad", text: json.errors?.map((e) => e.replace(/^[\w.]+: /, "")).join(" ") ?? t.errorGeneric });
+    setMsg({ kind: "bad", text: json.errors?.map((e) => errorText(e, lang)).join(" ") ?? t.errorGeneric });
   }
 
   async function upload(file: File) {

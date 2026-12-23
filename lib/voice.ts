@@ -54,13 +54,13 @@ export const LORO_OPENAI_VOICE = { es: "openai:cedar:us", en: "openai:cedar:en" 
 export function openaiInstructions(name: string, country: string, lang: Lang): string {
   const accent = name.split(":")[2];
   if (lang === "en" || accent === "en")
-    return "Speak natural American English, warm and friendly, at a calm, clear pace, like a helpful assistant on the phone. Say dollar amounts in full.";
+    return "Speak natural American English, warm and friendly, at a brisk, lively conversational pace (a little faster than normal, never slow or drawn out), like a helpful assistant on the phone. Say dollar amounts in full.";
   const place = COUNTRIES.find((c) => c.code === country) ?? COUNTRIES[0];
   const how =
     accent === "local" && place.code !== "US"
       ? `con el acento natural de ${place.es}, como alguien de allá`
       : "en español latino como alguien que vive en Estados Unidos: acento latino neutro";
-  return `Habla ${how}. Voz natural, cálida y amable, ritmo tranquilo y claro, como un asistente que ayuda a un contratista por teléfono. Di los montos en dólares completos. Nunca suenes robótico.`;
+  return `Habla ${how}. Voz natural, cálida y amable, con ritmo ágil de conversación (un poco más rápido de lo normal, nunca lento ni arrastrado), como un asistente que ayuda a un contratista por teléfono. Di los montos en dólares completos. Nunca suenes robótico.`;
 }
 
 export const VOICE_CHOICES: VoiceChoice[] = [

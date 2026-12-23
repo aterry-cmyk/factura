@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/error-text";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dict, US_STATES } from "@/lib/i18n";
 import { formatMoney, lineTotalCents, parseMoney, totals } from "@/lib/money";
@@ -580,6 +581,23 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     void fetch("/api/wip", { method: "DELETE" }).catch(() => {});
   }
 
+  // ---------- motion: Loro "writing" while it reads the job, like a chat answering ----------
+  const thinkingNow = busy && !voiceOpen && (stage === "speak" || stage === "details") && transcript.trim().length > 0;
+  const thinkLines = lang === "es"
+    ? ["Leyendo el trabajo…", "Revisando tus precios…", "Armando la factura…", "Casi listo…"]
+    : ["Reading the job…", "Checking your prices…", "Putting it together…", "Almost there…"];
+  const [thinkStep, setThinkStep] = useState(0);
+  useEffect(() => {
+    if (!thinkingNow) return;
+    setThinkStep(0);
+    const id = window.setInterval(() => setThinkStep((n) => Math.min(n + 1, 3)), 1500);
+    return () => window.clearInterval(id);
+  }, [thinkingNow]);
+  // Each new screen starts at the top, smoothly.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [stage]);
+
   const steps = kind === "invoice" ? ["customer", "business", "tax", "due", "late", "pay"] : ["customer", "business", "tax", "due", "pay"];
   const current = steps[step];
 
@@ -642,7 +660,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     setBusy(false);
     const json = res ? ((await res.json().catch(() => ({}))) as { errors?: string[]; error?: string }) : {};
     const blocked = blockMessage(json.error, lang);
-    setErrors(blocked ? [blocked] : json.errors?.map((e) => e.replace(/^[\w.]+: /, "")) ?? [t.errorGeneric]);
+    setErrors(blocked ? [blocked] : json.errors?.map((e) => errorText(e, lang)) ?? [t.errorGeneric]);
   }
 
   // ---------- speak (and the follow-up questions over it) ----------
@@ -652,7 +670,19 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     const hearingAnswer = answerSpeech.state === "listening";
     return (
       <>
-      <section className="chat-home" data-typing={typeOpen || undefined}>
+      <section className="chat-home" data-typing={typeOpen || undefined} data-thinking={thinkingNow || undefined}>
+        {thinkingNow ? (
+          <div className="ch-thread" aria-live="polite" data-testid="thinking">
+            <div className="msg me"><p>{transcript.trim()}</p></div>
+            <div className="msg from-loro">
+              <span className="msg-mark" aria-hidden="true"><img src="/brand/loro-icon.svg" alt="" width={28} height={28} /></span>
+              <div className="msg-think">
+                <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+                <span className="shimmer" key={thinkStep}>{thinkLines[thinkStep % thinkLines.length]}</span>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="ch-hello">
           <span className="ch-mark" aria-hidden="true">
             <video src="/brand/loro-hola.mp4" poster="/brand/loro-hola.jpg" autoPlay muted loop playsInline />
@@ -672,6 +702,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
             </div>
           )}
         </div>
+        )}
         <div className="ch-dock">
           {offer && (
             <div className="ch-resume" data-testid="resume">
@@ -844,7 +875,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   // ---------- review items ----------
   if (stage === "review") {
     return (
-      <section className="stack">
+      <section className="stack rv-in">
         <div className="card stack">
           <div className="row">
             <h2 className="grow" style={{ margin: 0, minWidth: 180 }}>{t.reviewItems}</h2>
@@ -858,6 +889,12 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
               </div>
             )}
           </div>
+          {summary && !edit && (
+            <div className="msg from-loro rv-say" data-testid="loro-summary">
+              <span className="msg-mark" aria-hidden="true"><img src="/brand/loro-icon.svg" alt="" width={28} height={28} /></span>
+              <p>{summary.split(" ").map((w, n) => <span key={n} className="w" style={{ animationDelay: `${Math.min(n, 60) * 28}ms` }}>{w} </span>)}</p>
+            </div>
+          )}
           {transcript && (
             <p className="muted small">
               <strong>{t.heard}:</strong> “{transcript}”
@@ -872,11 +909,11 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
             <label htmlFor="cust">{t.customerName}</label>
             <input id="cust" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
           </div>
-          {items.map((i) => {
+          {items.map((i, n) => {
             const attention = i.source === "suggested" && !i.confirmed;
             const cents = parseMoney(i.price);
             return (
-              <div key={i.key} className={`item${attention ? " attention" : ""}`} data-testid="item">
+              <div key={i.key} className={`item${attention ? " attention" : ""}`} data-testid="item" style={{ ["--i" as string]: n }}>
                 <div className="row">
                   {i.source === "suggested" && <span className="badge warn">{t.suggested}</span>}
                   {i.source === "catalog" && <span className="badge">{t.fromBefore}</span>}
@@ -944,7 +981,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
         {t.step} {step + 1} {t.of} {steps.length} · {kind === "invoice" ? t.invoice : t.estimate}
       </p>
       <div className="progress"><span style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div>
-      <div className="card stack" data-step={current}>
+      <div className="card stack step-in" data-step={current} key={current}>
         {current === "customer" && (
           <>
             <h2>{t.qCustomer}</h2>

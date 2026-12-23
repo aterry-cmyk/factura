@@ -1,3 +1,4 @@
+import { errorText } from "../error-text";
 import { blockForCtx, recordUsage } from "../accounts";
 import { parseRequest, type AiClient, type FollowUp, type ParsedRequest } from "../ai/parse";
 import type { DetailAnswer } from "../ai/prompts/parse-request";
@@ -233,7 +234,7 @@ async function makeDraft(link: WaLink, settings: Settings, p: ParsedRequest, tra
   const checked = validateDraft(raw);
   if (!checked.ok) {
     await saveState(link, { step: "idle" });
-    const why = checked.errors.map((e) => `• ${e.replace(/^[\w.]+: /, "")}`).join("\n");
+    const why = checked.errors.map((e) => `• ${errorText(e, lang)}`).join("\n");
     return [{ body: es(lang) ? `No la pude guardar todavía:\n${why}\n\nTermina tus datos en la app (Ajustes) y mándamela otra vez.` : `I couldn't save it yet:\n${why}\n\nFinish your details in the app (Settings) and send it again.` }];
   }
   const doc = await createDocument(link.accountId, checked.value, { today: deps.today ?? todayIso(), model: p.model, promptVersion: p.promptVersion });

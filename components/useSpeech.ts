@@ -113,11 +113,30 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     // he taps Listo as before.
     let ended = false;
     let level: AudioContext | null = null;
+    // The raw sound too: an iPhone's recording sometimes comes out unreadable, and a plain WAV made
+    // from these samples always works (sent instead of the recorder's file when there is one).
+    const pcm: Float32Array[] = [];
+    let rate = 48000;
     try {
       level = new AudioContext();
+      rate = level.sampleRate;
       const an = level.createAnalyser();
       an.fftSize = 1024;
-      level.createMediaStreamSource(stream).connect(an);
+      const src = level.createMediaStreamSource(stream);
+      src.connect(an);
+      try {
+        const tap = level.createScriptProcessor(4096, 1, 1);
+        tap.onaudioprocess = (e) => {
+          if (m.state === "recording") pcm.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        };
+        src.connect(tap);
+        // Connected (silently) so the browser keeps calling it.
+        const mute = level.createGain();
+        mute.gain.value = 0;
+        tap.connect(mute).connect(level.destination);
+      } catch {
+        /* no raw samples: the recorder's file is sent */
+      }
       const buf = new Float32Array(an.fftSize);
       const t0 = Date.now();
       let noise = 0.01;
@@ -151,7 +170,8 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     m.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
       void level?.close().catch(() => {});
-      const audio = new Blob(chunks, { type: m.mimeType || "audio/webm" });
+      const wav = pcm.length ? toWav(pcm, rate) : null;
+      const audio = wav ?? new Blob(chunks, { type: m.mimeType || "audio/webm" });
       if (audio.size < 200) {
         setState("idle");
         if (ended) setTurns((n) => n + 1);
@@ -160,7 +180,7 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
       setState("transcribing");
       setInterim("…");
       const form = new FormData();
-      form.append("audio", audio, "voz");
+      form.append("audio", audio, wav ? "voz.wav" : "voz");
       const res = await fetch("/api/transcribe", { method: "POST", body: form }).catch(() => null);
       const json = res ? ((await res.json().catch(() => ({}))) as { text?: string }) : {};
       setInterim("");
@@ -377,4 +397,32 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
   }, []);
 
   return { state, interim, streams, turns, start, stop };
+}
+
+/** 16 kHz mono 16-bit WAV from the microphone's samples: small, and every transcriber reads it. */
+export function toWav(chunks: Float32Array[], rate: number): Blob {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const target = 16000;
+  const step = rate / target;
+  const out = new Int16Array(Math.floor(total / step));
+  let i = 0;
+  let pos = 0;
+  let base = 0;
+  for (const c of chunks) {
+    while (i < out.length && pos - base < c.length) {
+      const v = Math.max(-1, Math.min(1, c[Math.floor(pos - base)]));
+      out[i++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      pos += step;
+    }
+    base += c.length;
+  }
+  const bytes = out.length * 2;
+  const buf = new ArrayBuffer(44 + bytes);
+  const d = new DataView(buf);
+  const str = (o: number, t: string) => { for (let k = 0; k < t.length; k++) d.setUint8(o + k, t.charCodeAt(k)); };
+  str(0, "RIFF"); d.setUint32(4, 36 + bytes, true); str(8, "WAVE"); str(12, "fmt ");
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, target, true);
+  d.setUint32(28, target * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, "data"); d.setUint32(40, bytes, true);
+  new Int16Array(buf, 44).set(out);
+  return new Blob([buf], { type: "audio/wav" });
 }

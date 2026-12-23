@@ -13,6 +13,10 @@ const recorders = () => {
   w.__spoken = [];
   HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
     if (this.src.startsWith("blob:")) w.__played.push(this.src);
+    // Like a real phone, the clip ends a moment later (Loro then says the next piece).
+    // The stand-in clips aren't real sound: the browser's "can't decode" error is not Loro's concern here.
+    this.onerror = null;
+    window.setTimeout(() => this.dispatchEvent(new Event("ended")), 30);
     return Promise.resolve();
   };
   HTMLMediaElement.prototype.pause = function () {};
@@ -108,15 +112,16 @@ test("the summary is read in the natural voice with the amounts on screen; liste
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
 
-  await expect.poll(async () => (await played(page)).length).toBe(1);
-  const calls = await azureCalls(page);
-  expect(calls.length).toBe(before + 1);
-  expect(calls.at(-1)!.body).toContain("name='es-US-AlonsoNeural'");
-  expect(calls.at(-1)!.body).toContain("Una factura para Juan: Pintar la cocina, $2,200");
+  // Said sentence by sentence (the first one starts while the rest is made): two pieces here.
+  await expect.poll(async () => (await played(page)).length).toBe(2);
+  const calls = (await azureCalls(page)).slice(before);
+  expect(calls).toHaveLength(2);
+  expect(calls[0].body).toContain("name='es-US-AlonsoNeural'");
+  expect(calls[0].body).toContain("Una factura para Juan: Pintar la cocina, $2,200");
 
   await page.getByTestId("listen-again").click();
-  await expect.poll(async () => (await played(page)).length).toBe(2);
-  expect((await azureCalls(page)).length).toBe(before + 1);
+  await expect.poll(async () => (await played(page)).length).toBe(4);
+  expect((await azureCalls(page)).length).toBe(before + 2);
 
   await page.getByRole("button", { name: "Siguiente" }).click();
   await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("¿A quién se la mandamos?");

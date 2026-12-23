@@ -38,3 +38,39 @@ describe("setup: registration, EIN and payment methods", () => {
       .toEqual(["Venmo: @techosdiaz", "Depósito, ACH o transferencia (wire): Banco X"]);
   });
 });
+
+describe("the app's recording as WAV", () => {
+  it("is 16 kHz mono 16-bit with a valid header and the right length", async () => {
+    const { toWav } = await import("@/components/useSpeech");
+    const second = new Float32Array(48000).map((_, i) => Math.sin(i / 10) * 0.5);
+    const wav = toWav([second.slice(0, 24000), second.slice(24000)], 48000);
+    const b = new DataView(await wav.arrayBuffer());
+    const tag = (o: number) => String.fromCharCode(...[0, 1, 2, 3].map((k) => b.getUint8(o + k)));
+    expect([tag(0), tag(8), tag(12), tag(36)]).toEqual(["RIFF", "WAVE", "fmt ", "data"]);
+    expect(b.getUint32(24, true)).toBe(16000);
+    expect(b.getUint32(40, true)).toBe(16000 * 2);
+    expect(wav.type).toBe("audio/wav");
+  });
+});
+
+describe("checks in Spanish", () => {
+  it("turns each check into plain Spanish, and drops the field name in English", async () => {
+    const { errorText } = await import("@/lib/error-text");
+    expect(errorText("payment: Choose at least one way to get paid.", "es")).toBe("Escoge por lo menos una forma de pago.");
+    expect(errorText('items.0: Confirm the suggested price for "Pintura".', "es")).toBe("Confirma el precio sugerido de «Pintura».");
+    expect(errorText("payment: Choose at least one way to get paid.", "en")).toBe("Choose at least one way to get paid.");
+    expect(errorText("weird: Something new.", "es")).toBe("Something new.");
+  });
+});
+
+describe("Loro's voice in pieces", () => {
+  it("starts with a short first sentence and joins the rest into a few pieces", async () => {
+    const { speakPieces } = await import("@/components/useVoice");
+    expect(speakPieces("Listo. Hice la factura F-0001 para Juan, por $2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla.")).toEqual([
+      "Listo. Hice la factura F-0001 para Juan, por $2,200.",
+      "Te mandé el PDF. Dime uno para enviarla, dos para editarla.",
+    ]);
+    expect(speakPieces("Hola")).toEqual(["Hola"]);
+    expect(speakPieces("¿Para quién es? Dime el nombre.")).toEqual(["¿Para quién es? Dime el nombre."]);
+  });
+});
