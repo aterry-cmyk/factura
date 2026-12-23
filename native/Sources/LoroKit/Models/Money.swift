@@ -69,23 +69,27 @@ public enum Email {
 }
 
 public enum Dates {
+  // Month names are written here rather than asked of the phone: what iOS prints for "es_US"
+  // changes between versions ("4 de enero de 2027" on one, "enero 4, 2027" on another).
+  private static let monthsEs = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+  private static let monthsEn = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+  /// Year, month, day from "2027-01-07" (or a timestamp starting that way).
+  private static func parts(_ iso: String) -> (y: Int, m: Int, d: Int)? {
+    let p = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+    guard p.count == 3, (1...12).contains(p[1]), (1...31).contains(p[2]) else { return nil }
+    return (p[0], p[1], p[2])
+  }
+
   /// "7 de enero de 2027" / "January 7, 2027" from "2027-01-07".
   public static func long(_ iso: String, lang: Lang) -> String {
-    guard let d = day(iso) else { return iso }
-    let f = DateFormatter()
-    f.locale = Locale(identifier: lang == .es ? "es_US" : "en_US")
-    f.timeZone = TimeZone(identifier: "UTC")
-    f.dateStyle = .long
-    return f.string(from: d)
+    guard let p = parts(iso) else { return iso }
+    return lang == .es ? "\(p.d) de \(monthsEs[p.m - 1]) de \(p.y)" : "\(monthsEn[p.m - 1]) \(p.d), \(p.y)"
   }
   /// "7 ene" / "Jan 7".
   public static func short(_ iso: String, lang: Lang) -> String {
-    guard let d = day(iso) else { return iso }
-    let f = DateFormatter()
-    f.locale = Locale(identifier: lang == .es ? "es_US" : "en_US")
-    f.timeZone = TimeZone(identifier: "UTC")
-    f.setLocalizedDateFormatFromTemplate("MMMd")
-    return f.string(from: d)
+    guard let p = parts(iso) else { return iso }
+    return lang == .es ? "\(p.d) \(monthsEs[p.m - 1].prefix(3))" : "\(monthsEn[p.m - 1].prefix(3)) \(p.d)"
   }
   public static func day(_ iso: String) -> Date? {
     let f = DateFormatter()
