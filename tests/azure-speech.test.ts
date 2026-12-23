@@ -160,4 +160,20 @@ describe("Azure listening", () => {
     const silent = vi.fn(async () => Response.json({ combinedPhrases: [] })) as unknown as typeof fetch;
     expect(await azureTranscribe(new Uint8Array(500), "audio/ogg", { fetchImpl: silent })).toMatchObject({ ok: false, empty: true });
   });
+
+  it("falls back to the standard recognizer when the plan has no fast transcription", async () => {
+    vi.stubEnv("AZURE_SPEECH_KEY", "secret");
+    vi.stubEnv("AZURE_SPEECH_REGION", "eastus");
+    vi.stubEnv("AZURE_SPEECH_URL", "");
+    const fetchImpl = vi.fn(async (url: string) =>
+      String(url).includes("transcriptions:transcribe")
+        ? Response.json({ error: { message: "Access denied" } }, { status: 401 })
+        : Response.json({ RecognitionStatus: "Success", DisplayText: "Factura para Juan, 2200.", Duration: 52_000_000 }),
+    );
+    const out = await azureTranscribe(new Uint8Array(500), "audio/ogg", { fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(out).toEqual({ ok: true, text: "Factura para Juan, 2200.", seconds: 5 });
+    const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe("https://eastus.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=es-US&format=simple&profanity=raw");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("audio/ogg; codecs=opus");
+  });
 });

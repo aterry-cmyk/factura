@@ -139,10 +139,37 @@ export async function azureTranscribe(
       signal: AbortSignal.timeout(60_000),
     });
     const json = (await res.json().catch(() => ({}))) as { durationMilliseconds?: number; combinedPhrases?: { text?: string }[]; message?: string; error?: { message?: string } };
-    if (!res.ok) return { ok: false, empty: false, detail: `Azure STT ${res.status}: ${json.error?.message ?? json.message ?? "error"}` };
+    if (!res.ok) {
+      // Fast transcription isn't on every Speech plan (the free one answers 401/403/404): the
+      // standard recognizer, the same service family as the voice that already works, does it.
+      if ([400, 401, 403, 404].includes(res.status)) return shortAudio(audio, contentType, opts.fetchImpl ?? fetch);
+      return { ok: false, empty: false, detail: `Azure STT ${res.status}: ${json.error?.message ?? json.message ?? "error"}` };
+    }
     const text = (json.combinedPhrases ?? []).map((p) => p.text ?? "").join(" ").replace(/\s+/g, " ").trim();
     if (!text) return { ok: false, empty: true, detail: "nothing heard" };
     return { ok: true, text, seconds: Math.max(1, Math.round((json.durationMilliseconds ?? audio.byteLength / 16) / 1000)) };
+  } catch (err) {
+    return { ok: false, empty: false, detail: `Azure STT unreachable: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/** Azure's standard recognizer for a recording up to a minute (WhatsApp voice notes), in US Spanish. */
+async function shortAudio(audio: Uint8Array, contentType: string, fetchImpl: typeof fetch): Promise<HeardOutcome> {
+  const base = process.env.AZURE_SPEECH_URL || `https://${process.env.AZURE_SPEECH_REGION}.stt.speech.microsoft.com`;
+  const type = contentType.split(";")[0].trim().toLowerCase();
+  const sendAs = type === "audio/ogg" || type === "audio/opus" ? "audio/ogg; codecs=opus" : type === "audio/wav" || type === "audio/x-wav" ? "audio/wav" : contentType;
+  try {
+    const res = await fetchImpl(`${base}/speech/recognition/conversation/cognitiveservices/v1?language=es-US&format=simple&profanity=raw`, {
+      method: "POST",
+      headers: { "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY!, "Content-Type": sendAs, Accept: "application/json" },
+      body: new Uint8Array(audio),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { RecognitionStatus?: string; DisplayText?: string; Duration?: number };
+    if (!res.ok) return { ok: false, empty: false, detail: `Azure STT (standard) ${res.status}` };
+    const text = (json.DisplayText ?? "").trim();
+    if (json.RecognitionStatus !== "Success" || !text) return { ok: false, empty: true, detail: `nothing heard (${json.RecognitionStatus ?? "?"})` };
+    return { ok: true, text, seconds: Math.max(1, Math.round((json.Duration ?? 0) / 10_000_000)) };
   } catch (err) {
     return { ok: false, empty: false, detail: `Azure STT unreachable: ${err instanceof Error ? err.message : String(err)}` };
   }
