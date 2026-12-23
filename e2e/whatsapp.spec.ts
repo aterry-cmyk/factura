@@ -94,6 +94,23 @@ test("link a WhatsApp, make an invoice by voice note, and send it", async ({ pag
   // The PDF follows the summary.
   const pdf = (await sentTo(request, ME)).slice(before).find((m) => m.doc);
   expect(pdf?.doc).toMatch(/\/i\/[\w-]+\/pdf$/);
+  // He talked, so Loro talks back: a voice note in Loro's voice, from a signed link Telnyx can fetch.
+  let voice = "";
+  await expect.poll(async () => {
+    const calls = (await (await request.get(`${FAKE}/_calls`)).json()) as Call[];
+    voice = calls.filter((c) => c.url === "/v2/messages/whatsapp").map((c) => JSON.parse(c.body) as { to: string; whatsapp_message: { type: string; audio?: { link: string } } })
+      .filter((m) => m.to === ME && m.whatsapp_message.type === "audio").map((m) => m.whatsapp_message.audio!.link).at(-1) ?? "";
+    return voice;
+  }, { timeout: 15_000 }).toMatch(/\/api\/whatsapp\/say\/[\w-]+\.[\w-]+$/);
+  const audio = await request.get(voice);
+  expect(audio.status()).toBe(200);
+  expect(audio.headers()["content-type"]).toBe("audio/ogg");
+  const azure = (await (await request.get(`${FAKE}/_calls`)).json()) as Call[];
+  const said = azure.filter((c) => c.url === "/cognitiveservices/v1").at(-1)!.body;
+  expect(said).toContain("Hice la factura F-0001 para Juan");
+  expect(said).toContain("es-US-AlonsoNeural");
+  // A changed link says nothing.
+  expect((await request.get(voice.replace(/\.[\w-]+$/, ".forged"))).status()).toBe(404);
   const s2 = db();
   expect((await s2`select count(*)::int as n from documents`)[0].n).toBe(1);
   await s2.end();

@@ -33,6 +33,8 @@ export interface Reply {
   /** A public file to attach (the PDF of the draft), and its name. */
   mediaUrl?: string;
   fileName?: string;
+  /** What Loro says out loud when he answers a voice note with one (else the text, cleaned up). */
+  say?: string;
 }
 
 export interface FlowDeps {
@@ -228,8 +230,21 @@ async function makeDraft(link: WaLink, settings: Settings, p: ParsedRequest, tra
       ),
       mediaUrl: `${publicUrl(doc, base)}/pdf`,
       fileName: `${doc.number}.pdf`,
+      say: spokenDraft({ kind: doc.kind, number: doc.number, customerName: doc.customer.name, totalCents: doc.totalCents }, lang),
     },
   ];
+}
+
+/** The draft, said like a person would: who, what, how much, and the three choices. */
+export function spokenDraft(d: { kind: "invoice" | "estimate"; number: string; customerName: string; totalCents: number }, lang: Lang): string {
+  const amount = formatMoney(d.totalCents, lang).replace(/\.00$/, "");
+  if (lang === "es") {
+    const what = d.kind === "invoice" ? `la factura ${d.number}` : `el estimado ${d.number}`;
+    const it = d.kind === "invoice" ? "la" : "lo";
+    return `Listo. Hice ${what} para ${d.customerName}, por ${amount}. Te mandé el PDF para que ${it} revises. Dime uno para enviar${it}, dos para editar${it}, o tres para cancelar.`;
+  }
+  const what = d.kind === "invoice" ? `invoice ${d.number}` : `estimate ${d.number}`;
+  return `Done. I made ${what} for ${d.customerName}, for ${amount}. I sent you the PDF to check it. Say one to send it, two to edit it, or three to cancel.`;
 }
 
 async function setContact(accountId: string, docId: string, c: { phone: string; email: string }): Promise<void> {

@@ -18,7 +18,10 @@ export function ssml(text: string, voice: { name: string; locale: string }): str
 
 export type SpeakOutcome = { ok: true; audio: ArrayBuffer } | { ok: false; status: number; detail: string };
 
-export async function synthesize(text: string, voice: { name: string; locale: string }, fetchImpl: typeof fetch = fetch): Promise<SpeakOutcome> {
+/** MP3 for the app; OGG/Opus for WhatsApp voice notes (WhatsApp plays only Opus as a voice message). */
+export type SpeakFormat = "mp3" | "ogg";
+
+export async function synthesize(text: string, voice: { name: string; locale: string }, fetchImpl: typeof fetch = fetch, format: SpeakFormat = "mp3"): Promise<SpeakOutcome> {
   const region = process.env.AZURE_SPEECH_REGION!;
   const base = process.env.AZURE_SPEECH_URL || `https://${region}.tts.speech.microsoft.com`;
   try {
@@ -27,7 +30,7 @@ export async function synthesize(text: string, voice: { name: string; locale: st
       headers: {
         "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY!,
         "Content-Type": "application/ssml+xml",
-        "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+        "X-Microsoft-OutputFormat": format === "ogg" ? "ogg-24khz-16bit-mono-opus" : "audio-24khz-48kbitrate-mono-mp3",
         "User-Agent": "factura",
       },
       body: ssml(text, voice),

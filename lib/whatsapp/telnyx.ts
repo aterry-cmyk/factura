@@ -145,8 +145,10 @@ async function post(to: string, whatsappMessage: Record<string, unknown>): Promi
  */
 export async function sendWhatsApp(
   to: string,
-  msg: { body: string; document?: { url: string; filename: string } } | { template: WaTemplate },
+  msg: { body: string; document?: { url: string; filename: string } } | { template: WaTemplate } | { audio: string },
 ): Promise<WaOutcome> {
+  // A voice note from Loro: an OGG/Opus link, which WhatsApp plays as a voice message.
+  if ("audio" in msg) return post(to, { type: "audio", audio: { link: msg.audio } });
   if ("template" in msg) {
     return post(to, {
       type: "template",
@@ -175,7 +177,8 @@ export async function fetchMedia(media: InboundMedia, maxBytes: number): Promise
       return { ok: false, detail: "bad media url" };
     }
     // Only Telnyx's own addresses (or the test stand-in) are fetched.
-    const ok = host === "telnyx.com" || host.endsWith(".telnyx.com") || host === new URL(apiBase()).host;
+    // Telnyx keeps voice notes on telnyx.com and in its own cloud storage (telnyxcloudstorage.com).
+    const ok = host === "telnyx.com" || host.endsWith(".telnyx.com") || host.endsWith(".telnyxcloudstorage.com") || host === new URL(apiBase()).host;
     if (!ok) return { ok: false, detail: `media from an unexpected address: ${host}` };
     url = media.url;
   } else if (/^[\w.-]{1,200}$/.test(media.id)) {

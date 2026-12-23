@@ -1,4 +1,7 @@
 import { after } from "next/server";
+import { azureConfigured } from "@/lib/azure-speech";
+import { azureVoiceFor } from "@/lib/voice";
+import { sayLink, spoken } from "@/lib/whatsapp/voice";
 import { recordUsage } from "@/lib/accounts";
 import { appBase } from "@/lib/deliver";
 import { sql } from "@/lib/db";
@@ -82,8 +85,24 @@ async function work(msg: Inbound, base: string): Promise<void> {
 
   const heard = await heardFrom(link, msg, reply);
   if (heard === undefined) return;
-  for (const r of await handleMessage(link, heard, { base })) await reply(r.body, r.mediaUrl, r.fileName);
+  const replies = await handleMessage(link, heard, { base });
+  // He talked to Loro: Loro talks back (a voice note in Loro's voice), after the written answer and
+  // the PDF, which keep every number and link.
+  const talkBack = msg.channel === "whatsapp" && isVoiceNote(msg) && azureConfigured();
+  const s = talkBack ? await getSettings(link.accountId) : null;
+  for (const r of replies) {
+    await reply(r.body, r.mediaUrl, r.fileName);
+    if (!s) continue;
+    const words = r.say ?? spoken(r.body, s.lang);
+    if (!words) continue;
+    const v = azureVoiceFor(s.country, s.lang, s.voiceGender, s.voiceName);
+    const sent = await sendWhatsApp(phone, { audio: sayLink(base, { text: words, voice: v.name, locale: v.locale }) });
+    if (!sent.ok) console.error("[whatsapp voice reply]", sent.detail);
+  }
 }
+
+const isVoiceNote = (msg: Inbound): boolean =>
+  Boolean(msg.media && (msg.media.kind === "audio" || msg.media.kind === "voice" || msg.media.mimeType.startsWith("audio/")));
 
 /** His words: the typed text, or the voice note transcribed (echoed back so he can check it). undefined = already answered. */
 async function heardFrom(link: WaLink, msg: Inbound, reply: (b: string) => Promise<void>): Promise<string | null | undefined> {

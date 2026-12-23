@@ -12,6 +12,8 @@ const PUBLIC = [
   /^\/api\/cron\//,
   /^\/api\/stripe\/webhook$/,
   /^\/api\/whatsapp\/webhook$/,
+  // Loro's voice notes: Telnyx fetches the audio; the link itself is signed and expires.
+  /^\/api\/whatsapp\/say\/[\w.-]+$/,
   /^\/brand\//,
 ];
 
