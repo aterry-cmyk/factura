@@ -65,6 +65,7 @@ async function work(msg: Inbound, base: string): Promise<void> {
         ? "Este número ya está conectado a otra persona en Loro. Desconéctalo allá primero.\n\nThis number is already connected to someone else in Loro. Unlink it there first."
         : "Ese código no sirve o ya venció. Pide uno nuevo en la app (Ajustes → WhatsApp).\n\nThat code is wrong or expired. Get a new one in the app (Settings → WhatsApp).");
     }
+    if (msg.channel === "whatsapp") await sql()`update whatsapp_links set last_inbound_at = now() where user_id = ${done.link.userId}`;
     const s = await getSettings(done.link.accountId);
     return reply(s.lang === "es"
       ? `✅ Listo${done.link.name ? `, ${done.link.name.split(" ")[0]}` : ""}. Este WhatsApp ya está conectado a ${s.name || "tu cuenta"}.\n\nMándame una nota de voz o escríbeme, por ejemplo: "Factura para Juan Pérez, pintura exterior, 1,200". Te muestro el borrador y nada se envía hasta que digas *Enviar*.`
@@ -82,6 +83,8 @@ async function work(msg: Inbound, base: string): Promise<void> {
     return reply(notLinked());
   }
 
+  // He wrote on WhatsApp: for the next 24 hours Loro may also tell him when a client opens or pays.
+  if (msg.channel === "whatsapp") await sql()`update whatsapp_links set last_inbound_at = now() where user_id = ${link.userId}`;
   const heard = await heardFrom(link, msg, reply);
   if (heard === undefined) return;
   const replies = await handleMessage(link, heard, { base });

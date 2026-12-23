@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "./db";
+import { queueNotice } from "./notify";
 import { addDays, amountDueCents, totals, type MethodFees, type PayMethod } from "./money";
 import type { DocFilters } from "./doc-list";
 import type { CatalogEntry } from "./ai/prompts/parse-request";
@@ -155,6 +156,9 @@ function toDoc(r: Row): Doc {
     notes: s(r.notes),
     publicToken: s(r.public_token),
     sentAt: iso(r.sent_at),
+    viewedAt: iso(r.viewed_at),
+    lastViewedAt: iso(r.last_viewed_at),
+    viewCount: Number(r.view_count ?? 0),
     paidAt: iso(r.paid_at),
     lastReminderAt: iso(r.last_reminder_at),
     reminderCount: n(r.reminder_count),
@@ -334,8 +338,35 @@ export async function markReminded(id: string): Promise<void> {
     updated_at = now() where id = ${id}`;
 }
 
-export async function recordEvent(documentId: string, kind: string, detail: string): Promise<void> {
-  await sql()`insert into events (document_id, kind, detail) values (${documentId}, ${kind}, ${detail.slice(0, 500)})`;
+export async function recordEvent(documentId: string, kind: string, detail: string, ref?: string): Promise<void> {
+  await sql()`insert into events (document_id, kind, detail, ref) values (${documentId}, ${kind}, ${detail.slice(0, 500)}, ${ref?.slice(0, 120) || null})`;
+  // Sent, opened, accepted, paid…: the business hears about it on their phone.
+  await queueNotice(documentId, kind, detail);
+}
+
+/**
+ * Someone opened the client's page (not the business itself: the route checks that). A visit counts
+ * once per 30 minutes; each new visit goes to the history as "viewed", which notifies the business.
+ */
+export async function recordView(token: string): Promise<{ id: string; newVisit: boolean } | null> {
+  const [r] = await sql()`with prev as (
+      select id, last_viewed_at from documents where public_token = ${token} and status <> 'draft' for update
+    )
+    update documents d set
+      viewed_at = coalesce(d.viewed_at, now()),
+      view_count = d.view_count + case when prev.last_viewed_at is null or prev.last_viewed_at < now() - interval '30 minutes' then 1 else 0 end,
+      last_viewed_at = now()
+    from prev where d.id = prev.id
+    returning d.id, (prev.last_viewed_at is null or prev.last_viewed_at < now() - interval '30 minutes') as new_visit`;
+  if (!r) return null;
+  if (r.new_visit) await recordEvent(String(r.id), "viewed", "");
+  return { id: String(r.id), newVisit: Boolean(r.new_visit) };
+}
+
+/** A Resend webhook for an email we sent: the document it belongs to, by the email's id. */
+export async function documentForEmail(emailId: string): Promise<string | null> {
+  const [r] = await sql()`select document_id from events where ref = ${emailId} and document_id is not null order by id limit 1`;
+  return r ? String(r.document_id) : null;
 }
 
 export async function listEvents(documentId: string): Promise<{ kind: string; detail: string; at: string }[]> {

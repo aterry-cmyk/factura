@@ -2,6 +2,7 @@ import { fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { createDocument, saveDefaults } from "@/lib/store";
+import { clearWip } from "@/lib/wip";
 import { validateDraft } from "@/lib/validate";
 import { routeCtx } from "@/lib/session";
 
@@ -22,6 +23,8 @@ export async function POST(req: Request) {
     });
     await recordUsage(ctx.accountId, "document");
     await saveDefaults(ctx.accountId, checked.value);
+    // Saved: what he was in the middle of is done.
+    await clearWip(ctx.userId);
     return Response.json({ id: doc.id });
   } catch (err) {
     return fail("save_failed", 500, err);

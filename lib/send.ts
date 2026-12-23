@@ -17,6 +17,8 @@ export async function sendEmail(msg: {
   html: string;
   text: string;
   attachment?: { filename: string; content: Uint8Array };
+  /** Which document it carries: Resend sends it back with delivery and open events. */
+  documentId?: string;
 }): Promise<SendOutcome> {
   const from = process.env.EMAIL_FROM!;
   // Show the business's name but send from the verified address.
@@ -34,6 +36,7 @@ export async function sendEmail(msg: {
       attachments: msg.attachment
         ? [{ filename: msg.attachment.filename, content: Buffer.from(msg.attachment.content).toString("base64") }]
         : undefined,
+      tags: msg.documentId ? [{ name: "doc", value: msg.documentId }] : undefined,
     }),
   });
   const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string };

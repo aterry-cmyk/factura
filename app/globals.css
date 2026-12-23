@@ -1116,3 +1116,12 @@ html.voice-open, html.voice-open body { overflow: hidden; }
 .drawer-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 6px 0; border-top: 1px solid var(--line); }
 .avatar.small { width: 34px; height: 34px; font-size: 14px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card); flex: none; }
 @media (prefers-reduced-motion: reduce) { .drawer-panel, .drawer-scrim { animation: none; } }
+
+/* Dec 23: whether the client opened the document. */
+.seen-line { margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
+.seen-line.on { color: var(--ink); font-weight: 600; }
+.seen-dot { margin-left: 6px; font-size: 13px; }
+/* Dec 23: what he was in the middle of, offered back above the box. */
+.ch-resume { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card, #fff); }
+.ch-resume .grow { display: flex; flex-direction: column; min-width: 0; }
+.ch-resume .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

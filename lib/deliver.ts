@@ -102,8 +102,10 @@ export async function deliver(
       fromName: doc.business.name,
       ...content,
       attachment: { filename: `${doc.number}.pdf`, content: pdf },
+      documentId: doc.id,
     });
-    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.email);
+    // Resend's email id: its delivered / opened / bounced events come back with it.
+    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.email, outcome.id);
   } else if (channel === "whatsapp") {
     const template = waTemplate(doc, opts.reminder);
     if (!whatsappConfigured() || !template) return { ok: false, reason: "setup" };

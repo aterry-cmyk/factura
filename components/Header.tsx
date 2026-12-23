@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { DemoTour, TOUR_EVENT } from "./DemoTour";
+import { PushSetup, PUSH_TOKEN_KEY } from "./PushSetup";
 
 const DEMO = process.env.NEXT_PUBLIC_LORO_DEMO === "1";
 import { LoroDock } from "@/components/LoroDock";
@@ -94,6 +95,12 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
     window.location.href = res?.ok ? "/" : "/login";
   }
   async function signOut() {
+    // This phone stops getting this business's notifications.
+    const pushToken = localStorage.getItem(PUSH_TOKEN_KEY);
+    if (pushToken) {
+      await fetch("/api/push/register", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: pushToken }) }).catch(() => {});
+      localStorage.removeItem(PUSH_TOKEN_KEY);
+    }
     await fetch("/api/logout", { method: "POST" });
     window.location.href = "/login";
   }
@@ -210,6 +217,7 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
         </details>
       </header>
       {DEMO && <Suspense fallback={null}><DemoTour lang={lang} /></Suspense>}
+      {!DEMO && <PushSetup />}
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
         {rail.map((r) => (
           <Link key={r.match} href={r.href} aria-current={here(r.match)} aria-label={r.label} title={r.label} onClick={() => setPending(r.match)} data-tab={r.match}>

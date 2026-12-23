@@ -51,6 +51,13 @@ function toEditItems(items: { description: string; quantity: number; unitPriceCe
 
 type Stage = "speak" | "details" | "review" | "wizard";
 
+/** What he was in the middle of last time (lib/wip.ts), offered on Home. */
+export interface ResumeOffer {
+  label: string;
+  data: Record<string, unknown>;
+  updatedAt: string;
+}
+
 /** A draft made elsewhere (the estimator): opens straight in review, its suggested prices still to confirm. */
 export interface Prefill {
   kind: DocKind;
@@ -59,7 +66,7 @@ export interface Prefill {
   ai: { model: string; promptVersion: string };
 }
 
-export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = false, edit, prefill, children }: { lang: Lang; defaults: Settings; ai: boolean; cloudVoice?: boolean; cloudEars?: boolean; edit?: Doc; prefill?: Prefill; children?: React.ReactNode }) {
+export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = false, edit, prefill, resume, children }: { lang: Lang; defaults: Settings; ai: boolean; cloudVoice?: boolean; cloudEars?: boolean; edit?: Doc; prefill?: Prefill; resume?: ResumeOffer | null; children?: React.ReactNode }) {
   const t = dict(lang);
   const [stage, setStage] = useState<Stage>(edit || prefill ? "review" : "speak");
   const [transcript, setTranscript] = useState("");
@@ -501,6 +508,78 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     rate,
   );
 
+  // ---------- work in progress: kept on the server while he works, offered back on Home ----------
+  const [offer, setOffer] = useState<ResumeOffer | null>(edit || prefill ? null : resume ?? null);
+  const keeping = !edit && !prefill;
+  const wipLabel = useMemo(() => {
+    const what = kind === "invoice" ? t.invoice : t.estimate;
+    const who = customer.name.trim();
+    const money = items.length ? ` · ${formatMoney(preview.totalCents, lang)}` : "";
+    return `${what}${who ? (lang === "es" ? ` para ${who}` : ` for ${who}`) : ""}${money}`;
+  }, [kind, customer.name, items.length, preview.totalCents, lang, t]);
+  const snapshot = useMemo(() => {
+    const started = stage === "review" || stage === "wizard" ? items.length > 0 || customer.name.trim() !== "" : transcript.trim().length > 3;
+    if (!started) return null;
+    return {
+      v: 1,
+      stage: stage === "wizard" || stage === "review" ? "review" : "speak",
+      transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta,
+      items: items.map(({ description, quantity, price, source, basis, confirmed }) => ({ description, quantity, price, source, basis, confirmed })),
+    };
+  }, [stage, transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta, items]);
+  const lastSaved = useRef("");
+  useEffect(() => {
+    // While an offer from last time is on screen, nothing new overwrites it until he picks.
+    if (!keeping || offer || !snapshot) return;
+    const body = JSON.stringify({ label: wipLabel, data: snapshot });
+    if (body === lastSaved.current) return;
+    const timer = window.setTimeout(() => {
+      lastSaved.current = body;
+      void fetch("/api/wip", { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [keeping, offer, snapshot, wipLabel]);
+
+  function pickUp(o: ResumeOffer) {
+    const d = o.data as Record<string, unknown>;
+    const str = (v: unknown, dflt = "") => (typeof v === "string" ? v : dflt);
+    const num = (v: unknown, dflt: number) => (typeof v === "number" && Number.isFinite(v) ? v : dflt);
+    setTranscript(str(d.transcript));
+    if (d.kind === "invoice" || d.kind === "estimate") setKind(d.kind);
+    if (d.chosenKind === "invoice" || d.chosenKind === "estimate") setChosenKind(d.chosenKind);
+    const c = d.customer as Record<string, unknown> | undefined;
+    if (c) setCustomer({ name: str(c.name), company: str(c.company), email: str(c.email), phone: str(c.phone) });
+    setState(str(d.state, defaults.state));
+    setTaxEnabled(Boolean(d.taxEnabled));
+    setTaxRate(str(d.taxRate));
+    setDueDays(num(d.dueDays, defaults.dueDays));
+    setReminderDays(num(d.reminderDays, defaults.reminderDays));
+    if (d.lateFee && typeof d.lateFee === "object") setLateFee(d.lateFee as LateFee);
+    if (d.payment && typeof d.payment === "object") setPayment(d.payment as PaymentMethods);
+    if (d.docLang === "es" || d.docLang === "en") setDocLang(d.docLang);
+    setNotes(str(d.notes));
+    const ai = d.aiMeta as { model?: unknown; promptVersion?: unknown } | null;
+    if (ai && typeof ai.model === "string" && typeof ai.promptVersion === "string") setAiMeta({ model: ai.model, promptVersion: ai.promptVersion });
+    const list = Array.isArray(d.items) ? (d.items as Record<string, unknown>[]) : [];
+    setItems(list.map((i) => ({
+      key: nextKey++,
+      description: str(i.description),
+      quantity: str(i.quantity, "1"),
+      price: str(i.price),
+      source: (["said", "catalog", "suggested", "typed"].includes(str(i.source)) ? str(i.source) : "typed") as PriceSource,
+      basis: typeof i.basis === "string" ? i.basis : undefined,
+      confirmed: Boolean(i.confirmed),
+    })));
+    setOffer(null);
+    if (d.stage === "review" && list.length > 0) setStage("review");
+    else openTyping();
+  }
+  function dropOffer() {
+    setOffer(null);
+    lastSaved.current = "";
+    void fetch("/api/wip", { method: "DELETE" }).catch(() => {});
+  }
+
   const steps = kind === "invoice" ? ["customer", "business", "tax", "due", "late", "pay"] : ["customer", "business", "tax", "due", "pay"];
   const current = steps[step];
 
@@ -594,6 +673,16 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
           )}
         </div>
         <div className="ch-dock">
+          {offer && (
+            <div className="ch-resume" data-testid="resume">
+              <span className="grow">
+                <strong>{lang === "es" ? "Te quedaste aquí" : "You left off here"}</strong>
+                <span className="muted small">{offer.label}</span>
+              </span>
+              <button type="button" className="btn small primary" onClick={() => pickUp(offer)}>{lang === "es" ? "Seguir" : "Continue"}</button>
+              <button type="button" className="btn small ghost" onClick={dropOffer}>{lang === "es" ? "Descartar" : "Discard"}</button>
+            </div>
+          )}
           {photoNote && <p className={`note ${photoNote.kind === "bad" ? "bad" : ""}`} role="status" data-testid="photo-note">{photoNote.text}</p>}
           {!ai && (
             <p className="note warn">

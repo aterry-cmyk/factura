@@ -20,6 +20,8 @@ export interface DocRow {
   totalCents: number;
   overdue: boolean;
   statusText: string;
+  /** Visits to the client's page by the client. */
+  viewCount?: number;
 }
 
 const tone = (r: DocRow) => (r.overdue ? "bad" : r.status === "paid" || r.status === "accepted" ? "" : r.status === "draft" || r.status === "void" ? "grey" : "warn");
@@ -92,6 +94,9 @@ export function DocumentsTable({ lang, docs }: { lang: Lang; docs: DocRow[] }) {
                 <div className="muted small ellipsis">{d.summary}</div>
               </div>
               <span className={`badge ${tone(d)}`}>{d.statusText}</span>
+              {(d.viewCount ?? 0) > 0 && (d.status === "sent" || d.status === "accepted") && (
+                <span className="seen-dot" title={lang === "es" ? `El cliente la abrió ${d.viewCount} ${d.viewCount === 1 ? "vez" : "veces"}` : `The client opened it ${d.viewCount}×`} data-testid="seen-dot">👀</span>
+              )}
               <span className="amount">{formatMoney(d.totalCents, lang)}</span>
             </Link>
           </li>

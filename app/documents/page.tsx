@@ -26,6 +26,8 @@ const ACTIVITY: Record<string, [string, string]> = {
   void: ["Anulada", "Voided"],
   unpaid: ["Marcada sin pagar", "Marked unpaid"],
   payment_processing: ["Pago bancario en proceso", "Bank payment processing"],
+  viewed: ["👀 El cliente la abrió", "👀 The client opened it"],
+  email_opened: ["📧 El cliente abrió el correo", "📧 The client opened the email"],
 };
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -328,6 +330,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             totalCents: d.totalCents,
             overdue: isOverdue(d, today),
             statusText: isOverdue(d, today) ? t.overdue : statusLabel(t, d.status),
+            viewCount: d.viewCount ?? 0,
           }))}
         />
       )}

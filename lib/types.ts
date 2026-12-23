@@ -106,6 +106,10 @@ export interface Doc {
   notes: string;
   publicToken: string;
   sentAt: string | null;
+  /** The client's page: first and last time someone outside the business opened it, and how many visits. */
+  viewedAt?: string | null;
+  lastViewedAt?: string | null;
+  viewCount?: number;
   paidAt: string | null;
   lastReminderAt: string | null;
   reminderCount: number;

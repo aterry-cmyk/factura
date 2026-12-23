@@ -45,6 +45,12 @@ const EVENT_LABELS: Record<string, [string, string]> = {
   paid_online: ["Pagada en línea:", "Paid online:"],
   payment_processing: ["Pago bancario en proceso", "Bank payment processing"],
   payment_failed: ["El pago bancario falló", "Bank payment failed"],
+  viewed: ["👀 El cliente la abrió", "👀 The client opened it"],
+  email_delivered: ["El correo llegó a", "The email reached"],
+  email_opened: ["📧 El cliente abrió el correo", "📧 The client opened the email"],
+  email_clicked: ["El cliente tocó el enlace del correo", "The client tapped the email's link"],
+  email_bounced: ["⚠️ El correo rebotó:", "⚠️ The email bounced:"],
+  email_complained: ["El cliente marcó el correo como spam", "The client marked the email as spam"],
 };
 
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
@@ -69,6 +75,17 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
         </h1>
         <span className="badge" data-testid="status">{statusLabel(t, doc.status)}</span>
       </div>
+      {doc.status !== "draft" && doc.status !== "void" && (
+        <p className={`seen-line${doc.viewedAt ? " on" : ""}`} data-testid="seen-line">
+          {doc.viewedAt
+            ? es
+              ? `👀 ${doc.customer.name || "El cliente"} la abrió ${doc.viewCount === 1 ? "1 vez" : `${doc.viewCount} veces`} · última vez ${new Date(doc.lastViewedAt ?? doc.viewedAt).toLocaleString("es-US", { dateStyle: "medium", timeStyle: "short" })}`
+              : `👀 ${doc.customer.name || "The client"} opened it ${doc.viewCount === 1 ? "once" : `${doc.viewCount} times`} · last ${new Date(doc.lastViewedAt ?? doc.viewedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`
+            : es
+              ? `${doc.customer.name || "El cliente"} todavía no la ha abierto. Te aviso cuando la abra.`
+              : `${doc.customer.name || "The client"} hasn't opened it yet. I'll tell you when they do.`}
+        </p>
+      )}
       <DocActions
         doc={{ id: doc.id, kind: doc.kind, status: doc.status, customer: doc.customer, publicToken: doc.publicToken }}
         lang={settings.lang}

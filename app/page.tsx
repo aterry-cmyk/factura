@@ -8,6 +8,7 @@ import { aiConfigured } from "@/lib/ai/config";
 import { speechConfigured } from "@/lib/speech";
 import { getDocument, getSettings } from "@/lib/store";
 import { headerUser, pageCtx } from "@/lib/session";
+import { getWip } from "@/lib/wip";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   // A new account answers the setup questions first.
   if (!settings.onboarded) redirect("/welcome");
   const editDoc = edit ? await getDocument(ctx.accountId, edit) : null;
+  // What he was in the middle of last time, offered back on Home.
+  const resume = editDoc ? null : await getWip(ctx.userId, ctx.accountId);
 
   return (
     <main className={`wrap mid${editDoc ? "" : " chat-page"}`}>
@@ -31,6 +34,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         cloudVoice={speechConfigured()}
         cloudEars={transcribeConfigured()}
         edit={editDoc && editDoc.status === "draft" ? editDoc : undefined}
+        resume={resume}
       />
     </main>
   );

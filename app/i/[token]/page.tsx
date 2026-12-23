@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { DocView } from "@/components/DocView";
 import { dict } from "@/lib/i18n";
 import { CustomerBox } from "@/components/CustomerBox";
+import { SeenBeacon } from "@/components/SeenBeacon";
 import { amountDueCents, bpsText, formatMoney, paymentOptions, todayIso } from "@/lib/money";
 import { MIN_ONLINE_CENTS, stripeConfigured } from "@/lib/payments";
 import { getByToken, getSettings, methodFeesOf, milestoneForInvoice } from "@/lib/store";
@@ -40,6 +41,7 @@ export default async function PublicDoc({ params, searchParams }: { params: Prom
   })) : [];
   return (
     <main className="wrap">
+      <SeenBeacon token={token} />
       <div className="row" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
         <a className="btn" href={`/i/${token}/pdf`}>{t.downloadPdf}</a>
       </div>
