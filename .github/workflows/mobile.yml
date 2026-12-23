@@ -12,11 +12,16 @@ on:
         type: choice
         options: [both, ios, android]
         default: both
+      mac:
+        description: Which Mac (GitHub sometimes has no Apple-silicon Macs free; Intel ones queue less)
+        type: choice
+        options: [macos-26, macos-15-intel, macos-15]
+        default: macos-26
 
 jobs:
   ios:
     if: inputs.platform != 'android'
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 45
     defaults: { run: { working-directory: mobile } }
     steps:
