@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { resetDb, signIn as ownerSignIn } from "./helpers";
 
-// The app on 3100 has Azure Speech, answered by e2e/fake-services.mjs. The page records what it
+// The app on 3102 has Azure Speech (and no OpenAI), answered by e2e/fake-services.mjs. The page records what it
 // is asked to play (headless Chrome can't play the stand-in audio) and anything the device says.
 const FAKE = "http://127.0.0.1:3199";
+// 3102 has Azure and no OpenAI: Azure is the backup voice when there's no OpenAI key.
+test.use({ baseURL: "http://127.0.0.1:3102" });
 
 const recorders = () => {
   const w = window as unknown as { __played: string[]; __spoken: string[] };
@@ -64,7 +66,7 @@ async function signIn(page: Page) {
 test("Settings shows Azure connected and lets him pick Loro's voice by ear, from the voices Azure really has", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
-  await expect(page.getByText("Voz natural (Azure Speech)")).toBeVisible();
+  await expect(page.getByText("Voz natural de respaldo (Azure Speech)")).toBeVisible();
   const card = page.getByTestId("voice-settings");
   await expect(card.getByTestId("voice-status")).toHaveText("Loro habla con la voz de Alonso (Latino de EE. UU. · tranquilo). Suena igual en cualquier teléfono.");
 
@@ -79,7 +81,7 @@ test("Settings shows Azure connected and lets him pick Loro's voice by ear, from
   await expect(list.getByRole("radio", { name: /Jenny/ })).toHaveCount(0); // English, and the app is in Spanish
 
   // ▶ plays a sample in that voice without choosing it.
-  await list.getByRole("button", { name: "Escuchar a Jorge" }).click();
+  await list.getByRole("button", { name: /^Escuchar a Jorge,/ }).click();
   await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("name='es-MX-JorgeNeural'");
   expect((await azureCalls(page)).at(-1)!.body).toContain("Hola, soy tu asistente de facturas.");
   await expect(list.getByRole("radio", { name: /Alonso/ })).toHaveAttribute("aria-checked", "true");

@@ -8,6 +8,7 @@ import { linkStatus } from "@/lib/whatsapp/links";
 import { isDemo } from "@/lib/demo";
 import { aiConfigured } from "@/lib/ai/config";
 import { azureConfigured } from "@/lib/azure-speech";
+import { openaiVoiceConfigured, speechConfigured } from "@/lib/speech";
 import { dict } from "@/lib/i18n";
 import { emailConfigured, smsConfigured } from "@/lib/send";
 import { getSettings, setStripeStatus } from "@/lib/store";
@@ -38,7 +39,8 @@ export default async function SettingsPage() {
     ["WhatsApp (Telnyx)", whatsappConfigured(), "TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_WHATSAPP_NUMBER"],
     [s.lang === "es" ? "Mensajes de texto de Loro (Telnyx)" : "Loro's text messages (Telnyx)", textingConfigured(), "TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_SMS_NUMBER"],
     [s.lang === "es" ? "Escuchar y notas de voz (Azure Speech u OpenAI)" : "Listening and voice notes (Azure Speech or OpenAI)", voiceNotesConfigured(), "AZURE_SPEECH_KEY or OPENAI_API_KEY"],
-    [s.lang === "es" ? "Voz natural (Azure Speech)" : "Natural voice (Azure Speech)", azureConfigured(), "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION"],
+    [s.lang === "es" ? "Voz natural (OpenAI)" : "Natural voice (OpenAI)", openaiVoiceConfigured(), "OPENAI_API_KEY"],
+    [s.lang === "es" ? "Voz natural de respaldo (Azure Speech)" : "Backup natural voice (Azure Speech)", azureConfigured(), "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION"],
     [s.lang === "es" ? "Recordatorios automáticos" : "Automatic reminders", Boolean(process.env.CRON_SECRET), "CRON_SECRET"],
     [s.lang === "es" ? "Cobros en línea (Stripe)" : "Online payments (Stripe)", stripeConfigured(), "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET"],
     [s.lang === "es" ? "Tarifas por condado (1build)" : "County cost data (1build)", onebuildConfigured(), "ONEBUILD_API_KEY"],
@@ -56,7 +58,7 @@ export default async function SettingsPage() {
             : `You're on the team at ${s.name || ctx.accountName || "this business"}. The business details, payments, crew and team are changed by ${s.ownerName || "the owner"}.`}
         </p>
         {whatsapp}
-        <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={azureConfigured()} />
+        <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={speechConfigured()} />
       </main>
     );
   }
@@ -99,7 +101,7 @@ export default async function SettingsPage() {
         achEnabled={s.stripeAchEnabled} fees={{ achFeeBps: s.achFeeBps, achFeeCapCents: s.achFeeCapCents, cardFeeBps: s.cardFeeBps }}
       />
       <h2 className="set-h">{s.lang === "es" ? "La voz de Loro" : "Loro's voice"}</h2>
-      <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={azureConfigured()} />
+      <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={speechConfigured()} />
       {!ctx.isAdmin && (
         <section className="card">
           <h3>{t.connections}</h3>

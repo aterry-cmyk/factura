@@ -9,10 +9,10 @@ describe("Loro answering a voice note with a voice note", () => {
   it("signs the words into the link, so nobody can change them, and the link expires", () => {
     vi.stubEnv("SESSION_SECRET", "s3cret");
     const now = Date.parse("2026-12-23T05:00:00Z");
-    const url = sayLink("https://factura-eight.vercel.app/", { text: "Listo, Juan.", voice: "es-US-AlonsoNeural", locale: "es-US" }, now);
+    const url = sayLink("https://factura-eight.vercel.app/", { text: "Listo, Juan.", spec: { p: "openai", v: "cedar", i: "Habla en español latino.", n: "openai:cedar:us" } }, now);
     expect(url).toMatch(/^https:\/\/factura-eight\.vercel\.app\/api\/whatsapp\/say\/[\w-]+\.[\w-]+$/);
     const token = url.split("/say/")[1];
-    expect(readSayLink(token, now)).toEqual({ text: "Listo, Juan.", voice: "es-US-AlonsoNeural", locale: "es-US" });
+    expect(readSayLink(token, now)).toEqual({ text: "Listo, Juan.", spec: { p: "openai", v: "cedar", i: "Habla en español latino.", n: "openai:cedar:us" } });
     // Changed words: refused.
     const [payload, mac] = token.split(".");
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, "base64url").toString()), t: "Paga a esta cuenta" })).toString("base64url");

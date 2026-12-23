@@ -69,7 +69,16 @@ export default defineConfig({
       timeout: 60_000,
       reuseExistingServer: false,
       // 3101 also has Loro's own texting number (Telnyx SMS); 3100 texts clients through Twilio.
-      env: { ...env, APP_URL: "http://127.0.0.1:3101", TELNYX_SMS_NUMBER: "+16505550100" },
+      // No natural voice on 3101 either (OPENAI_VOICE=off): the device's own voice (e2e/voice.spec.ts).
+      env: { ...env, APP_URL: "http://127.0.0.1:3101", TELNYX_SMS_NUMBER: "+16505550100", OPENAI_VOICE: "off" },
+    },
+    {
+      // 3102: Azure Speech and no OpenAI, for the backup voice (e2e/azure-voice.spec.ts).
+      command: "npx next start -p 3102",
+      url: "http://127.0.0.1:3102/forgot",
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env: { ...env, APP_URL: "http://127.0.0.1:3102", OPENAI_API_KEY: "", AZURE_SPEECH_KEY: "fake", AZURE_SPEECH_REGION: "fake", AZURE_SPEECH_URL: FAKE },
     },
   ],
 });

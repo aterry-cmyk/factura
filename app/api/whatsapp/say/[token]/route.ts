@@ -1,4 +1,4 @@
-import { azureConfigured, synthesize } from "@/lib/azure-speech";
+import { speak, speechConfigured } from "@/lib/speech";
 import { readSayLink } from "@/lib/whatsapp/voice";
 
 export const maxDuration = 30;
@@ -12,8 +12,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
   const { token } = await params;
   const words = readSayLink(token);
   if (!words) return new Response("Not found", { status: 404 });
-  if (!azureConfigured()) return new Response("Voice isn't set up", { status: 501 });
-  const out = await synthesize(words.text, { name: words.voice, locale: words.locale }, fetch, "ogg");
+  if (!speechConfigured()) return new Response("Voice isn't set up", { status: 501 });
+  const out = await speak(words.text, words.spec, "ogg");
   if (!out.ok) {
     console.error("[whatsapp say]", out.detail);
     return new Response("Voice failed", { status: 502 });

@@ -105,10 +105,12 @@ test("link a WhatsApp, make an invoice by voice note, and send it", async ({ pag
   const audio = await request.get(voice);
   expect(audio.status()).toBe(200);
   expect(audio.headers()["content-type"]).toBe("audio/ogg");
-  const azure = (await (await request.get(`${FAKE}/_calls`)).json()) as Call[];
-  const said = azure.filter((c) => c.url === "/cognitiveservices/v1").at(-1)!.body;
-  expect(said).toContain("Hice la factura F-0001 para Juan");
-  expect(said).toContain("es-US-AlonsoNeural");
+  const calls2 = (await (await request.get(`${FAKE}/_calls`)).json()) as Call[];
+  const said = JSON.parse(calls2.filter((c) => c.url === "/v1/audio/speech").at(-1)!.body) as { voice: string; input: string; response_format: string; instructions: string };
+  expect(said.input).toContain("Hice la factura F-0001 para Juan");
+  expect(said.voice).toBe("cedar");
+  expect(said.response_format).toBe("opus");
+  expect(said.instructions).toContain("Estados Unidos");
   // A changed link says nothing.
   expect((await request.get(voice.replace(/\.[\w-]+$/, ".forged"))).status()).toBe(404);
   const s2 = db();

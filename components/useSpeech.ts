@@ -77,6 +77,8 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
   const [interim, setInterim] = useState("");
   /** True when the words show up while he talks (so Loro can tell when he's finished). */
   const [streams, setStreams] = useState(true);
+  /** Counts the turns the recorder ended on its own (he stopped talking), so the screen can carry on. */
+  const [turns, setTurns] = useState(0);
   const rec = useRef<Recognition | null>(null);
   const final = useRef(onFinal);
   useEffect(() => {
@@ -106,13 +108,55 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     }
     const chunks: Blob[] = [];
     const m = new MediaRecorder(stream);
+    // He stops talking, Loro notices: the microphone's level, checked ten times a second. Words, then
+    // 1.3 s of quiet, ends his turn; 9 s with nothing said ends it too. Where the level can't be read,
+    // he taps Listo as before.
+    let ended = false;
+    let level: AudioContext | null = null;
+    try {
+      level = new AudioContext();
+      const an = level.createAnalyser();
+      an.fftSize = 1024;
+      level.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      const t0 = Date.now();
+      let noise = 0.01;
+      let spoke = false;
+      let quietSince = 0;
+      const tick = () => {
+        if (m.state !== "recording") return;
+        an.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        const rms = Math.sqrt(sum / buf.length);
+        const now = Date.now();
+        if (now - t0 < 400) noise = Math.max(noise, rms);
+        const loud = rms > Math.max(0.02, noise * 2.5);
+        if (loud) {
+          spoke = true;
+          quietSince = 0;
+        } else if (spoke) {
+          quietSince ||= now;
+          if (now - quietSince > 1300) return ((ended = true), m.stop());
+        } else if (now - t0 > 9000) return ((ended = true), m.stop());
+        window.setTimeout(tick, 100);
+      };
+      window.setTimeout(tick, 100);
+    } catch {
+      level = null;
+    }
     m.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
     };
     m.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
+      void level?.close().catch(() => {});
       const audio = new Blob(chunks, { type: m.mimeType || "audio/webm" });
-      if (audio.size < 200) return setState("idle");
+      if (audio.size < 200) {
+        setState("idle");
+        if (ended) setTurns((n) => n + 1);
+        return;
+      }
       setState("transcribing");
       setInterim("…");
       const form = new FormData();
@@ -122,6 +166,7 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
       setInterim("");
       setState("idle");
       if (res?.ok && json.text) final.current(json.text.trim());
+      if (ended) setTurns((n) => n + 1);
     };
     media.current = m;
     m.start();
@@ -295,6 +340,11 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
       setStreams(!recorder);
       return recorder ? void record() : begin(locale);
     };
+    // OpenAI's ears first: they understand any accent and Spanglish, with no country to pick.
+    if (cloud && recorderSupported()) {
+      setStreams(false);
+      return void record();
+    }
     if (!azure || !hasMic()) return before();
     // Azure couldn't start (no token, no microphone): the way it listened before.
     void listenAzure(locale, before).then((ok) => (ok ? undefined : before()));
@@ -326,5 +376,5 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     setState((s) => (s === "listening" ? "idle" : s));
   }, []);
 
-  return { state, interim, streams, start, stop };
+  return { state, interim, streams, turns, start, stop };
 }

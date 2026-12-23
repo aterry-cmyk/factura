@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { VoiceSpec } from "../speech";
 
 // Loro answering a voice note with a voice note. The words go into a short-lived signed link; when
 // Telnyx fetches it, /api/whatsapp/say turns them into speech with Azure (Loro's own voice). Nothing
@@ -11,22 +12,23 @@ const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 const sig = (payload: string) => createHmac("sha256", key()).update(payload).digest("base64url");
 
 /** A link whose audio says these words in this voice, good for an hour. */
-export function sayLink(base: string, words: { text: string; voice: string; locale: string }, now = Date.now()): string {
-  const payload = b64(JSON.stringify({ t: words.text.slice(0, 900), v: words.voice, l: words.locale, e: Math.floor(now / 1000) + TTL_SECS }));
+export function sayLink(base: string, words: { text: string; spec: VoiceSpec }, now = Date.now()): string {
+  const payload = b64(JSON.stringify({ t: words.text.slice(0, 900), s: words.spec, e: Math.floor(now / 1000) + TTL_SECS }));
   return `${base.replace(/\/$/, "")}/api/whatsapp/say/${payload}.${sig(payload)}`;
 }
 
 /** The words in a link Loro made, or null for a forged, changed or expired one. */
-export function readSayLink(token: string, now = Date.now()): { text: string; voice: string; locale: string } | null {
+export function readSayLink(token: string, now = Date.now()): { text: string; spec: VoiceSpec } | null {
   const [payload, mac] = token.split(".");
   if (!payload || !mac || !(process.env.SESSION_SECRET || process.env.TELNYX_API_KEY)) return null;
   const want = Buffer.from(sig(payload));
   const got = Buffer.from(mac);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   try {
-    const j = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { t?: string; v?: string; l?: string; e?: number };
-    if (!j.t || !j.v || !j.l || !j.e || j.e < Math.floor(now / 1000)) return null;
-    return { text: j.t, voice: j.v, locale: j.l };
+    const j = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { t?: string; s?: VoiceSpec; e?: number };
+    if (!j.t || !j.s || !j.e || j.e < Math.floor(now / 1000)) return null;
+    if (!(j.s.p === "openai" || j.s.p === "azure")) return null;
+    return { text: j.t, spec: j.s };
   } catch {
     return null;
   }

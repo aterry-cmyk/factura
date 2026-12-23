@@ -31,7 +31,38 @@ const ENGLISH_AZURE = { female: "en-US-JennyNeural", male: "en-US-GuyNeural" };
  * breathe and pause like a person). Only the ones this Azure account really has are offered
  * (lib/azure-speech.ts availableVoices); the name is checked against this list, never taken as sent.
  */
-export interface VoiceChoice { name: string; locale: string; label: string; gender: VoiceGender; hd: boolean; es: string; en: string }
+export interface VoiceChoice { name: string; locale: string; label: string; gender: VoiceGender; hd: boolean; es: string; en: string; provider?: "azure" | "openai" }
+
+/**
+ * OpenAI's voices ("openai:<voice>:<accent>"): one voice can be told how to speak, so Loro speaks
+ * US Latino Spanish by default, or with the accent of the owner's own country.
+ */
+export const OPENAI_CHOICES: VoiceChoice[] = [
+  { name: "openai:cedar:us", locale: "es-US", label: "Cedar", gender: "male", hd: true, es: "Latino de EE. UU. · el más natural", en: "US Latino · most natural", provider: "openai" },
+  { name: "openai:marin:us", locale: "es-US", label: "Marin", gender: "female", hd: true, es: "Latina de EE. UU. · la más natural", en: "US Latina · most natural", provider: "openai" },
+  { name: "openai:cedar:local", locale: "es-US", label: "Cedar", gender: "male", hd: true, es: "Con el acento de tu país", en: "With your country's accent", provider: "openai" },
+  { name: "openai:marin:local", locale: "es-US", label: "Marin", gender: "female", hd: true, es: "Con el acento de tu país", en: "With your country's accent", provider: "openai" },
+  { name: "openai:ash:us", locale: "es-US", label: "Ash", gender: "male", hd: false, es: "Latino de EE. UU. · firme", en: "US Latino · steady", provider: "openai" },
+  { name: "openai:coral:us", locale: "es-US", label: "Coral", gender: "female", hd: false, es: "Latina de EE. UU. · alegre", en: "US Latina · cheerful", provider: "openai" },
+  { name: "openai:cedar:en", locale: "en-US", label: "Cedar", gender: "male", hd: true, es: "Inglés · el más natural", en: "English · most natural", provider: "openai" },
+  { name: "openai:marin:en", locale: "en-US", label: "Marin", gender: "female", hd: true, es: "Inglés · la más natural", en: "English · most natural", provider: "openai" },
+];
+/** Loro's own voice with OpenAI when nobody picked another: US Latino, natural (Alvaro's choice). */
+export const LORO_OPENAI_VOICE = { es: "openai:cedar:us", en: "openai:cedar:en" } as const;
+
+/** How OpenAI should speak: the accent and the manner. Never anything the owner typed. */
+export function openaiInstructions(name: string, country: string, lang: Lang): string {
+  const accent = name.split(":")[2];
+  if (lang === "en" || accent === "en")
+    return "Speak natural American English, warm and friendly, at a calm, clear pace, like a helpful assistant on the phone. Say dollar amounts in full.";
+  const place = COUNTRIES.find((c) => c.code === country) ?? COUNTRIES[0];
+  const how =
+    accent === "local" && place.code !== "US"
+      ? `con el acento natural de ${place.es}, como alguien de allá`
+      : "en español latino como alguien que vive en Estados Unidos: acento latino neutro";
+  return `Habla ${how}. Voz natural, cálida y amable, ritmo tranquilo y claro, como un asistente que ayuda a un contratista por teléfono. Di los montos en dólares completos. Nunca suenes robótico.`;
+}
+
 export const VOICE_CHOICES: VoiceChoice[] = [
   { name: "es-MX-Ximena:DragonHDLatestNeural", locale: "es-MX", label: "Ximena", gender: "female", hd: true, es: "Mexicana · muy natural", en: "Mexican · very natural" },
   { name: "es-MX-Tristan:DragonHDLatestNeural", locale: "es-MX", label: "Tristán", gender: "male", hd: true, es: "Mexicano · muy natural", en: "Mexican · very natural" },
@@ -52,9 +83,17 @@ export const VOICE_CHOICES: VoiceChoice[] = [
   { name: "en-US-GuyNeural", locale: "en-US", label: "Guy", gender: "male", hd: false, es: "Inglés", en: "English" },
 ];
 /** The voices for the app's language: Spanish voices for Spanish, English for English. */
-export const voiceChoicesFor = (lang: Lang): VoiceChoice[] => VOICE_CHOICES.filter((v) => v.locale.startsWith(lang));
+export const voiceChoicesFor = (lang: Lang, provider: "azure" | "openai" = "azure"): VoiceChoice[] =>
+  (provider === "openai" ? OPENAI_CHOICES : VOICE_CHOICES).filter((v) => v.locale.startsWith(lang));
 export const voiceChoice = (name: unknown): VoiceChoice | undefined =>
-  typeof name === "string" ? VOICE_CHOICES.find((v) => v.name === name) : undefined;
+  typeof name === "string" ? [...OPENAI_CHOICES, ...VOICE_CHOICES].find((v) => v.name === name) : undefined;
+
+/** The OpenAI voice for the owner: his pick if it's an OpenAI voice in his language, else Loro's own. */
+export function openaiVoiceFor(lang: Lang, picked?: string | null): VoiceChoice {
+  const chosen = voiceChoice(picked);
+  if (chosen?.provider === "openai" && chosen.locale.startsWith(lang)) return chosen;
+  return voiceChoice(LORO_OPENAI_VOICE[lang])!;
+}
 
 export type VoiceGender = "female" | "male";
 export const isGender = (g: unknown): g is VoiceGender => g === "female" || g === "male";
@@ -65,7 +104,7 @@ export const LORO_SPANISH_VOICE = { name: "es-US-AlonsoNeural", locale: "es-US" 
 
 export function azureVoiceFor(country: string, lang: Lang, gender: VoiceGender, picked?: string | null): { name: string; locale: string } {
   const chosen = voiceChoice(picked);
-  if (chosen && chosen.locale.startsWith(lang)) return { name: chosen.name, locale: chosen.locale };
+  if (chosen && chosen.provider !== "openai" && chosen.locale.startsWith(lang)) return { name: chosen.name, locale: chosen.locale };
   if (lang === "en") return { name: ENGLISH_AZURE[gender], locale: "en-US" };
   // Loro's own voice: US Latino and natural, whatever the country (Alvaro's choice, Dec 2026).
   // Another voice is picked in Settings, never from the country.

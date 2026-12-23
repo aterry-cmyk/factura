@@ -88,8 +88,8 @@ export function VoiceSettings({
   const place = countryName(country, lang);
   const status = cloud
     ? (() => {
-        const name = current || azureVoiceFor(country, lang, gender, picked).name;
-        return t.voiceAzure(azureVoiceLabel(name), voiceChoice(name)?.[lang] ?? "");
+        const name = current || picked || azureVoiceFor(country, lang, gender, picked).name;
+        return t.voiceAzure(voiceChoice(name)?.label ?? azureVoiceLabel(name), voiceChoice(name)?.[lang] ?? "");
       })()
     : !voice.supported
     ? t.voiceUnsupported
@@ -146,7 +146,7 @@ export function VoiceSettings({
                     type="button"
                     className={`voice-play${playing === v.name ? " playing" : ""}`}
                     onClick={() => sample(v.name)}
-                    aria-label={`${lang === "es" ? "Escuchar a" : "Hear"} ${v.label}`}
+                    aria-label={`${lang === "es" ? "Escuchar a" : "Hear"} ${v.label}, ${v[lang]}`}
                   >
                     {playing === v.name ? (
                       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.5" height="12" rx="1" /><rect x="13.5" y="6" width="3.5" height="12" rx="1" /></svg>

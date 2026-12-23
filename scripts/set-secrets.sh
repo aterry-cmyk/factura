@@ -6,8 +6,17 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 SCOPE=aterry-5943s-projects
 SAVED=0
+AZ_REGION=""
 check() {
   case "$1" in
+    AZURE_SPEECH_REGION)
+      [[ "$2" =~ ^[a-z0-9]+$ ]] || { echo "  ✗ Write the region in small letters with no spaces, e.g. eastus. Not saved."; return 1; }
+      AZ_REGION="$2"; echo "  ✓ looks right";;
+    AZURE_SPEECH_KEY)
+      [ -n "$AZ_REGION" ] || { echo "  ✗ Give the region first. Not saved."; return 1; }
+      local code; code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Content-Length: 0" -H "Ocp-Apim-Subscription-Key: $2" "https://$AZ_REGION.api.cognitive.microsoft.com/sts/v1.0/issueToken")
+      [ "$code" = 200 ] || { echo "  ✗ Azure refused this key for region $AZ_REGION (HTTP $code). Check you copied KEY 1 and the Location/Region of the same Speech resource. Not saved."; return 1; }
+      echo "  ✓ Azure accepted the key";;
     OPENAI_API_KEY)
       local code; code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $2" https://api.openai.com/v1/models)
       [ "$code" = 200 ] || { echo "  ✗ OpenAI refused this key (HTTP $code). Not saved."; return 1; }
@@ -35,8 +44,17 @@ ask() {
   vercel env rm "$name" production --yes --scope "$SCOPE" >/dev/null 2>&1
   if printf '%s' "$value" | vercel env add "$name" production --scope "$SCOPE" >/dev/null 2>&1; then echo "  ✓ saved"; SAVED=1; else echo "  ✗ couldn't save it (is the Vercel CLI signed in?)"; fi
 }
-# Loro's number (+1 650 912 4856) and Telnyx's public key are already saved; voice notes use Azure.
-ask TELNYX_API_KEY         "Telnyx portal → Account Settings → API Keys → Create API Key (starts with KEY)"
+# Loro's number (+1 650 912 4856) and Telnyx's public key are already saved.
+# "bash scripts/set-secrets.sh openai" asks for the OpenAI key (Loro's ears and voice);
+# "bash scripts/set-secrets.sh azure" for Azure Speech (the backup voice).
+if [ "${1:-}" = "openai" ]; then
+  ask OPENAI_API_KEY       "platform.openai.com → API keys → Create new secret key (starts with sk-)"
+elif [ "${1:-}" = "azure" ]; then
+  ask AZURE_SPEECH_REGION  "Azure portal → your Speech resource → Keys and Endpoint → Location/Region (e.g. eastus)"
+  ask AZURE_SPEECH_KEY     "Azure portal → the same Speech resource → Keys and Endpoint → KEY 1"
+else
+  ask TELNYX_API_KEY       "Telnyx portal → Account Settings → API Keys → Create API Key (starts with KEY)"
+fi
 if [ "$SAVED" = 1 ]; then
   echo; echo "Redeploying Loro…"
   vercel deploy --prod --yes --scope "$SCOPE" >/dev/null 2>&1 && echo "✓ Live at https://factura-eight.vercel.app" || echo "✗ Redeploy failed; tell Claude."

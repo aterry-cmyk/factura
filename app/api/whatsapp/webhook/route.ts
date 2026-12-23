@@ -1,6 +1,5 @@
 import { after } from "next/server";
-import { azureConfigured } from "@/lib/azure-speech";
-import { azureVoiceFor } from "@/lib/voice";
+import { speechConfigured, voiceSpec } from "@/lib/speech";
 import { sayLink, spoken } from "@/lib/whatsapp/voice";
 import { recordUsage } from "@/lib/accounts";
 import { appBase } from "@/lib/deliver";
@@ -88,15 +87,16 @@ async function work(msg: Inbound, base: string): Promise<void> {
   const replies = await handleMessage(link, heard, { base });
   // He talked to Loro: Loro talks back (a voice note in Loro's voice), after the written answer and
   // the PDF, which keep every number and link.
-  const talkBack = msg.channel === "whatsapp" && isVoiceNote(msg) && azureConfigured();
+  const talkBack = msg.channel === "whatsapp" && isVoiceNote(msg) && speechConfigured();
   const s = talkBack ? await getSettings(link.accountId) : null;
   for (const r of replies) {
     await reply(r.body, r.mediaUrl, r.fileName);
     if (!s) continue;
     const words = r.say ?? spoken(r.body, s.lang);
     if (!words) continue;
-    const v = azureVoiceFor(s.country, s.lang, s.voiceGender, s.voiceName);
-    const sent = await sendWhatsApp(phone, { audio: sayLink(base, { text: words, voice: v.name, locale: v.locale }) });
+    const spec = voiceSpec(s);
+    if (!spec) continue;
+    const sent = await sendWhatsApp(phone, { audio: sayLink(base, { text: words, spec }) });
     if (!sent.ok) console.error("[whatsapp voice reply]", sent.detail);
   }
 }

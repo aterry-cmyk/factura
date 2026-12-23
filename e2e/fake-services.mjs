@@ -254,6 +254,12 @@ http
       if (req.url === "/emails") return send(200, { id: "email_fake" });
       if (req.url?.includes("/Messages.json")) return send(201, { sid: "SM_fake" });
       // OpenAI speech to text: every voice note says the same thing.
+      // OpenAI's voice (off with the same switch as Azure's, to test the device's own voice).
+      if (req.url === "/v1/audio/speech") {
+        if (azureFails) return send(401, { error: { message: "bad key" } });
+        res.writeHead(200, { "Content-Type": JSON.parse(body || "{}").response_format === "opus" ? "audio/ogg" : "audio/mpeg" });
+        return res.end(Buffer.from("fake-voice"));
+      }
       if (req.url === "/v1/audio/transcriptions") return send(200, { text: "Factura para Juan, pintar la cocina 2200", usage: { type: "duration", seconds: 6 } });
       // Telnyx WhatsApp: sending, and a voice note Telnyx kept.
       if (req.url === "/v2/messages/whatsapp") return send(200, { data: { id: "wa_fake", record_type: "message" } });

@@ -5,7 +5,7 @@ import { Header } from "@/components/Header";
 import { LoroTour } from "@/components/LoroTour";
 import { isDemo } from "@/lib/demo";
 import { aiConfigured } from "@/lib/ai/config";
-import { azureConfigured } from "@/lib/azure-speech";
+import { speechConfigured } from "@/lib/speech";
 import { getDocument, getSettings } from "@/lib/store";
 import { headerUser, pageCtx } from "@/lib/session";
 
@@ -28,7 +28,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         lang={settings.lang}
         defaults={settings}
         ai={aiConfigured()}
-        cloudVoice={azureConfigured()}
+        cloudVoice={speechConfigured()}
         cloudEars={transcribeConfigured()}
         edit={editDoc && editDoc.status === "draft" ? editDoc : undefined}
       />

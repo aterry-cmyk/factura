@@ -220,6 +220,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceOpen, speech.state, speech.streams, liveWords, doneAsked]);
 
+  // With the recorder, it noticed he stopped talking: same as tapping Listo.
+  useEffect(() => {
+    if (!speech.turns || !voiceOpen || doneAsked) return;
+    setDoneAsked(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speech.turns]);
+
   useEffect(() => {
     if (!judge) return;
     if (answering.current) {
