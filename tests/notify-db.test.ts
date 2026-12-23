@@ -66,7 +66,7 @@ suite("tracking and notifications", () => {
   beforeEach(async () => {
     pushes.length = 0;
     whatsapps.length = 0;
-    await db`truncate push_devices, work_in_progress, whatsapp_links, whatsapp_inbound, events, documents, customers, sessions, memberships, users, accounts restart identity cascade`;
+    await db`truncate business_help_requests, push_devices, work_in_progress, whatsapp_links, whatsapp_inbound, events, documents, customers, sessions, memberships, users, accounts restart identity cascade`;
     await db`delete from settings`;
     const [a] = await db`insert into accounts (name, plan) values ('Pintura Hernández', 'crm') returning id`;
     const [u] = await db`insert into users (email, name, password_hash) values ('jose@example.com', 'José', 'x') returning id`;
@@ -152,6 +152,24 @@ suite("tracking and notifications", () => {
     expect(kinds).toEqual(["sent_email:juan@example.com", "email_opened:juan@example.com", "email_bounced:juan@example.com (Permanent: No such user)"]);
     const forged = await POST(new Request("http://x/api/email/webhook", { method: "POST", body: JSON.stringify(opened), headers: { "svix-id": "z", "svix-timestamp": String(Math.floor(Date.now() / 1000)), "svix-signature": "v1,AAAA" } }));
     expect(forged.status).toBe(403);
+  });
+
+  it("a help request is saved once while open, and Loro's admins get it on their iPhones", async () => {
+    const help = await import("@/lib/business-help");
+    const [adm] = await db`insert into users (email, name, password_hash, is_admin) values ('admin@loro.test', 'Admin', 'x', true) returning id`;
+    await db`insert into push_devices (token, user_id, account_id) values (${"c".repeat(64)}, ${adm.id}, ${A})`;
+    await db`update settings set phone = '+12405550142', legal_entity = 'none', has_ein = false where account_id = ${A}`;
+    expect(await help.requestHelp(A, U, "website")).toBe(true);
+    expect(await help.requestHelp(A, U, "website")).toBe(false);
+    expect(await help.requestHelp(A, U, "ein")).toBe(true);
+    const list = await help.listHelpRequests();
+    expect(list.map((r) => r.wants).sort()).toEqual(["ein", "website"]);
+    expect(help.helpSummary(list.find((r) => r.wants === "website")!)).toContain("Página web ($300)");
+    expect(pushes.filter((p) => p.path.endsWith("c".repeat(64)))).toHaveLength(2);
+    expect(pushes[0]).toMatchObject({ body: { aps: { alert: { title: "🧰 Pintura Hernández pide ayuda" } }, url: "/admin/help" } });
+    // Handled: a new request can be made again later.
+    await help.markHelpHandled(list[0].id, true);
+    expect(await help.requestHelp(A, U, list[0].wants)).toBe(true);
   });
 
   it("keeps one unfinished piece of work per person, and forgets it", async () => {

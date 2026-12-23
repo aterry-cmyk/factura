@@ -76,12 +76,22 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await expect(page.getByRole("heading", { name: "¡Hola, Rosa! Soy Loro." })).toBeVisible();
   await page.getByRole("button", { name: "Empezar" }).click();
 
-  await expect(page.getByText("Paso 1 de 6")).toBeVisible();
+  await expect(page.getByText("Paso 1 de 7")).toBeVisible();
   const next = page.getByRole("button", { name: "Siguiente" });
   // The business name from the sign-up is already here.
   await expect(page.getByLabel("Nombre del negocio")).toHaveValue("Techos Díaz");
   await page.getByLabel("Nombre del negocio").fill("Techos Díaz");
   await page.getByRole("button", { name: "Techos" }).click();
+  await next.click();
+
+  // Is the business registered, an EIN, a website: not yet, no, no.
+  await expect(page.getByRole("heading", { name: "¿Tu negocio está registrado?" })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await page.getByRole("button", { name: "Todavía no" }).click();
+  await page.getByRole("group", { name: "¿Tienes número EIN del IRS?" }).getByRole("button", { name: "No" }).click();
+  await page.getByRole("group", { name: "¿Tienes página web?" }).getByRole("button", { name: "Sí" }).click();
+  await expect(next).toBeDisabled();
+  await page.getByRole("group", { name: "¿Tienes página web?" }).getByRole("button", { name: "No" }).click();
   await next.click();
 
   await expect(page.getByRole("heading", { name: "¿Cómo te contactan tus clientes?" })).toBeVisible();
@@ -99,6 +109,8 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await next.click();
 
   await expect(page.getByRole("heading", { name: "¿Cómo te pagan?" })).toBeVisible();
+  await page.getByLabel("Venmo").check();
+  await page.getByLabel("Tu usuario de Venmo (@…)").fill("@techosdiaz");
   await page.getByLabel("Zelle").check();
   await expect(page.getByLabel("Correo o teléfono de Zelle")).toHaveValue("2405550142");
   await page.getByRole("button", { name: "30 días", exact: true }).click();
@@ -112,6 +124,14 @@ test("the invited contractor signs up and answers the setup questions", async ({
 
   await expect(page.getByRole("heading", { name: "¿Tienes un logo?" })).toBeVisible();
   await page.getByRole("button", { name: "Saltar" }).click();
+  // No website and no EIN: the Loro team offers to help.
+  await expect(page.getByRole("heading", { name: "Te podemos ayudar" })).toBeVisible();
+  await expect(page.getByTestId("offer-website")).toContainText("$300");
+  await expect(page.getByTestId("offer-ein")).toContainText("Te ayudamos a registrar tu LLC y sacar tu EIN.");
+  await expect(page.getByTestId("offer-ein")).toContainText("El IRS da el EIN gratis");
+  await page.getByTestId("offer-website").getByRole("button", { name: "Sí, me interesa" }).click();
+  await expect(page.getByTestId("offer-website")).toContainText("✓ Listo, te llamamos pronto");
+  await page.getByRole("button", { name: "Seguir" }).click();
   await expect(page.getByRole("heading", { name: "¡Listo! Ya estoy anotado." })).toBeVisible();
   await page.getByRole("link", { name: "Hacer mi primera factura" }).click();
   await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
@@ -123,14 +143,18 @@ test("the invited contractor signs up and answers the setup questions", async ({
 
   // What she answered is what's saved.
   const sql = db();
-  const [s] = await sql`select s.business_name, s.trade, s.state, s.tax_rate::float as tax, s.phone, s.due_days, s.reminder_days,
+  const [help] = await sql`select h.wants from business_help_requests h join memberships m on m.account_id = h.account_id
+    join users u on u.id = m.user_id where u.email = ${ROSA.email}`;
+  expect(help).toMatchObject({ wants: "website" });
+  const [s] = await sql`select s.legal_entity, s.has_ein, s.business_name, s.trade, s.state, s.tax_rate::float as tax, s.phone, s.due_days, s.reminder_days,
       s.payment_methods, s.country, s.voice_gender, s.onboarded, a.name, a.plan
     from settings s join accounts a on a.id = s.account_id join memberships m on m.account_id = a.id
     join users u on u.id = m.user_id where u.email = ${ROSA.email}`;
   await sql.end();
   expect(s).toMatchObject({
     business_name: "Techos Díaz", trade: "roofing", state: "VA", tax: 5.3, phone: "+12405550142", due_days: 30, reminder_days: 7,
-    payment_methods: { cash: { enabled: true }, zelle: { enabled: true, handle: "2405550142" } },
+    legal_entity: "none", has_ein: false,
+    payment_methods: { cash: { enabled: true }, zelle: { enabled: true, handle: "2405550142" }, venmo: { enabled: true, handle: "@techosdiaz" } },
     country: "MX", voice_gender: "male", onboarded: true, name: "Techos Díaz", plan: "trial",
   });
 });

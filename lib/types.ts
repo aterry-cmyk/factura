@@ -23,9 +23,12 @@ export type LateFee =
   | { type: "flat"; amountCents: number; graceDays: number }
   | { type: "percent"; percent: number; graceDays: number };
 
+export type LegalEntity = "llc" | "corp" | "sole" | "none";
+
 export interface PaymentMethods {
   check?: { enabled: boolean; payableTo: string };
   zelle?: { enabled: boolean; handle: string };
+  venmo?: { enabled: boolean; handle: string };
   bank?: { enabled: boolean; details: string };
   cash?: { enabled: boolean };
   card?: { enabled: boolean; link: string };
@@ -68,6 +71,9 @@ export interface Settings extends Business {
   voiceName: string;
   /** Their trade (lib/waitlist.ts TRADES), from the setup questions; "" until answered. */
   trade: string;
+  /** Asked in setup: how the business is registered, and whether it has an EIN. null = not asked yet. */
+  legalEntity?: LegalEntity | null;
+  hasEin?: boolean | null;
   /** Online payments: the business's Stripe account and whether it can take payments yet. */
   stripeAccountId: string;
   stripeReady: boolean;

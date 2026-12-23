@@ -122,6 +122,7 @@ export function validatePayment(raw: unknown, errors: string[]): PaymentMethods 
   };
   if (on("check")) out.check = { enabled: true, payableTo: need("check", "payableTo", 120, "who checks are payable to") };
   if (on("zelle")) out.zelle = { enabled: true, handle: need("zelle", "handle", 120, "your Zelle email or phone") };
+  if (on("venmo")) out.venmo = { enabled: true, handle: need("venmo", "handle", 120, "your Venmo username") };
   if (on("bank")) out.bank = { enabled: true, details: need("bank", "details", 400, "your bank details") };
   if (on("cash")) out.cash = { enabled: true };
   if (on("card")) {

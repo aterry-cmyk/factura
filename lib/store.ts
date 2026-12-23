@@ -39,6 +39,8 @@ function toSettings(r: Row): Settings {
     voiceGender: r.voice_gender === "male" ? "male" : "female",
     voiceName: s(r.voice_name),
     trade: s(r.trade),
+    legalEntity: ["llc", "corp", "sole", "none"].includes(s(r.legal_entity)) ? (s(r.legal_entity) as Settings["legalEntity"]) : null,
+    hasEin: r.has_ein == null ? null : Boolean(r.has_ein),
     stripeAccountId: s(r.stripe_account_id),
     stripeReady: Boolean(r.stripe_charges_enabled),
     stripeDetailsSubmitted: Boolean(r.stripe_details_submitted),
@@ -447,7 +449,7 @@ export async function saveSetup(acct: string, v: import("./setup").Setup): Promi
       website = ${v.business.website}, trade = ${v.trade}, state = ${v.state}, tax_enabled = ${v.taxRate > 0},
       tax_rate = ${v.taxRate}, due_days = ${v.dueDays}, reminder_days = ${v.reminderDays},
       payment_methods = ${tx.json(v.paymentMethods as never)}, country = ${v.country}, voice_gender = ${v.voiceGender},
-      lang = ${v.lang}, onboarded = true, updated_at = now()
+      lang = ${v.lang}, legal_entity = ${v.legalEntity}, has_ein = ${v.hasEin}, onboarded = true, updated_at = now()
       where account_id = ${acct}`;
     await tx`update accounts set name = ${v.business.name} where id = ${acct}`;
   });

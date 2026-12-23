@@ -4,15 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import { dict, US_STATES } from "@/lib/i18n";
 import { DUE_CHOICES, stepOfError } from "@/lib/setup";
 import { setupText } from "@/lib/setup-text";
-import { REMINDER_CHOICES, type Lang, type PaymentMethods, type Settings } from "@/lib/types";
+import { REMINDER_CHOICES, type Lang, type LegalEntity, type PaymentMethods, type Settings } from "@/lib/types";
 import { COUNTRIES } from "@/lib/voice";
 import { TRADES, tradeName, type Trade } from "@/lib/waitlist";
 
-/** Questions 1–5 are saved together at the end of step 5; step 6 is the logo (its own upload); 7 is "done". */
-const LAST_QUESTION = 5;
-const LOGO_STEP = 6;
-const STEPS = 6;
-const DONE = 7;
+/**
+ * Questions 1–6 are saved together at the end of step 6; step 7 is the logo (its own upload); 8 offers the
+ * Loro team's help when the business has no website, no EIN or isn't registered; 9 is "done".
+ */
+const LAST_QUESTION = 6;
+const LOGO_STEP = 7;
+const STEPS = 7;
+const HELP = 8;
+const DONE = 9;
 
 const digits = (s: string) => s.replace(/\D/g, "");
 const phoneOk = (s: string) => !digits(s) || digits(s).length === 10 || (digits(s).length === 11 && digits(s).startsWith("1"));
@@ -35,6 +39,10 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
   const [email, setEmail] = useState(defaults.email);
   const [address, setAddress] = useState(defaults.address);
   const [website, setWebsite] = useState(defaults.website);
+  const [hasSite, setHasSite] = useState<boolean | null>(defaults.website ? true : null);
+  const [legalEntity, setLegalEntity] = useState<LegalEntity | null>(defaults.legalEntity ?? null);
+  const [hasEin, setHasEin] = useState<boolean | null>(defaults.hasEin ?? null);
+  const [asked, setAsked] = useState<Record<string, "sent" | "failed" | "busy">>({});
   const [state, setState] = useState(defaults.state);
   const [charges, setCharges] = useState(defaults.taxEnabled);
   const [taxRate, setTaxRate] = useState(defaults.taxRate ? String(defaults.taxRate) : "");
@@ -60,7 +68,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
 
   const paymentOk =
     Object.keys(payment).length > 0 &&
-    (!payment.zelle || payment.zelle.handle.trim()) && (!payment.check || payment.check.payableTo.trim()) &&
+    (!payment.zelle || payment.zelle.handle.trim()) && (!payment.venmo || payment.venmo.handle.trim()) && (!payment.check || payment.check.payableTo.trim()) &&
     (!payment.bank || payment.bank.details.trim()) && (!payment.card || /^https:\/\/\S+$/.test(payment.card.link.trim())) &&
     (!payment.other || payment.other.text.trim());
   const taxOk = !charges || (Number(taxRate) > 0 && Number(taxRate) <= 30);
@@ -68,10 +76,11 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
   const canGo: Record<number, boolean> = {
     0: true,
     1: name.trim().length > 0,
-    2: phoneOk(phone) && emailOk(email),
-    3: Boolean(state) && taxOk,
-    4: Boolean(paymentOk),
-    5: true,
+    2: legalEntity !== null && hasEin !== null && hasSite !== null && (!hasSite || website.trim().length > 0),
+    3: phoneOk(phone) && emailOk(email),
+    4: Boolean(state) && taxOk,
+    5: Boolean(paymentOk),
+    6: true,
   };
 
   async function save() {
@@ -81,7 +90,8 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        business: { name, ownerName: owner, phone, email, address, website },
+        business: { name, ownerName: owner, phone, email, address, website: hasSite ? website : "" },
+        legalEntity, hasEin,
         trade, state, taxRate: charges ? Number(taxRate) : 0, dueDays, reminderDays,
         paymentMethods: payment, country, voiceGender: gender, lang,
       }),
@@ -115,6 +125,14 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
   }
 
   const done = step === DONE;
+  // No website, no EIN, or not registered yet: the Loro team can help (they call; nothing is charged here).
+  const offers = { website: hasSite === false, ein: hasEin === false || legalEntity === "none" };
+  const afterLogo = offers.website || offers.ein ? HELP : DONE;
+  async function askHelp(wants: "website" | "ein") {
+    setAsked((a) => ({ ...a, [wants]: "busy" }));
+    const res = await fetch("/api/business-help", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wants }) }).catch(() => null);
+    setAsked((a) => ({ ...a, [wants]: res?.ok ? "sent" : "failed" }));
+  }
   const loroSays = (q: string, hint?: string) => (
     <div className="say">
       <img src="/brand/loro-icon.svg" alt="" width={44} height={44} className="say-loro" />
@@ -127,13 +145,13 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
 
   return (
     <div className="setup" lang={lang}>
-      {step > 0 && !done && (
+      {step > 0 && step <= STEPS && (
         <div className="setup-top">
           <button type="button" className="btn small ghost" onClick={() => setStep(step - 1)} disabled={busy} aria-busy={busy || undefined}>← {t.back}</button>
           <span className="muted small" aria-live="polite">{t.step(step, STEPS)}</span>
         </div>
       )}
-      {step > 0 && !done && <div className="progress" aria-hidden="true"><span style={{ width: `${(step / STEPS) * 100}%` }} /></div>}
+      {step > 0 && step <= STEPS && <div className="progress" aria-hidden="true"><span style={{ width: `${(step / STEPS) * 100}%` }} /></div>}
 
       <form className="setup-step" key={step} onSubmit={(e) => { e.preventDefault(); next(); }} noValidate>
         {step === 0 && (
@@ -177,6 +195,38 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
 
         {step === 2 && (
           <>
+            {loroSays(t.regQ, t.regHint)}
+            <div className="chips stack" role="group" aria-label={t.regQ}>
+              {([["llc", t.regLlc], ["corp", t.regCorp], ["sole", t.regSole], ["none", t.regNone]] as const).map(([k, label]) => (
+                <button key={k} type="button" className="chip big" aria-pressed={legalEntity === k} onClick={() => setLegalEntity(k)}>{label}</button>
+              ))}
+            </div>
+            <div className="field">
+              <span className="field-title">{t.einQ}</span>
+              <span className="hint">{t.einHint}</span>
+              <div className="chips" role="group" aria-label={t.einQ}>
+                <button type="button" className="chip big" aria-pressed={hasEin === true} onClick={() => setHasEin(true)}>{t.yes}</button>
+                <button type="button" className="chip big" aria-pressed={hasEin === false} onClick={() => setHasEin(false)}>{t.no}</button>
+              </div>
+            </div>
+            <div className="field">
+              <span className="field-title">{t.siteQ}</span>
+              <div className="chips" role="group" aria-label={t.siteQ}>
+                <button type="button" className="chip big" aria-pressed={hasSite === true} onClick={() => setHasSite(true)}>{t.yes}</button>
+                <button type="button" className="chip big" aria-pressed={hasSite === false} onClick={() => setHasSite(false)}>{t.no}</button>
+              </div>
+            </div>
+            {hasSite && (
+              <div className="field">
+                <label htmlFor="website">{t.siteUrl}</label>
+                <input id="website" inputMode="url" autoComplete="url" value={website} onChange={(e) => setWebsite(e.target.value)} maxLength={200} placeholder="www.minegocio.com" />
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 3 && (
+          <>
             {loroSays(t.contactQ, t.contactHint)}
             <div className="field">
               <label htmlFor="phone">{t.phone}</label>
@@ -192,14 +242,10 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
               <label htmlFor="address">{t.address}</label>
               <input id="address" autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={300} />
             </div>
-            <div className="field">
-              <label htmlFor="website">{t.website}</label>
-              <input id="website" inputMode="url" autoComplete="url" value={website} onChange={(e) => setWebsite(e.target.value)} maxLength={200} />
-            </div>
           </>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <>
             {loroSays(t.whereQ)}
             <div className="field">
@@ -226,28 +272,32 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           </>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <>
             {loroSays(t.payQ, t.payHint)}
             <div>
-              <div className="pay-option">
-                <label className="check"><input type="checkbox" checked={!!payment.zelle} onChange={(e) => setMethod("zelle", e.target.checked ? { enabled: true, handle: payment.zelle?.handle ?? digits(phone).slice(-10) } : undefined)} />{d.payZelle}</label>
-                {payment.zelle && <input type="text" aria-label={d.zelleHandle} placeholder={d.zelleHandle} value={payment.zelle.handle} onChange={(e) => setMethod("zelle", { enabled: true, handle: e.target.value })} />}
-              </div>
-              <div className="pay-option">
-                <label className="check"><input type="checkbox" checked={!!payment.cash} onChange={(e) => setMethod("cash", e.target.checked ? { enabled: true } : undefined)} />{d.payCash}</label>
-              </div>
               <div className="pay-option">
                 <label className="check"><input type="checkbox" checked={!!payment.check} onChange={(e) => setMethod("check", e.target.checked ? { enabled: true, payableTo: payment.check?.payableTo ?? name } : undefined)} />{d.payCheck}</label>
                 {payment.check && <input type="text" aria-label={d.payableTo} placeholder={d.payableTo} value={payment.check.payableTo} onChange={(e) => setMethod("check", { enabled: true, payableTo: e.target.value })} />}
               </div>
               <div className="pay-option">
-                <label className="check"><input type="checkbox" checked={!!payment.card} onChange={(e) => setMethod("card", e.target.checked ? { enabled: true, link: payment.card?.link ?? "" } : undefined)} />{d.payCard}</label>
-                {payment.card && <input type="url" aria-label={d.cardLink} placeholder="https://" value={payment.card.link} onChange={(e) => setMethod("card", { enabled: true, link: e.target.value })} />}
+                <label className="check"><input type="checkbox" checked={!!payment.zelle} onChange={(e) => setMethod("zelle", e.target.checked ? { enabled: true, handle: payment.zelle?.handle ?? digits(phone).slice(-10) } : undefined)} />{d.payZelle}</label>
+                {payment.zelle && <input type="text" aria-label={d.zelleHandle} placeholder={d.zelleHandle} value={payment.zelle.handle} onChange={(e) => setMethod("zelle", { enabled: true, handle: e.target.value })} />}
+              </div>
+              <div className="pay-option">
+                <label className="check"><input type="checkbox" checked={!!payment.venmo} onChange={(e) => setMethod("venmo", e.target.checked ? { enabled: true, handle: payment.venmo?.handle ?? "" } : undefined)} />{d.payVenmo}</label>
+                {payment.venmo && <input type="text" aria-label={d.venmoHandle} placeholder={d.venmoHandle} value={payment.venmo.handle} onChange={(e) => setMethod("venmo", { enabled: true, handle: e.target.value })} />}
+              </div>
+              <div className="pay-option">
+                <label className="check"><input type="checkbox" checked={!!payment.cash} onChange={(e) => setMethod("cash", e.target.checked ? { enabled: true } : undefined)} />{d.payCash}</label>
               </div>
               <div className="pay-option">
                 <label className="check"><input type="checkbox" checked={!!payment.bank} onChange={(e) => setMethod("bank", e.target.checked ? { enabled: true, details: payment.bank?.details ?? "" } : undefined)} />{d.payBank}</label>
                 {payment.bank && <textarea aria-label={d.bankDetails} placeholder={d.bankDetails} value={payment.bank.details} onChange={(e) => setMethod("bank", { enabled: true, details: e.target.value })} />}
+              </div>
+              <div className="pay-option">
+                <label className="check"><input type="checkbox" checked={!!payment.card} onChange={(e) => setMethod("card", e.target.checked ? { enabled: true, link: payment.card?.link ?? "" } : undefined)} />{d.payCard}</label>
+                {payment.card && <input type="url" aria-label={d.cardLink} placeholder="https://" value={payment.card.link} onChange={(e) => setMethod("card", { enabled: true, link: e.target.value })} />}
               </div>
               <div className="pay-option">
                 <label className="check"><input type="checkbox" checked={!!payment.other} onChange={(e) => setMethod("other", e.target.checked ? { enabled: true, text: payment.other?.text ?? "" } : undefined)} />{d.payOther}</label>
@@ -274,7 +324,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           </>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <>
             {loroSays(t.voiceQ, t.voiceHint)}
             <div className="field">
@@ -311,6 +361,34 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           </>
         )}
 
+        {step === HELP && (
+          <>
+            {loroSays(t.helpTitle, t.helpText)}
+            <div className="help-offers">
+              {offers.website && (
+                <div className="help-offer" data-testid="offer-website">
+                  <div className="grow"><strong>{t.helpSite}</strong><span className="hint">{t.helpSiteText}</span></div>
+                  <span className="help-price">{t.helpSitePrice}</span>
+                  {asked.website === "sent" ? <span className="help-done">{t.helpAsked}</span> : (
+                    <button type="button" className="btn small primary" onClick={() => askHelp("website")} disabled={asked.website === "busy"} aria-busy={asked.website === "busy" || undefined}>{t.helpYes}</button>
+                  )}
+                  {asked.website === "failed" && <span className="hint bad">{t.helpFailed}</span>}
+                </div>
+              )}
+              {offers.ein && (
+                <div className="help-offer" data-testid="offer-ein">
+                  <div className="grow"><strong>{t.helpEin}</strong><span className="hint">{legalEntity === "none" ? t.helpEinNoLlc : t.helpEinOnly} {t.helpEinNote}</span></div>
+                  <span className="help-price small">{t.helpEinPrice}</span>
+                  {asked.ein === "sent" ? <span className="help-done">{t.helpAsked}</span> : (
+                    <button type="button" className="btn small primary" onClick={() => askHelp("ein")} disabled={asked.ein === "busy"} aria-busy={asked.ein === "busy" || undefined}>{t.helpYes}</button>
+                  )}
+                  {asked.ein === "failed" && <span className="hint bad">{t.helpFailed}</span>}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
         {done && (
           <div className="setup-hello">
             <div className="setup-video">
@@ -330,9 +408,11 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           <div className="setup-actions">
             {step === LOGO_STEP ? (
               <>
-                <button type="button" className="btn ghost" onClick={() => setStep(DONE)}>{t.skip}</button>
-                <button type="button" className="btn primary" onClick={() => setStep(DONE)} disabled={busy || !logo}>{t.next}</button>
+                <button type="button" className="btn ghost" onClick={() => setStep(afterLogo)}>{t.skip}</button>
+                <button type="button" className="btn primary" onClick={() => setStep(afterLogo)} disabled={busy || !logo}>{t.next}</button>
               </>
+            ) : step === HELP ? (
+              <button type="button" className="btn primary block" onClick={() => setStep(DONE)}>{t.helpContinue}</button>
             ) : (
               <button className="btn primary block" disabled={!canGo[step] || busy}>
                 {step === 0 ? t.start : step === LAST_QUESTION ? (busy ? t.saving : t.saveAndGo) : t.next}

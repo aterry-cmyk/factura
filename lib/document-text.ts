@@ -15,6 +15,7 @@ export function paymentLines(doc: Pick<Doc, "paymentMethods" | "lang">): string[
   const p = doc.paymentMethods;
   const lines: string[] = [];
   if (p.zelle?.enabled) lines.push(`${t.payZelle}: ${p.zelle.handle}`);
+  if (p.venmo?.enabled) lines.push(`${t.payVenmo}: ${p.venmo.handle}`);
   if (p.check?.enabled) lines.push(`${t.payCheck} — ${t.payableTo.toLowerCase()}: ${p.check.payableTo}`);
   if (p.bank?.enabled) lines.push(`${t.payBank}: ${p.bank.details}`);
   if (p.card?.enabled) lines.push(`${t.payCard}: ${p.card.link}`);

@@ -1,5 +1,5 @@
 import { US_STATES } from "./i18n";
-import type { Business, Lang, PaymentMethods } from "./types";
+import type { Business, Lang, LegalEntity, PaymentMethods } from "./types";
 import { REMINDER_CHOICES } from "./types";
 import { validateBusiness, validatePayment } from "./validate";
 import { isCountry, isGender } from "./voice";
@@ -21,6 +21,9 @@ export interface Setup {
   country: string;
   voiceGender: "female" | "male";
   lang: Lang;
+  /** Is the business registered (an LLC, a corporation, a sole proprietor, or not yet), and does it have an EIN. */
+  legalEntity: LegalEntity | null;
+  hasEin: boolean | null;
 }
 
 export function validateSetup(raw: unknown): { ok: true; value: Setup } | { ok: false; errors: string[] } {
@@ -42,12 +45,17 @@ export function validateSetup(raw: unknown): { ok: true; value: Setup } | { ok: 
   if (!isGender(r.voiceGender)) errors.push("voiceGender: Pick a voice.");
   const lang = r.lang === "en" ? "en" : r.lang === "es" ? "es" : null;
   if (!lang) errors.push("lang: Pick a language.");
+  const legalEntity = r.legalEntity == null || r.legalEntity === "" ? null : ["llc", "corp", "sole", "none"].includes(r.legalEntity as string) ? (r.legalEntity as LegalEntity) : undefined;
+  if (legalEntity === undefined) errors.push("legalEntity: Pick how your business is registered.");
+  const hasEin = r.hasEin == null ? null : typeof r.hasEin === "boolean" ? r.hasEin : undefined;
+  if (hasEin === undefined) errors.push("hasEin: Say whether you have an EIN.");
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
     value: {
       business, trade: trade as Trade | "", state, taxRate: Math.round(taxRate * 1000) / 1000, dueDays, reminderDays,
       paymentMethods, country: r.country as string, voiceGender: r.voiceGender as "female" | "male", lang: lang as Lang,
+      legalEntity: legalEntity ?? null, hasEin: hasEin ?? null,
     },
   };
 }
@@ -56,8 +64,9 @@ export function validateSetup(raw: unknown): { ok: true; value: Setup } | { ok: 
 export function stepOfError(error: string): number {
   const field = error.split(":")[0];
   if (field.startsWith("business.name") || field === "trade") return 1;
-  if (field.startsWith("business.")) return 2;
-  if (field === "state" || field === "taxRate") return 3;
-  if (field.startsWith("payment") || field === "dueDays" || field === "reminderDays") return 4;
-  return 5;
+  if (field === "business.website" || field === "legalEntity" || field === "hasEin") return 2;
+  if (field.startsWith("business.")) return 3;
+  if (field === "state" || field === "taxRate") return 4;
+  if (field.startsWith("payment") || field === "dueDays" || field === "reminderDays") return 5;
+  return 6;
 }

@@ -1058,6 +1058,10 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
                 {payment.zelle?.enabled && <input type="text" aria-label={t.zelleHandle} placeholder={t.zelleHandle} value={payment.zelle.handle} onChange={(e) => setMethod("zelle", { enabled: true, handle: e.target.value })} />}
               </div>
               <div className="pay-option">
+                <label className="check"><input type="checkbox" checked={!!payment.venmo?.enabled} onChange={(e) => setMethod("venmo", e.target.checked ? { enabled: true, handle: payment.venmo?.handle ?? "" } : undefined)} />{t.payVenmo}</label>
+                {payment.venmo?.enabled && <input type="text" aria-label={t.venmoHandle} placeholder={t.venmoHandle} value={payment.venmo.handle} onChange={(e) => setMethod("venmo", { enabled: true, handle: e.target.value })} />}
+              </div>
+              <div className="pay-option">
                 <label className="check"><input type="checkbox" checked={!!payment.check?.enabled} onChange={(e) => setMethod("check", e.target.checked ? { enabled: true, payableTo: payment.check?.payableTo ?? business.name } : undefined)} />{t.payCheck}</label>
                 {payment.check?.enabled && <input type="text" aria-label={t.payableTo} placeholder={t.payableTo} value={payment.check.payableTo} onChange={(e) => setMethod("check", { enabled: true, payableTo: e.target.value })} />}
               </div>
