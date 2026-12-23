@@ -1,0 +1,245 @@
+import LoroCreate
+import LoroDocs
+import LoroKit
+import LoroVoice
+import SwiftUI
+
+// Signed in: the four tabs, what gets pushed on top of them, and the two full-screen moments —
+// talking with Loro and reviewing what he wrote.
+
+/// A place pushed on top of the tabs.
+enum Route: Hashable {
+  case document(String)
+  case clients
+  case chat
+  case web(String)
+}
+
+/// What is covering the whole screen.
+enum Making: Identifiable {
+  case voice(VoiceSession)
+  case review(CreateModel, CreateFlow.Start)
+  /// One identity for both, so going from talking to reviewing changes what's on the cover instead
+  /// of closing it and opening another.
+  var id: String { "making" }
+  var isVoice: Bool { if case .voice = self { true } else { false } }
+}
+
+struct MainView: View {
+  let app: AppModel
+  @State private var tab: LoroKit.Tab = .loro
+  @State private var path: [Route] = []
+  @State private var home: HomeState
+  @State private var documents: DocumentsModel
+  @State private var clients: ClientsModel
+  @State private var chat: ChatModel
+  @State private var making: Making?
+  /// The live conversation, kept so Loro can be hushed when its screen goes away.
+  @State private var voice: VoiceSession?
+  @State private var byHand = false
+  @State private var projectsToken = 0
+
+  init(app: AppModel) {
+    self.app = app
+    let lang = app.lang
+    let explain: (Error) -> String = { app.handle($0) }
+    _home = State(initialValue: HomeState(name: app.me?.user.name ?? "", lang: lang, examples: MainView.examples(lang)))
+    _documents = State(initialValue: DocumentsModel(service: app.service, lang: lang, explain: explain))
+    _clients = State(initialValue: ClientsModel(service: app.service, lang: lang, explain: explain))
+    _chat = State(initialValue: ChatModel(service: app.service, path: "/", lang: lang, explain: explain))
+  }
+
+  private var w: Words { app.words }
+
+  static func examples(_ lang: Lang) -> [String] {
+    lang == .es
+      ? ["Factura para Juan, pinté la cocina, $2,200", "Estimado para Ana: baño completo, $8,500"]
+      : ["Invoice for John, painted the kitchen, $2,200", "Estimate for Ann: full bathroom, $8,500"]
+  }
+
+  var body: some View {
+    NavigationStack(path: $path) {
+      VStack(spacing: 0) {
+        current
+        TabBar(tab: $tab, es: app.lang == .es)
+      }
+      .background(Palette.page.ignoresSafeArea())
+      .hidesNavigationBar()
+      .navigationDestination(for: Route.self) { route in
+        destination(route).hidesNavigationBar()
+      }
+    }
+    .cover(item: $making) { _ in
+      // Read from the state, not the closure's copy, so the cover follows voice → review.
+      ZStack {
+        Palette.page.ignoresSafeArea()
+        switch making {
+        case .voice(let session):
+          VoiceScreen(session: session, keyboard: {
+            let said = session.state.heard
+            stopMaking()
+            home.draft = said
+          }, close: stopMaking)
+            .transition(.opacity)
+        case .review(let model, let start):
+          CreateFlow(model: model, start: start, onSaved: { id in
+            stopMaking()
+            home.draft = ""
+            tab = .invoices
+            path = [.document(id)]
+          }, onClose: stopMaking)
+            .transition(.step)
+        case nil:
+          EmptyView()
+        }
+      }
+      .motion(Motion.move, value: making?.isVoice)
+    }
+    .confirmationDialog(w("¿Qué vas a escribir?", "What are you writing?"), isPresented: $byHand, titleVisibility: .visible) {
+      Button(w("Una factura", "An invoice")) { write(.invoice) }
+      Button(w("Un estimado", "An estimate")) { write(.estimate) }
+      Button(w("Cancelar", "Cancel"), role: .cancel) {}
+    }
+    .onChange(of: app.lang) { _, lang in
+      home.lang = lang
+      home.examples = MainView.examples(lang)
+    }
+    .onChange(of: PushCenter.shared.openPath) { _, new in
+      guard let new else { return }
+      open(AppLink(path: new))
+      PushCenter.shared.openPath = nil
+    }
+    .task { PushCenter.shared.start(service: app.service) }
+  }
+
+  // MARK: Tabs
+
+  @ViewBuilder private var current: some View {
+    switch tab {
+    case .loro:
+      HomeView(state: $home, actions: .init(
+        talk: talk,
+        send: { text in review(.typed(text)) },
+        attach: { byHand = true },
+        account: { path.append(.web("/account")) },
+        chat: { path.append(.chat) }))
+    case .invoices:
+      DocumentsView(model: documents, onOpen: { path.append(.document($0)) }, onCreate: { tab = .loro })
+    case .projects:
+      VStack(spacing: 0) {
+        TopBar(w("Proyectos", "Projects")) {
+          IconButton("arrow.clockwise", label: w("Actualizar", "Refresh"), look: .plain) { projectsToken += 1 }
+        }
+        WebPage(path: "/projects", web: app.service.web, lang: app.lang).id(projectsToken)
+      }
+    case .more:
+      MoreView(app: app, onClients: { path.append(.clients) }, onOpenWeb: { path.append(.web($0)) }, onSignOut: {
+        Task {
+          await PushCenter.shared.stop()
+          await app.signOut()
+        }
+      })
+    }
+  }
+
+  @ViewBuilder private func destination(_ route: Route) -> some View {
+    switch route {
+    case .document(let id):
+      DocumentView(
+        model: DocumentModel(id: id, service: app.service, lang: app.lang, explain: { app.handle($0) }),
+        onBack: back,
+        onOpen: { path.append(.document($0)) },
+        onOpenWeb: { path.append(.web($0)) })
+    case .clients:
+      ClientsView(model: clients, onBack: back, onOpenWeb: { path.append(.web($0)) }, onCreate: {
+        path = []
+        tab = .loro
+      })
+    case .chat:
+      ChatView(model: chat, onClose: back)
+    case .web(let p):
+      WebScreen(path: p, title: WebScreen.title(for: p, w), web: app.service.web, lang: app.lang, onClose: back)
+    }
+  }
+
+  private func back() {
+    if !path.isEmpty { path.removeLast() }
+  }
+
+  // MARK: Making a document
+
+  private func talk() {
+    guard let me = app.me else { return }
+    let session = VoiceSession(service: app.service, settings: me.settings, lang: app.lang)
+    session.onReady = { model, outcome in
+      // The review slides in while Loro is still saying the summary.
+      making = .review(model, .outcome(outcome))
+    }
+    voice = session
+    making = .voice(session)
+    session.talk()
+  }
+
+  /// Closes whatever is covering the screen; nothing keeps listening or talking behind it.
+  private func stopMaking() {
+    voice?.close()
+    voice = nil
+    making = nil
+  }
+
+  private func review(_ start: CreateFlow.Start) {
+    guard let me = app.me else { return }
+    making = .review(CreateModel(service: app.service, settings: me.settings, lang: app.lang), start)
+  }
+
+  private func write(_ kind: DocKind) {
+    review(.byHand(kind))
+  }
+
+  /// A tapped notification or a link.
+  private func open(_ link: AppLink) {
+    stopMaking()
+    switch link {
+    case .document(let id):
+      tab = .invoices
+      path = [.document(id)]
+    case .documents:
+      path = []
+      tab = .invoices
+    case .web(let p):
+      path = [.web(p)]
+    }
+  }
+}
+
+/// The voice screen, fed by a live session.
+struct VoiceScreen: View {
+  let session: VoiceSession
+  let keyboard: () -> Void
+  let close: () -> Void
+  var body: some View {
+    VoiceView(
+      state: Binding(get: { session.state }, set: { session.kind = $0.kind }),
+      actions: .init(talk: { session.talk() }, done: { session.done() }, keyboard: keyboard, close: close))
+  }
+}
+
+extension View {
+  /// The system's own bar is hidden: every screen draws its own, so they all match.
+  @ViewBuilder func hidesNavigationBar() -> some View {
+    #if os(iOS)
+    self.toolbar(.hidden, for: .navigationBar)
+    #else
+    self
+    #endif
+  }
+
+  /// Covers the whole screen (a sheet on the Mac, where this is only drawn for pictures).
+  @ViewBuilder func cover<Item: Identifiable, Content: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
+    #if os(iOS)
+    self.fullScreenCover(item: item, content: content)
+    #else
+    self.sheet(item: item, content: content)
+    #endif
+  }
+}

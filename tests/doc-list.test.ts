@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkPlan, canMove, csvCell, documentsCsv, filtersQuery, isOverdue, parseFilters } from "@/lib/doc-list";
+import { bulkPlan, canMove, csvCell, docRow, documentsCsv, filtersQuery, isOverdue, parseFilters } from "@/lib/doc-list";
 import type { Doc } from "@/lib/types";
 
 const doc = (over: Partial<Doc> = {}): Doc => ({
@@ -88,5 +88,27 @@ describe("bulk actions", () => {
     expect(canMove({ kind: "invoice", status: "paid" }, "sent")).toBe(true);
     expect(canMove({ kind: "invoice", status: "void" }, "paid")).toBe(false);
     expect(canMove({ kind: "estimate", status: "sent" }, "paid")).toBe(false);
+  });
+});
+
+describe("one row of the list", () => {
+  it("joins the client with the company and the items into one line each", () => {
+    const d = doc({
+      customer: { name: "Juan Pérez", company: "Pérez & Hijos", email: "", phone: "" },
+      items: [{ description: "Pintar cocina", quantity: 1, unitPriceCents: 220000, source: "said" }, { description: "Materiales", quantity: 2, unitPriceCents: 5000, source: "typed" }],
+      viewCount: 4,
+    });
+    expect(docRow(d, "2026-09-10")).toEqual({
+      id: d.id, number: "F-0001", kind: "invoice", status: "sent", customer: "Juan Pérez · Pérez & Hijos", summary: "Pintar cocina, Materiales",
+      issueDate: "2026-09-01", dueDate: "2026-09-16", totalCents: 220000, overdue: false, viewCount: 4,
+    });
+  });
+
+  it("shows just the name without a company, marks what is overdue, and counts no visits as 0", () => {
+    const row = docRow(doc(), "2026-09-17");
+    expect(row.customer).toBe("Juan Pérez");
+    expect(row.overdue).toBe(true);
+    expect(row.viewCount).toBe(0);
+    expect(docRow(doc({ kind: "estimate" }), "2026-12-01").overdue).toBe(false);
   });
 });

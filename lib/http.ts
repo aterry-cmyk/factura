@@ -4,6 +4,11 @@ export function fail(code: string, status: number, err?: unknown): Response {
   return Response.json({ error: code }, { status });
 }
 
+/** Data the phone app reads: always fresh, never kept by a cache on the way. */
+export function fresh(body: unknown): Response {
+  return Response.json(body, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function readJson(req: Request): Promise<unknown> {
   try {
     return await req.json();

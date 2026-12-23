@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
-import { amountsHeard, checkParsed, cleanAnswers, inventedNumbers, parseRequest, type AiClient } from "@/lib/ai/parse";
+import { amountsHeard, checkParsed, cleanAnswers, inventedNumbers, parseEffort, parseRequest, type AiClient } from "@/lib/ai/parse";
 
 const tool = (input: unknown, id = "t1"): Anthropic.Message =>
   ({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "tool_use", stop_sequence: null,
@@ -87,6 +87,23 @@ describe("parseRequest", () => {
     const msg = String(p.messages[0].content);
     expect(msg).toContain("<request>");
     expect(msg).toContain("Pintar bbaño/b: $900.00");
+  });
+
+  it("thinks as hard as the model's default unless LORO_PARSE_EFFORT says otherwise", async () => {
+    expect(parseEffort(undefined)).toBeUndefined();
+    expect(parseEffort("fast")).toBeUndefined();
+    expect(parseEffort("low")).toBe("low");
+    const run = async () => {
+      const client = scripted(tool(good));
+      await parseRequest({ transcript: "presupuesto para Juan, cambiar 3 ventanas", lang: "es", catalog: [], today: "2026-10-01", client });
+      return client.calls[0];
+    };
+    const before = process.env.LORO_PARSE_EFFORT;
+    delete process.env.LORO_PARSE_EFFORT;
+    expect((await run()).output_config).toBeUndefined();
+    process.env.LORO_PARSE_EFFORT = "medium";
+    expect((await run()).output_config).toEqual({ effort: "medium" });
+    if (before === undefined) delete process.env.LORO_PARSE_EFFORT; else process.env.LORO_PARSE_EFFORT = before;
   });
 
   it("retries once with the exact problems, then succeeds", async () => {

@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { MoreActions } from "@/components/MoreActions";
-import { sql } from "@/lib/db";
 import { PLANS } from "@/lib/plans";
 import { headerUser, pageCtx } from "@/lib/session";
-import { getSettings } from "@/lib/store";
+import { clientAndPriceCounts, getSettings } from "@/lib/store";
 import { getTeam } from "@/lib/team";
 import { countryName } from "@/lib/voice";
 import { linkStatus } from "@/lib/whatsapp/links";
@@ -39,9 +38,8 @@ export default async function MorePage() {
   const s = await getSettings(ctx.accountId);
   const es = s.lang === "es";
   const L = (a: string, b: string) => (es ? a : b);
-  const [[c], [p], team, wa] = await Promise.all([
-    sql()`select count(*)::int as n from customers where account_id = ${ctx.accountId}`,
-    sql()`select count(distinct lower(i->>'description'))::int as n from documents d, jsonb_array_elements(d.items) i where d.account_id = ${ctx.accountId}`,
+  const [counts, team, wa] = await Promise.all([
+    clientAndPriceCounts(ctx.accountId),
     getTeam(ctx.accountId, ctx.plan),
     linkStatus(ctx.userId),
   ]);
@@ -71,9 +69,9 @@ export default async function MorePage() {
         </span>
       </div>
       <div className="mo-quick">
-        <Link href="/clients"><Ic d={P.clients} bg="#e7f0ff" fg="#2f5bd3" />{L("Clientes", "Clients")}<small>{Number(c.n)}</small></Link>
+        <Link href="/clients"><Ic d={P.clients} bg="#e7f0ff" fg="#2f5bd3" />{L("Clientes", "Clients")}<small>{counts.clients}</small></Link>
         <Link href="/estimator"><Ic d={P.est} bg="#fff4d6" fg="#b07800" />{L("Estimador", "Estimator")}<small>{L("Con fotos", "With photos")}</small></Link>
-        <Link href="/prices"><Ic d={P.price} bg="#e9f9ef" fg="#1f7a45" />{L("Precios", "Prices")}<small>{Number(p.n)}</small></Link>
+        <Link href="/prices"><Ic d={P.price} bg="#e9f9ef" fg="#1f7a45" />{L("Precios", "Prices")}<small>{counts.prices}</small></Link>
       </div>
       <section className="mo-group">
         <h2>{L("Equipo y cobros", "Team and payments")}</h2>

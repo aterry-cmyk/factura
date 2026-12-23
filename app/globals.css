@@ -1176,3 +1176,17 @@ html.voice-open, html.voice-open body { overflow: hidden; }
   .rv-say .w { opacity: 1; animation: none; }
   .shimmer { color: var(--ink); background: none; }
 }
+
+/* ---------- Inside the native app's web view (lib/embedded.ts, Dec 23) ----------
+   The app draws its own navigation, so a page opened there shows only its content: no top bar
+   (with its menu button, search, Loro's chat button and the account menu), no tab rail, no drawer.
+   The room those took is given back. A browser and the old Capacitor app never get this class. */
+html.embedded { --top-h: var(--safe-top); }
+html.embedded .topbar, html.embedded .rail, html.embedded .drawer { display: none !important; }
+html.embedded body:has(.topbar) { padding: var(--safe-top) 0 env(safe-area-inset-bottom, 0px) 0; }
+html.embedded .wrap:not(.chat-page) { padding-bottom: 28px; }
+/* What stuck just under the top bar now sticks near the top; what sat above the tab rail sits at the bottom. */
+html.embedded .db-side, html.embedded .with-loro > .loro-side { top: 18px; }
+html.embedded .save-bar.dirty { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+html.embedded .ch-dock { bottom: env(safe-area-inset-bottom, 0px); }
+html.embedded .wrap.chat-page { min-height: calc(100dvh - var(--top-h, 0px) - env(safe-area-inset-bottom, 0px)); }

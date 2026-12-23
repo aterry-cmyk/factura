@@ -42,6 +42,15 @@ export interface FollowUp {
 
 export const MAX_ANSWERS = 3;
 
+/**
+ * How hard the model thinks about one job. Unset keeps the model's own default (the slowest and
+ * most careful). LORO_PARSE_EFFORT=low|medium|high lets it be measured and lowered without a code
+ * change: most of the wait between "done talking" and Loro's answer is this one request.
+ */
+export function parseEffort(env: string | undefined = process.env.LORO_PARSE_EFFORT): "low" | "medium" | "high" | undefined {
+  return env === "low" || env === "medium" || env === "high" ? env : undefined;
+}
+
 /** His answers as they come from the browser: kept only when both sides are real text. */
 export function cleanAnswers(raw: unknown): DetailAnswer[] {
   if (!Array.isArray(raw)) return [];
@@ -236,6 +245,7 @@ export async function parseRequest(opts: {
     { role: "user", content: parseUserMessage(transcript, opts.catalog, answers) },
   ];
   let lastProblems: string[] = [];
+  const effort = parseEffort();
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const res = await client.create({
       model: MODEL,
@@ -246,6 +256,7 @@ export async function parseRequest(opts: {
       tools: [RECORD_TOOL],
       // Forcing the tool is refused by current models; the prompt asks for it and the loop retries.
       tool_choice: { type: "auto" },
+      ...(effort ? { output_config: { effort } } : {}),
     });
     usage.input += res.usage?.input_tokens ?? 0;
     usage.output += res.usage?.output_tokens ?? 0;

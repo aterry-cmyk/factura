@@ -1,0 +1,113 @@
+import Foundation
+
+// A stand-in server with believable data, for the picture run and for building screens before the
+// real server is involved. Never used by the app itself.
+
+public final class SampleService: LoroService, @unchecked Sendable {
+  public var failWith: APIError?
+  /// Seconds each call takes, to see loading states.
+  public var delay: Double
+  public init(delay: Double = 0, failWith: APIError? = nil) { self.delay = delay; self.failWith = failWith }
+
+  private func step() async throws {
+    if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+    if let failWith { throw failWith }
+  }
+
+  public func login(email: String, password: String) async throws { try await step() }
+  public func logout() async throws {}
+  public func signup(_ body: SignupBody) async throws { try await step() }
+  public func forgot(email: String, lang: Lang) async throws { try await step() }
+  public func me() async throws -> Me { try await step(); return Sample.me }
+  public func setup(_ body: SetupBody) async throws { try await step() }
+  public func uploadLogo(_ data: Data, mime: String) async throws { try await step() }
+  public func businessHelp(wants: String) async throws { try await step() }
+  public func saveSettings(_ changes: [String: JSONValue]) async throws { try await step() }
+  public func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest { try await step(); return Sample.parsed }
+  public func transcribe(audio: Data, mime: String, filename: String) async throws -> String { try await step(); return Sample.transcript }
+  public func readPhotos(_ photos: [Data]) async throws -> String { try await step(); return Sample.transcript }
+  public func searchCustomers(_ q: String) async throws -> [Customer] { [Sample.customer] }
+  public func createDocument(_ body: NewDocument) async throws -> String { try await step(); return Sample.detail.doc.id }
+  public func wip() async throws -> Wip? { nil }
+  public func clearWip() async throws {}
+  public func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList {
+    try await step()
+    var list = Sample.list
+    if let kind { list.docs = list.docs.filter { $0.kind == kind } }
+    return list
+  }
+  public func document(_ id: String) async throws -> DocDetail { try await step(); return Sample.detail }
+  public func setStatus(_ id: String, status: DocStatus, via: String?) async throws { try await step() }
+  public func send(_ id: String, channel: String) async throws { try await step() }
+  public func convert(_ id: String) async throws -> String { try await step(); return Sample.detail.doc.id }
+  public func pdf(_ id: String) async throws -> Data { Data() }
+  public func clients() async throws -> [ClientCard] { try await step(); return Sample.clients }
+  public func chat(path: String, messages: [ChatTurn]) async throws -> String { try await step(); return Sample.chat[1].text }
+  public func chatSuggestions(path: String) async throws -> [String] { Sample.suggestions }
+  public func speak(_ text: String) async throws -> Data { throw APIError(code: "voice_setup", status: 501) }
+  public var web: WebSession? { nil }
+  public func registerPush(token: String) async throws {}
+  public func unregisterPush(token: String) async throws {}
+}
+
+public enum Sample {
+  public static let business = Business(name: "Pintura Hernández LLC", ownerName: "José Hernández", address: "1200 Main St, Rockville, MD", phone: "+13015550199", email: "jose@pinturahernandez.com", website: "")
+  public static let customer = Customer(name: "María Fernanda Rodríguez", company: "Restaurante La Esquina", email: "maria@example.com", phone: "+13015550100")
+  public static let settings = Settings(
+    name: business.name, ownerName: business.ownerName, address: business.address, phone: business.phone, email: business.email,
+    lang: .es, state: "MD", dueDays: 15, reminderDays: 7,
+    paymentMethods: PaymentMethods(zelle: .init(enabled: true, handle: "3015550199"), cash: .init(enabled: true)),
+    onboarded: true, voiceOn: true, trade: "painting")
+  public static let me = Me(
+    user: .init(id: "u1", name: "José Hernández", email: "jose@pinturahernandez.com", isAdmin: false, role: "owner"),
+    account: .init(id: "a1", name: business.name, plan: "trial", planName: "Prueba gratis", status: "active", trialDaysLeft: 11),
+    settings: settings,
+    usage: .init(documents: 7, ai: 19, documentsLimit: 20, aiLimit: 60),
+    counts: .init(clients: 12, prices: 34, whatsappLinked: true))
+  public static let transcript = "Factura para María por pintar la sala y el comedor, cuatrocientos cincuenta, y materiales ciento veinte"
+  public static let parsed = ParsedRequest(
+    kind: .invoice, customerName: "María",
+    items: [
+      DraftItem(description: "Pintura de sala y comedor", quantity: 1, unitPriceCents: 45_000, source: .said, basis: nil, needsConfirm: false),
+      DraftItem(description: "Materiales", quantity: 1, unitPriceCents: 12_000, source: .suggested, basis: "No escuché este precio con claridad; confírmalo.", needsConfirm: true),
+    ],
+    notes: "", questions: [FollowUp(question: "¿Cuántas manos de pintura?", options: ["Una", "Dos", "Tres"])],
+    model: "sample", promptVersion: "sample")
+  public static let rows: [DocRow] = [
+    DocRow(id: "d1", number: "F-0012", kind: .invoice, status: .sent, customer: "María Fernanda Rodríguez · Restaurante La Esquina", summary: "Pintura de sala y comedor, Materiales", issueDate: "2026-12-20", dueDate: "2027-01-04", totalCents: 135_000, viewCount: 2),
+    DocRow(id: "d2", number: "F-0011", kind: .invoice, status: .sent, customer: "Juan Pérez", summary: "Pintura de cocina", issueDate: "2026-11-28", dueDate: "2026-12-13", totalCents: 220_000, overdue: true, viewCount: 1),
+    DocRow(id: "d3", number: "F-0010", kind: .invoice, status: .paid, customer: "Carlos Gómez", summary: "3 cuartos, Materiales", issueDate: "2026-11-20", dueDate: "2026-12-05", totalCents: 350_000),
+    DocRow(id: "d4", number: "P-0007", kind: .estimate, status: .sent, customer: "Ana López", summary: "Remodelación completa de baño principal", issueDate: "2026-12-18", dueDate: "2027-01-02", totalCents: 850_000, viewCount: 3),
+    DocRow(id: "d5", number: "P-0006", kind: .estimate, status: .accepted, customer: "Luis Martínez", summary: "Piso laminado, 400 pies", issueDate: "2026-12-02", dueDate: "2026-12-17", totalCents: 420_000),
+    DocRow(id: "d6", number: "F-0013", kind: .invoice, status: .draft, customer: "Sofía Ramírez", summary: "Retoque de pintura exterior", issueDate: "2026-12-22", dueDate: "2027-01-06", totalCents: 48_000),
+  ]
+  public static let list = DocList(
+    totals: .init(owed: .init(count: 2, cents: 355_000), overdue: .init(count: 1, cents: 220_000), collected: .init(count: 3, cents: 612_000), drafts: 1,
+                  estimatesOpen: .init(count: 1, cents: 850_000), estimatesAccepted: .init(count: 1, cents: 420_000)),
+    docs: rows, total: rows.count, page: 1, pageSize: 50)
+  public static let doc = Doc(
+    id: "d1", kind: .invoice, number: "F-0012", status: .sent, customer: customer, business: business, lang: .es,
+    items: [LineItem(description: "Pintura de sala y comedor, dos manos", quantity: 1, unitPriceCents: 123_000, source: .said), LineItem(description: "Materiales", quantity: 1, unitPriceCents: 12_000, source: .typed)],
+    state: "MD", taxRate: 0, subtotalCents: 135_000, taxCents: 0, totalCents: 135_000, issueDate: "2026-12-20", dueDate: "2027-01-04", reminderDays: 7,
+    lateFee: .none, paymentMethods: settings.paymentMethods, notes: "Gracias por su preferencia.", publicToken: "sampletoken",
+    sentAt: "2026-12-20T15:04:00Z", lastViewedAt: "2026-12-21T09:30:00Z", viewCount: 2, paidAt: nil, acceptedAt: nil, paidVia: nil)
+  public static let detail = DocDetail(
+    doc: doc,
+    events: [
+      .init(kind: "viewed", text: "María la abrió", at: "2026-12-21T09:30:00Z"),
+      .init(kind: "sent_email", text: "Enviada por correo", at: "2026-12-20T15:04:00Z"),
+      .init(kind: "created", text: "Creada", at: "2026-12-20T15:01:00Z"),
+    ],
+    publicUrl: "https://factura-eight.vercel.app/i/sampletoken", whatsappShare: "https://wa.me/13015550100", emailReady: true, smsReady: true, whatsappLoro: false,
+    projectId: nil, amountDueCents: 135_000, lateFeeCents: 0)
+  public static let clients: [ClientCard] = [
+    ClientCard(id: "c1", name: "Ana López", phone: "+13015550100", projects: 1, documents: 2, owedCents: 0, paidCents: 250_000),
+    ClientCard(id: "c2", name: "Juan Pérez", phone: "+13015550111", documents: 1, owedCents: 220_000),
+    ClientCard(id: "c3", name: "María Fernanda Rodríguez", company: "Restaurante La Esquina", email: "maria@example.com", phone: "+13015550100", documents: 3, owedCents: 135_000, paidCents: 90_000),
+  ]
+  public static let suggestions = ["¿Cuánto me deben?", "¿Qué facturas están vencidas?", "¿Cómo hago una factura por voz?"]
+  public static let chat: [ChatTurn] = [
+    ChatTurn(role: "user", text: "¿Cuánto me deben?"),
+    ChatTurn(role: "assistant", text: "Te deben $3,550 en 2 facturas. La de Juan Pérez por $2,200 venció el 13 de diciembre; la de María por $1,350 vence el 4 de enero."),
+  ]
+}

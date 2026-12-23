@@ -1,0 +1,311 @@
+import Foundation
+
+// The one door to Loro's server. Sign-in is the server's own session cookie, kept by URLSession;
+// every call either returns what was asked for or throws an APIError the screens can put into words.
+
+public struct APIError: Error, Equatable, Sendable {
+  /// The server's code: "wrong_login", "invalid", "limit_ai"… or "offline" / "bad_reply" from here.
+  public var code: String
+  public var status: Int
+  /// Field-by-field problems on a 400 ("field: English message").
+  public var errors: [String]
+  public init(code: String, status: Int = 0, errors: [String] = []) { self.code = code; self.status = status; self.errors = errors }
+
+  public var signedOut: Bool { status == 401 && code == "signed_out" }
+  /// A plan limit: the app explains it rather than calling it an error.
+  public var planBlock: Bool { status == 402 }
+  /// The service behind this isn't switched on at the server: fall back, never fake.
+  public var notSetUp: Bool { status == 501 }
+  public static let offline = APIError(code: "offline")
+}
+
+/// What the screens need from the server. The live client and the previews' stand-in both do this.
+public protocol LoroService: Sendable {
+  // Signing in and out
+  func login(email: String, password: String) async throws
+  func logout() async throws
+  func signup(_ body: SignupBody) async throws
+  func forgot(email: String, lang: Lang) async throws
+  func me() async throws -> Me
+  // Setup
+  func setup(_ body: SetupBody) async throws
+  func uploadLogo(_ data: Data, mime: String) async throws
+  func businessHelp(wants: String) async throws
+  func saveSettings(_ changes: [String: JSONValue]) async throws
+  // Making a document
+  func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest
+  func transcribe(audio: Data, mime: String, filename: String) async throws -> String
+  func readPhotos(_ photos: [Data]) async throws -> String
+  func searchCustomers(_ q: String) async throws -> [Customer]
+  func createDocument(_ body: NewDocument) async throws -> String
+  func wip() async throws -> Wip?
+  func clearWip() async throws
+  // Documents
+  func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList
+  func document(_ id: String) async throws -> DocDetail
+  func setStatus(_ id: String, status: DocStatus, via: String?) async throws
+  func send(_ id: String, channel: String) async throws
+  func convert(_ id: String) async throws -> String
+  func pdf(_ id: String) async throws -> Data
+  func clients() async throws -> [ClientCard]
+  // Loro
+  func chat(path: String, messages: [ChatTurn]) async throws -> String
+  func chatSuggestions(path: String) async throws -> [String]
+  func speak(_ text: String) async throws -> Data
+  func registerPush(token: String) async throws
+  func unregisterPush(token: String) async throws
+  /// Where Loro's web pages live and the cookie that keeps them signed in; nil in previews.
+  var web: WebSession? { get }
+}
+
+/// What a web page opened inside the app needs: the site, and the sign-in cookie.
+public struct WebSession: Sendable {
+  public let base: URL
+  public let cookies: [HTTPCookie]
+  public init(base: URL, cookies: [HTTPCookie]) { self.base = base; self.cookies = cookies }
+}
+
+public struct SignupBody: Codable, Equatable, Sendable {
+  public struct Profile: Codable, Equatable, Sendable {
+    public var birthday: String?
+    public var phone: String
+    public var company: String
+    public var plan: String
+    public var whatsapp: Bool
+    public init(birthday: String?, phone: String, company: String, plan: String, whatsapp: Bool) {
+      self.birthday = birthday; self.phone = phone; self.company = company; self.plan = plan; self.whatsapp = whatsapp
+    }
+  }
+  public var name: String
+  public var email: String
+  public var password: String
+  public var lang: Lang
+  public var profile: Profile
+  public init(name: String, email: String, password: String, lang: Lang, profile: Profile) {
+    self.name = name; self.email = email; self.password = password; self.lang = lang; self.profile = profile
+  }
+}
+
+public struct SetupBody: Codable, Equatable, Sendable {
+  public var business: Business
+  public var legalEntity: String?
+  public var hasEin: Bool?
+  public var trade: String
+  public var state: String
+  public var taxRate: Double
+  public var dueDays: Int
+  public var reminderDays: Int
+  public var paymentMethods: PaymentMethods
+  public var country: String
+  public var voiceGender: String
+  public var lang: Lang
+  public init(business: Business, legalEntity: String?, hasEin: Bool?, trade: String, state: String, taxRate: Double, dueDays: Int, reminderDays: Int, paymentMethods: PaymentMethods, country: String, voiceGender: String, lang: Lang) {
+    self.business = business; self.legalEntity = legalEntity; self.hasEin = hasEin; self.trade = trade; self.state = state; self.taxRate = taxRate
+    self.dueDays = dueDays; self.reminderDays = reminderDays; self.paymentMethods = paymentMethods; self.country = country; self.voiceGender = voiceGender; self.lang = lang
+  }
+  // The server wants `legalEntity` and `hasEin` present even when unanswered (null).
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(business, forKey: .business); try c.encode(legalEntity, forKey: .legalEntity); try c.encode(hasEin, forKey: .hasEin)
+    try c.encode(trade, forKey: .trade); try c.encode(state, forKey: .state); try c.encode(taxRate, forKey: .taxRate)
+    try c.encode(dueDays, forKey: .dueDays); try c.encode(reminderDays, forKey: .reminderDays); try c.encode(paymentMethods, forKey: .paymentMethods)
+    try c.encode(country, forKey: .country); try c.encode(voiceGender, forKey: .voiceGender); try c.encode(lang, forKey: .lang)
+  }
+}
+
+/// A loose JSON value, for the few bodies that are "any of these keys".
+public enum JSONValue: Codable, Equatable, Sendable {
+  case string(String), number(Double), bool(Bool), null
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch self {
+    case .string(let s): try c.encode(s)
+    case .number(let n): try c.encode(n)
+    case .bool(let b): try c.encode(b)
+    case .null: try c.encodeNil()
+    }
+  }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if c.decodeNil() { self = .null } else if let b = try? c.decode(Bool.self) { self = .bool(b) } else if let n = try? c.decode(Double.self) { self = .number(n) } else { self = .string(try c.decode(String.self)) }
+  }
+}
+
+// MARK: The live client
+
+public final class LoroAPI: LoroService, @unchecked Sendable {
+  public let base: URL
+  public let session: URLSession
+  /// Sent with every request, so the server (and the web pages opened inside the app) know it's the app.
+  public static let userAgent = "LoroNative/1 (iOS)"
+
+  public init(base: URL = URL(string: "https://factura-eight.vercel.app")!, session: URLSession? = nil) {
+    self.base = base
+    if let session {
+      self.session = session
+    } else {
+      let c = URLSessionConfiguration.default
+      c.httpCookieStorage = .shared
+      c.httpCookieAcceptPolicy = .always
+      c.httpShouldSetCookies = true
+      c.timeoutIntervalForRequest = 75
+      c.httpAdditionalHeaders = ["User-Agent": LoroAPI.userAgent]
+      self.session = URLSession(configuration: c)
+    }
+  }
+
+  /// True when a session cookie is stored. The server still has the last word (401 → signed out).
+  public var hasSessionCookie: Bool {
+    (HTTPCookieStorage.shared.cookies(for: base) ?? []).contains { $0.name == "loro_session" && !$0.value.isEmpty }
+  }
+  /// The session cookie, to hand to web pages opened inside the app.
+  public var sessionCookies: [HTTPCookie] { (HTTPCookieStorage.shared.cookies(for: base) ?? []).filter { $0.name == "loro_session" } }
+
+  public func url(_ path: String, query: [String: String] = [:]) -> URL {
+    var c = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+    let items = query.filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+    if !items.isEmpty { c.queryItems = items }
+    return c.url!
+  }
+
+  // MARK: Plumbing
+
+  private struct Empty: Encodable {}
+  private struct OK: Decodable {}
+  private struct Failure: Decodable { var error: String?; var errors: [String]? }
+
+  private func request(_ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil, contentType: String? = "application/json") -> URLRequest {
+    var r = URLRequest(url: url(path, query: query))
+    r.httpMethod = method
+    if let body {
+      r.httpBody = body
+      if let contentType { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+    }
+    r.setValue("application/json", forHTTPHeaderField: "Accept")
+    return r
+  }
+
+  private func raw(_ r: URLRequest) async throws -> Data {
+    let data: Data, response: URLResponse
+    do {
+      (data, response) = try await session.data(for: r)
+    } catch {
+      throw APIError.offline
+    }
+    guard let http = response as? HTTPURLResponse else { throw APIError(code: "bad_reply") }
+    guard (200..<300).contains(http.statusCode) else {
+      let f = try? JSONDecoder().decode(Failure.self, from: data)
+      throw APIError(code: f?.error ?? "failed", status: http.statusCode, errors: f?.errors ?? [])
+    }
+    return data
+  }
+
+  private func send<B: Encodable, T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], _ body: B?, as: T.Type = T.self) async throws -> T {
+    let data = try await raw(request(method, path, query: query, body: body.map { try! JSONEncoder().encode($0) }))
+    do { return try JSONDecoder().decode(T.self, from: data) } catch { throw APIError(code: "bad_reply", status: 200) }
+  }
+  private func get<T: Decodable>(_ path: String, query: [String: String] = [:], as: T.Type = T.self) async throws -> T {
+    try await send("GET", path, query: query, Optional<Empty>.none)
+  }
+  private func post<B: Encodable>(_ path: String, _ body: B) async throws {
+    let _: OK = try await send("POST", path, body)
+  }
+
+  /// One or more files as a multipart form.
+  private func upload(_ path: String, field: String, files: [(data: Data, mime: String, name: String)]) async throws -> Data {
+    let boundary = "loro-\(UUID().uuidString)"
+    var body = Data()
+    for f in files {
+      body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"\(f.name)\"\r\nContent-Type: \(f.mime)\r\n\r\n".data(using: .utf8)!)
+      body.append(f.data)
+      body.append("\r\n".data(using: .utf8)!)
+    }
+    body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+    return try await raw(request("POST", path, body: body, contentType: "multipart/form-data; boundary=\(boundary)"))
+  }
+
+  // MARK: Signing in and out
+
+  public func login(email: String, password: String) async throws {
+    try await post("api/login", ["email": email.trimmingCharacters(in: .whitespaces).lowercased(), "password": password])
+  }
+  public func logout() async throws { try await post("api/logout", Empty()) }
+  public func signup(_ body: SignupBody) async throws { try await post("api/signup", body) }
+  public func forgot(email: String, lang: Lang) async throws { try await post("api/forgot", ["email": email, "lang": lang.rawValue]) }
+  public func me() async throws -> Me { try await get("api/me") }
+
+  // MARK: Setup
+
+  public func setup(_ body: SetupBody) async throws { try await post("api/setup", body) }
+  public func uploadLogo(_ data: Data, mime: String) async throws {
+    _ = try await upload("api/settings/logo", field: "logo", files: [(data, mime, mime == "image/png" ? "logo.png" : "logo.jpg")])
+  }
+  public func businessHelp(wants: String) async throws { try await post("api/business-help", ["wants": wants]) }
+  public func saveSettings(_ changes: [String: JSONValue]) async throws { try await post("api/settings", changes) }
+
+  // MARK: Making a document
+
+  private struct ParseBody: Encodable { var transcript: String; var answers: [Answer]? }
+  public func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest {
+    try await send("POST", "api/parse", ParseBody(transcript: transcript, answers: answers))
+  }
+  private struct Heard: Decodable { var text: String }
+  public func transcribe(audio: Data, mime: String, filename: String) async throws -> String {
+    let data = try await upload("api/transcribe", field: "audio", files: [(audio, mime, filename)])
+    return ((try? JSONDecoder().decode(Heard.self, from: data))?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+  public func readPhotos(_ photos: [Data]) async throws -> String {
+    let data = try await upload("api/read-photo", field: "photos", files: photos.enumerated().map { ($0.element, "image/jpeg", "foto\($0.offset + 1).jpg") })
+    return (try? JSONDecoder().decode(Heard.self, from: data))?.text ?? ""
+  }
+  public func searchCustomers(_ q: String) async throws -> [Customer] {
+    guard q.trimmingCharacters(in: .whitespaces).count >= 2 else { return [] }
+    return try await get("api/customers", query: ["q": q])
+  }
+  private struct Created: Decodable { var id: String }
+  public func createDocument(_ body: NewDocument) async throws -> String {
+    let c: Created = try await send("POST", "api/documents", body)
+    return c.id
+  }
+  private struct WipReply: Decodable { var wip: Wip? }
+  public func wip() async throws -> Wip? { (try await get("api/wip", as: WipReply.self)).wip }
+  public func clearWip() async throws { let _: OK = try await send("DELETE", "api/wip", Optional<Empty>.none) }
+
+  // MARK: Documents
+
+  public func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList {
+    try await get("api/app/documents", query: ["kind": kind?.rawValue ?? "", "status": status == "all" ? "" : status, "q": q, "page": page > 1 ? String(page) : ""])
+  }
+  public func document(_ id: String) async throws -> DocDetail { try await get("api/app/documents/\(id)") }
+  private struct StatusBody: Encodable { var status: DocStatus; var via: String? }
+  public func setStatus(_ id: String, status: DocStatus, via: String?) async throws {
+    try await post("api/documents/\(id)/status", StatusBody(status: status, via: via))
+  }
+  public func send(_ id: String, channel: String) async throws { try await post("api/documents/\(id)/send", ["channel": channel]) }
+  public func convert(_ id: String) async throws -> String {
+    let c: Created = try await send("POST", "api/documents/\(id)/convert", Empty())
+    return c.id
+  }
+  public func pdf(_ id: String) async throws -> Data { try await raw(request("GET", "api/documents/\(id)/pdf")) }
+  private struct ClientsReply: Decodable { var clients: [ClientCard] }
+  public func clients() async throws -> [ClientCard] { (try await get("api/app/clients", as: ClientsReply.self)).clients }
+
+  // MARK: Loro
+
+  private struct ChatBody: Encodable { var path: String; var messages: [ChatTurn] }
+  private struct ChatReply: Decodable { var reply: String }
+  public func chat(path: String, messages: [ChatTurn]) async throws -> String {
+    let r: ChatReply = try await send("POST", "api/loro", ChatBody(path: path, messages: Array(messages.suffix(20))))
+    return r.reply
+  }
+  private struct Suggestions: Decodable { var suggestions: [String] }
+  public func chatSuggestions(path: String) async throws -> [String] {
+    (try await get("api/loro", query: ["path": path], as: Suggestions.self)).suggestions
+  }
+  public func speak(_ text: String) async throws -> Data {
+    try await raw(request("POST", "api/speak", body: try! JSONEncoder().encode(["text": String(text.prefix(1500))])))
+  }
+  public var web: WebSession? { WebSession(base: base, cookies: sessionCookies) }
+  public func registerPush(token: String) async throws { try await post("api/push/register", ["token": token]) }
+  public func unregisterPush(token: String) async throws { let _: OK = try await send("DELETE", "api/push/register", ["token": token]) }
+}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { DocumentsTable } from "@/components/DocumentsTable";
 import { Header } from "@/components/Header";
-import { filtersQuery, isOverdue, PAGE_SIZE, parseFilters, type StatusFilter } from "@/lib/doc-list";
+import { docRow, filtersQuery, PAGE_SIZE, parseFilters, type StatusFilter } from "@/lib/doc-list";
 import { dict, statusLabel } from "@/lib/i18n";
 import { formatMoney, todayIso } from "@/lib/money";
 import { documentTotals, estimateTotals, getSettings, invoiceMonths, openInvoices, periodSummary, recentActivity, searchDocuments } from "@/lib/store";
@@ -334,20 +334,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
       ) : (
         <DocumentsTable
           lang={lang}
-          docs={found.docs.map((d) => ({
-            id: d.id,
-            number: d.number,
-            kind: d.kind,
-            status: d.status,
-            customer: d.customer.company ? `${d.customer.name} · ${d.customer.company}` : d.customer.name,
-            summary: d.items.map((i) => i.description).join(", "),
-            issueDate: d.issueDate,
-            dueDate: d.dueDate,
-            totalCents: d.totalCents,
-            overdue: isOverdue(d, today),
-            statusText: isOverdue(d, today) ? t.overdue : statusLabel(t, d.status),
-            viewCount: d.viewCount ?? 0,
-          }))}
+          docs={found.docs.map((d) => {
+            const row = docRow(d, today);
+            return { ...row, statusText: row.overdue ? t.overdue : statusLabel(t, d.status) };
+          })}
         />
       )}
 

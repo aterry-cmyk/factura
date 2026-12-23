@@ -54,6 +54,41 @@ export function filtersQuery(f: DocFilters, change: Partial<DocFilters> = {}): s
 export const isOverdue = (d: Pick<Doc, "kind" | "status" | "dueDate">, today: string): boolean =>
   d.kind === "invoice" && d.status === "sent" && d.dueDate < today;
 
+/** One row of the list: what the web table and the phone app both show for a document. */
+export interface DocListRow {
+  id: string;
+  number: string;
+  kind: DocKind;
+  status: DocStatus;
+  /** "Name · Company", or just the name. */
+  customer: string;
+  /** The items' descriptions, joined. */
+  summary: string;
+  issueDate: string;
+  dueDate: string;
+  totalCents: number;
+  overdue: boolean;
+  viewCount: number;
+}
+
+export function docRow(d: Doc, today: string): DocListRow {
+  const name = d.customer?.name ?? "";
+  const company = d.customer?.company ?? "";
+  return {
+    id: d.id,
+    number: d.number,
+    kind: d.kind,
+    status: d.status,
+    customer: company ? `${name} · ${company}` : name,
+    summary: (d.items ?? []).map((i) => i.description).join(", "),
+    issueDate: d.issueDate,
+    dueDate: d.dueDate,
+    totalCents: d.totalCents,
+    overdue: isOverdue(d, today),
+    viewCount: d.viewCount ?? 0,
+  };
+}
+
 // ---------- CSV ----------
 
 /** A cell a spreadsheet can't mistake for a formula: =, +, -, @ at the start are quoted away. */

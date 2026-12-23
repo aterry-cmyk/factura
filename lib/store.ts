@@ -293,6 +293,15 @@ export async function documentTotals(acct: string, today: string): Promise<{
   };
 }
 
+/** How many clients the business has, and how many different things it has charged for (its prices). */
+export async function clientAndPriceCounts(acct: string): Promise<{ clients: number; prices: number }> {
+  const [[c], [p]] = await Promise.all([
+    sql()`select count(*)::int as n from customers where account_id = ${acct}`,
+    sql()`select count(distinct lower(i->>'description'))::int as n from documents d, jsonb_array_elements(d.items) i where d.account_id = ${acct}`,
+  ]);
+  return { clients: n(c?.n), prices: n(p?.n) };
+}
+
 export async function getDocuments(acct: string, ids: string[]): Promise<Doc[]> {
   const valid = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (!valid.length) return [];

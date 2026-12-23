@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { appLinkPath } from "@/lib/app-link";
+import { EMBEDDED_CLASS, isEmbeddedUA } from "@/lib/embedded";
 
 // Inside the iPhone/Android app (Capacitor, mobile/), the native layer is on window.Capacitor. This
 // marks the page as running in the app, sets the status bar to match the top bar, gives a light tap
@@ -18,6 +19,11 @@ type Plugins = {
 type Cap = { isNativePlatform?: () => boolean; getPlatform?: () => string; Plugins?: Plugins };
 
 export function NativeBridge() {
+  // Inside the native app's web view (lib/embedded.ts): the script in <head> already marked the page
+  // before the first paint; this puts the mark back if React ever rebuilds <html> (it does in development).
+  useLayoutEffect(() => {
+    if (isEmbeddedUA(navigator.userAgent)) document.documentElement.classList.add(EMBEDDED_CLASS);
+  }, []);
   useEffect(() => {
     const cap = (window as unknown as { Capacitor?: Cap }).Capacitor;
     if (!cap?.isNativePlatform?.()) return;

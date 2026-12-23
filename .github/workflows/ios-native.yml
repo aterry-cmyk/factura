@@ -1,0 +1,123 @@
+# Builds Loro's SwiftUI iPhone app (native/) on GitHub's Macs: this is the first place the app is
+# compiled for iPhone, because the development Mac has no Xcode. Run it from GitHub → Actions →
+# "iPhone app (SwiftUI)" → Run workflow.
+#   check       compiles for iPhone, runs the unit checks, and saves real iPhone Simulator pictures
+#               of the main screens (download them from the run's "loro-iphone-screens" artifact)
+#   testflight  all of the above, then signs and uploads to TestFlight (same app as today: com.loroai.app)
+# Secrets are the same ones the current app uses: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+name: iPhone app (SwiftUI)
+on:
+  workflow_dispatch:
+    inputs:
+      goal:
+        description: What to do
+        type: choice
+        options: [check, testflight]
+        default: check
+      mac:
+        description: Which Mac (GitHub sometimes has no Apple-silicon Macs free; Intel ones queue less)
+        type: choice
+        options: [macos-26, macos-15-intel, macos-15]
+        default: macos-26
+
+jobs:
+  ios:
+    runs-on: ${{ inputs.mac || 'macos-26' }}
+    timeout-minutes: 60
+    defaults: { run: { working-directory: native } }
+    steps:
+      - uses: actions/checkout@v5
+      # Apple only takes builds made with the newest Xcode (26 now, 27 from April 2027).
+      - name: Newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "No Xcode 26+ on this machine"; ls /Applications | grep Xcode; exit 1; }
+          sudo xcode-select -s "$X" && xcodebuild -version
+      - name: Unit checks
+        run: swift run LoroChecks
+      - name: Make the Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+      # The first real compile for iPhone. Everything inside `#if os(iOS)` is checked here and nowhere else.
+      - name: Build for the iPhone Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Loro.xcodeproj -scheme Loro -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath $RUNNER_TEMP/dd \
+            CODE_SIGNING_ALLOWED=NO build | tee $RUNNER_TEMP/build.log | grep -E "error:|warning: unre|BUILD|Compiling|Linking" | tail -200
+      - name: Pictures from a real iPhone Simulator
+        run: |
+          APP=$(find $RUNNER_TEMP/dd/Build/Products -name "Loro.app" -maxdepth 3 | head -1)
+          [ -d "$APP" ] || { echo "::error::No app was built"; exit 1; }
+          mkdir -p $RUNNER_TEMP/screens
+          shoot() { # device name, tag
+            UDID=$(xcrun simctl list devices available | grep -F "$1 (" | head -1 | grep -oE '[0-9A-F-]{36}')
+            [ -n "$UDID" ] || { echo "No simulator called $1"; return 0; }
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+            for s in welcome signin signup-name setup-pay home voice-listening voice-speaking review documents document chat more; do
+              xcrun simctl terminate "$UDID" com.loroai.app >/dev/null 2>&1 || true
+              xcrun simctl launch "$UDID" com.loroai.app -LoroScreen "$s" >/dev/null
+              sleep 4
+              xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/$2--$s.png" >/dev/null
+            done
+            xcrun simctl shutdown "$UDID" || true
+          }
+          xcrun simctl list devices available | grep -i iphone | head -20
+          shoot "iPhone 17" 17
+          shoot "iPhone SE (3rd generation)" se
+          ls $RUNNER_TEMP/screens | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loro-iphone-screens
+          path: |
+            ${{ runner.temp }}/screens
+            ${{ runner.temp }}/build.log
+      - name: App Store Connect key
+        if: inputs.goal == 'testflight'
+        working-directory: .
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > ~/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+      # Built unsigned, then signed for the App Store in the export below by Apple's cloud signing:
+      # signing the archive itself would need a development profile, which needs registered iPhones.
+      - name: Archive
+        if: inputs.goal == 'testflight'
+        run: |
+          set -o pipefail
+          xcodebuild -project Loro.xcodeproj -scheme Loro -configuration Release \
+            -archivePath $RUNNER_TEMP/Loro.xcarchive -destination 'generic/platform=iOS' \
+            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} archive | grep -E "error:|ARCHIVE" | tail -50
+      # An unsigned app carries no permissions, so Apple's signing below would leave push out. Stamp
+      # the app's permissions on it with a local signature; the export reads them from there.
+      - name: Give the app its permissions
+        if: inputs.goal == 'testflight'
+        run: |
+          APP=$RUNNER_TEMP/Loro.xcarchive/Products/Applications/Loro.app
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - --timestamp=none {} \;
+          fi
+          codesign --force --sign - --timestamp=none --entitlements App/Loro.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+      - name: Export and upload to TestFlight
+        if: inputs.goal == 'testflight'
+        run: |
+          cat > $RUNNER_TEMP/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID }}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/Loro.xcarchive -exportOptionsPlist $RUNNER_TEMP/export.plist \
+            -exportPath $RUNNER_TEMP/out -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}

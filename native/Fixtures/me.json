@@ -1,0 +1,77 @@
+{
+  "user": {
+    "id": "02d17250-e99f-4d82-8613-d0156bc23e94",
+    "name": "José Hernández",
+    "email": "jose@example.com",
+    "isAdmin": false,
+    "role": "owner"
+  },
+  "account": {
+    "id": "e3e4c735-1c0a-42f7-9e16-3a8b560929e7",
+    "name": "",
+    "plan": "comped",
+    "planName": "Cortesía",
+    "status": "active",
+    "trialDaysLeft": null
+  },
+  "settings": {
+    "name": "Pintura Hernández",
+    "ownerName": "",
+    "address": "",
+    "phone": "+13015550199",
+    "email": "",
+    "website": "",
+    "hasLogo": false,
+    "lang": "es",
+    "state": "MD",
+    "taxEnabled": false,
+    "taxRate": 0,
+    "dueDays": 15,
+    "reminderDays": 7,
+    "lateFee": {
+      "type": "none"
+    },
+    "paymentMethods": {
+      "cash": {
+        "enabled": true
+      }
+    },
+    "onboarded": true,
+    "country": "US",
+    "voiceOn": false,
+    "voiceGender": "female",
+    "voiceName": "",
+    "trade": "",
+    "legalEntity": null,
+    "hasEin": null,
+    "stripeAccountId": "",
+    "stripeReady": false,
+    "stripeDetailsSubmitted": false,
+    "markupPercent": 0,
+    "contingencyPercent": 0,
+    "achFeeBps": 100,
+    "achFeeCapCents": 1000,
+    "cardFeeBps": 285,
+    "stripeAchEnabled": false
+  },
+  "flags": {
+    "ai": true,
+    "voice": true,
+    "transcribe": true,
+    "email": true,
+    "sms": true,
+    "demo": false
+  },
+  "usage": {
+    "documents": 2,
+    "ai": 0,
+    "documentsLimit": null,
+    "aiLimit": null
+  },
+  "counts": {
+    "clients": 2,
+    "prices": 3,
+    "whatsappLinked": false
+  },
+  "tourDone": true
+}

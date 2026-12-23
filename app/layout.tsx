@@ -3,6 +3,7 @@ import { Baloo_2, DM_Sans } from "next/font/google";
 import { Suspense } from "react";
 import { NavProgress } from "@/components/NavProgress";
 import { NativeBridge } from "@/components/NativeBridge";
+import { EMBEDDED_SCRIPT } from "@/lib/embedded";
 import "./globals.css";
 
 const display = Baloo_2({ subsets: ["latin"], weight: ["600", "700", "800"], variable: "--font-display", display: "swap" });
@@ -28,7 +29,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${display.variable} ${body.variable}`}>
+    // The script below may add a class to <html> before React wakes up; React keeps what it finds.
+    <html lang="es" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: EMBEDDED_SCRIPT }} />
+      </head>
       <body>
         <Suspense fallback={null}><NavProgress /></Suspense>
         <NativeBridge />

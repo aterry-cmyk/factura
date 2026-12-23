@@ -119,6 +119,17 @@ suite("database", () => {
     expect(t.drafts).toBe(1);
   });
 
+  it("counts a business's clients and its different prices, and never another business's", async () => {
+    expect(await store.clientAndPriceCounts(A)).toEqual({ clients: 0, prices: 0 });
+    await store.createDocument(A, draft(), { today: "2026-10-01" });
+    // The same client again, and the same job written in capitals: still one client, and no new price.
+    await store.createDocument(A, draft({ kind: "estimate", items: [{ description: "PINTAR COCINA", quantity: 2, unitPriceCents: 200000, source: "said" }, { description: "Lijar puertas", quantity: 1, unitPriceCents: 30000, source: "typed" }] }), { today: "2026-10-02" });
+    await store.createDocument(A, draft({ customer: { name: "Ana López", company: "", email: "", phone: "" } }), { today: "2026-10-03" });
+    expect(await store.clientAndPriceCounts(A)).toEqual({ clients: 2, prices: 3 });
+    const B = await newAccount("Otra Empresa");
+    expect(await store.clientAndPriceCounts(B)).toEqual({ clients: 0, prices: 0 });
+  });
+
   it("learns prices, but never from unconfirmed suggestions or void documents", async () => {
     const d = await store.createDocument(A, draft(), { today: "2026-10-01" });
     expect(await store.catalog(A)).toEqual([{ description: "Pintar cocina", unitPriceCents: 220000 }]);
