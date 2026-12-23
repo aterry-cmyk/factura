@@ -30,7 +30,7 @@ test("sign-up is invitation-only until the admin opens it", async ({ page, reque
 
 test("the admin makes an invitation and the owner's first invoice exists", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
   const doc = await call(page, "/api/documents", "POST", {
     kind: "invoice", lang: "es",
     customer: { name: "Juan Pérez", company: "", email: "", phone: "" },
@@ -114,7 +114,7 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await page.getByRole("button", { name: "Saltar" }).click();
   await expect(page.getByRole("heading", { name: "¡Listo! Ya estoy anotado." })).toBeVisible();
   await page.getByRole("link", { name: "Hacer mi primera factura" }).click();
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
   await expect(page.getByText("Hola, Rosa")).toBeVisible();
   // First time in: Loro's guide. Skipping it is remembered.
   await expect(page.getByTestId("loro-tour")).toBeVisible();
@@ -232,7 +232,7 @@ test("the admin sees her account, moves her to Pro, pauses her, and makes a rese
   await expect(ap.getByText(`Para ${ROSA.email}`)).toBeVisible();
   await ap.getByLabel("Contraseña nueva").fill("Olvide2026x");
   await ap.getByRole("button", { name: "Guardar y entrar" }).click();
-  await expect(ap.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(ap.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
   await ap.context().clearCookies();
   await ap.goto(`/reset${resetUrl.search}`);
   await expect(ap.getByRole("heading", { name: "Este enlace ya no sirve" })).toBeVisible();
@@ -270,7 +270,7 @@ test("the original owner claims the data from before accounts with the old passw
   // OWNER_PASSWORD in playwright.config.ts.
   await page.getByLabel("La contraseña que usabas antes").fill("prueba-1234");
   await page.getByRole("button", { name: "Recuperar mi cuenta" }).click();
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
   await page.getByLabel("Menú de la cuenta").click();
   await expect(page.getByRole("menuitem", { name: "Admin de Loro AI" })).toBeVisible();
 

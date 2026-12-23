@@ -223,6 +223,13 @@ http
           : [];
         return send(200, { data: { sources: { nodes, dataLocation: { countyName: "Prince George's County", stateName: "Maryland" } } } });
       }
+      // The voices this stand-in Azure account has: everything in Settings' list but one HD voice,
+      // which only answers when tried (as in a region where it isn't listed).
+      if (req.url === "/cognitiveservices/voices/list") {
+        if (azureFails) return send(401, { error: "bad key" });
+        return send(200, ["es-MX-DaliaNeural", "es-MX-JorgeNeural", "es-US-PalomaNeural", "es-US-AlonsoNeural", "es-PE-CamilaNeural", "en-US-JennyNeural", "en-US-GuyNeural", "es-MX-Ximena:DragonHDLatestNeural"].map((ShortName) => ({ ShortName })));
+      }
+      if (req.url === "/cognitiveservices/v1" && /Tristan:DragonHD/.test(body)) return send(400, { error: "voice not in this region" });
       if (req.url === "/cognitiveservices/v1") {
         if (azureFails) return send(401, { error: "bad key" });
         // Not real audio: the tests record what the page asks to play rather than hearing it.

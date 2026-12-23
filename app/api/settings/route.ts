@@ -2,7 +2,7 @@ import { fail, readJson } from "@/lib/http";
 import { validateMethodFees } from "@/lib/money";
 import { saveBusiness, setLang, setPaymentFees, setPricing, setVoice } from "@/lib/store";
 import { validateBusiness } from "@/lib/validate";
-import { isCountry, isGender } from "@/lib/voice";
+import { isCountry, isGender, voiceChoice } from "@/lib/voice";
 import { ownerOnly, routeCtx } from "@/lib/session";
 
 export async function POST(req: Request) {
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   const body = (await readJson(req)) as Record<string, unknown> | null;
   if (!body) return fail("invalid", 400);
   // Team members may change the language and Loro's voice; everything about the business is the owner's.
-  if (Object.keys(body).some((k) => !["lang", "country", "voiceOn", "voiceGender"].includes(k))) {
+  if (Object.keys(body).some((k) => !["lang", "country", "voiceOn", "voiceGender", "voiceName"].includes(k))) {
     const denied = ownerOnly(ctx);
     if (denied) return denied;
   }
@@ -19,11 +19,14 @@ export async function POST(req: Request) {
   if (body.country !== undefined && !isCountry(body.country)) return fail("invalid", 400);
   if (body.voiceOn !== undefined && typeof body.voiceOn !== "boolean") return fail("invalid", 400);
   if (body.voiceGender !== undefined && !isGender(body.voiceGender)) return fail("invalid", 400);
-  if (body.country !== undefined || body.voiceOn !== undefined || body.voiceGender !== undefined) {
+  // A voice from the list, or null for the country's own.
+  if (body.voiceName !== undefined && body.voiceName !== null && !voiceChoice(body.voiceName)) return fail("invalid", 400);
+  if (body.country !== undefined || body.voiceOn !== undefined || body.voiceGender !== undefined || body.voiceName !== undefined) {
     await setVoice(ctx.accountId, {
       country: body.country as string | undefined,
       voiceOn: body.voiceOn as boolean | undefined,
       voiceGender: body.voiceGender as "female" | "male" | undefined,
+      voiceName: body.voiceName as string | null | undefined,
     });
   }
   if (body.pricing && typeof body.pricing === "object") {

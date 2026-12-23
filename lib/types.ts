@@ -64,6 +64,8 @@ export interface Settings extends Business {
   voiceOn: boolean;
   /** Which of the country's two Azure voices: a woman's or a man's. */
   voiceGender: "female" | "male";
+  /** An Azure voice from lib/voice.ts VOICE_CHOICES; "" is the country's default. */
+  voiceName: string;
   /** Their trade (lib/waitlist.ts TRADES), from the setup questions; "" until answered. */
   trade: string;
   /** Online payments: the business's Stripe account and whether it can take payments yet. */

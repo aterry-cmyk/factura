@@ -55,7 +55,7 @@ export default async function SettingsPage() {
             : `You're on the team at ${s.name || ctx.accountName || "this business"}. The business details, payments, crew and team are changed by ${s.ownerName || "the owner"}.`}
         </p>
         {whatsapp}
-        <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} cloud={azureConfigured()} />
+        <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={azureConfigured()} />
       </main>
     );
   }
@@ -98,7 +98,7 @@ export default async function SettingsPage() {
         achEnabled={s.stripeAchEnabled} fees={{ achFeeBps: s.achFeeBps, achFeeCapCents: s.achFeeCapCents, cardFeeBps: s.cardFeeBps }}
       />
       <h2 className="set-h">{s.lang === "es" ? "La voz de Loro" : "Loro's voice"}</h2>
-      <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} cloud={azureConfigured()} />
+      <VoiceSettings lang={s.lang} country={s.country} voiceOn={s.voiceOn} voiceGender={s.voiceGender} voiceName={s.voiceName} cloud={azureConfigured()} />
       {!ctx.isAdmin && (
         <section className="card">
           <h3>{t.connections}</h3>

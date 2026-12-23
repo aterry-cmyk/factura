@@ -31,7 +31,7 @@ test.beforeAll(async () => {
 
 test("lists every document with totals, search, filters, CSV and bulk actions", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 
   // F-0001 overdue (sent, due earlier), F-0002 sent, F-0003 paid, F-0004 draft, P-0001 estimate.
   const ids: string[] = [];

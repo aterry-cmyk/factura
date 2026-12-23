@@ -50,7 +50,7 @@ test("a greeting is not a job: Loro says what it heard instead of opening a $0 i
   // Closing goes back to Home with nothing half made.
   await vm.getByTestId("voice-close").click();
   await expect(vm).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 });
 
 test("the job said out loud becomes an invoice to review", async ({ page }) => {

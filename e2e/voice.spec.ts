@@ -48,7 +48,7 @@ test.beforeAll(async () => {
 
 async function signIn(page: Page) {
   await ownerSignIn(page);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 }
 
 test("the owner picks his country; the app says whether this device has that accent", async ({ page }) => {

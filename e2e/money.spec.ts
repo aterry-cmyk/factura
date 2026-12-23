@@ -44,9 +44,12 @@ test.beforeAll(async ({ request }) => {
 
 test("Home: choose Estimado and Loro makes an estimate, whatever the words say", async ({ page }) => {
   await signIn(page);
+  await page.getByTestId("open-typing").click();
   await expect(page.getByText("Loro decide")).toBeVisible();
   await page.getByRole("button", { name: "Estimado", exact: true }).click();
-  await expect(page.getByText(/Ejemplo: «Estimado para Ana/)).toBeVisible();
+  // The choice stays as a chip in the box, like a tool in a chat.
+  await expect(page.getByRole("button", { name: "Estimado", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("O escríbelo aquí")).toHaveAttribute("placeholder", "El trabajo para el estimado…");
   await page.getByLabel("O escríbelo aquí").fill("Factura para Juan, pintar la cocina 2200");
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();

@@ -36,6 +36,7 @@ function toSettings(r: Row): Settings {
     country: isCountry(r.country) ? r.country : DEFAULT_COUNTRY,
     voiceOn: r.voice_on !== false,
     voiceGender: r.voice_gender === "male" ? "male" : "female",
+    voiceName: s(r.voice_name),
     trade: s(r.trade),
     stripeAccountId: s(r.stripe_account_id),
     stripeReady: Boolean(r.stripe_charges_enabled),
@@ -75,7 +76,8 @@ export async function setLang(acct: string, lang: Lang): Promise<void> {
   await sql()`update settings set lang = ${lang}, updated_at = now() where account_id = ${acct}`;
 }
 
-export async function setVoice(acct: string, v: { country?: string; voiceOn?: boolean; voiceGender?: "female" | "male" }): Promise<void> {
+export async function setVoice(acct: string, v: { country?: string; voiceOn?: boolean; voiceGender?: "female" | "male"; voiceName?: string | null }): Promise<void> {
+  if (v.voiceName !== undefined) await sql()`update settings set voice_name = ${v.voiceName}, updated_at = now() where account_id = ${acct}`;
   if (v.voiceGender !== undefined) await sql()`update settings set voice_gender = ${v.voiceGender}, updated_at = now() where account_id = ${acct}`;
   if (v.country !== undefined) await sql()`update settings set country = ${v.country}, updated_at = now() where account_id = ${acct}`;
   if (v.voiceOn !== undefined) await sql()`update settings set voice_on = ${v.voiceOn}, updated_at = now() where account_id = ${acct}`;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { azureConfigured, MAX_SPEAK_CHARS, ssml, synthesize } from "@/lib/azure-speech";
-import { azureVoiceFor, azureVoiceLabel, COUNTRIES } from "@/lib/voice";
+import { availableVoices, azureConfigured, MAX_SPEAK_CHARS, resetAvailableVoices, ssml, synthesize } from "@/lib/azure-speech";
+import { azureVoiceFor, azureVoiceLabel, COUNTRIES, VOICE_CHOICES, voiceChoicesFor } from "@/lib/voice";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -21,7 +21,54 @@ describe("Azure voices", () => {
     expect(azureVoiceFor("PR", "es", "male")).toEqual({ name: "es-PR-VictorNeural", locale: "es-PR" });
     expect(azureVoiceFor("MX", "en", "male")).toEqual({ name: "en-US-GuyNeural", locale: "en-US" });
     expect(azureVoiceFor("ZZ", "es", "female").name).toBe("es-US-PalomaNeural");
-    expect(azureVoiceLabel("es-CO-SalomeNeural")).toBe("Salome");
+    expect(azureVoiceLabel("es-CO-SalomeNeural")).toBe("Salomé");
+    expect(azureVoiceLabel("es-PR-KarinaNeural")).toBe("Karina");
+  });
+
+  it("uses the voice he picked when it's on the list and in the app's language, else the country's", () => {
+    expect(azureVoiceFor("PE", "es", "female", "es-MX-Ximena:DragonHDLatestNeural")).toEqual({ name: "es-MX-Ximena:DragonHDLatestNeural", locale: "es-MX" });
+    expect(azureVoiceFor("PE", "es", "female", "en-US-GuyNeural")).toEqual({ name: "es-PE-CamilaNeural", locale: "es-PE" });
+    expect(azureVoiceFor("PE", "es", "male", "made-up")).toEqual({ name: "es-PE-AlexNeural", locale: "es-PE" });
+    expect(azureVoiceFor("PE", "es", "male", "")).toEqual({ name: "es-PE-AlexNeural", locale: "es-PE" });
+  });
+
+  it("offers Spanish voices in Spanish and English ones in English, with a label and a description each", () => {
+    expect(voiceChoicesFor("es").every((v) => v.locale.startsWith("es"))).toBe(true);
+    expect(voiceChoicesFor("en").every((v) => v.locale.startsWith("en"))).toBe(true);
+    expect(new Set(VOICE_CHOICES.map((v) => v.name)).size).toBe(VOICE_CHOICES.length);
+    for (const v of VOICE_CHOICES) expect(v.label && v.es && v.en && v.name.length <= 80).toBeTruthy();
+  });
+});
+
+describe("availableVoices", () => {
+  afterEach(() => resetAvailableVoices());
+  const env = () => {
+    vi.stubEnv("AZURE_SPEECH_KEY", "k");
+    vi.stubEnv("AZURE_SPEECH_REGION", "eastus");
+  };
+
+  it("keeps what Azure lists, tries the HD voices it doesn't list, and remembers the answer", async () => {
+    env();
+    const calls: string[] = [];
+    const fake = (async (url: string, init?: RequestInit) => {
+      calls.push(String(url));
+      if (String(url).endsWith("/voices/list")) return Response.json([{ ShortName: "es-MX-DaliaNeural" }]);
+      return String(init?.body).includes("Ximena") ? new Response(new Uint8Array(4)) : new Response("no", { status: 400 });
+    }) as typeof fetch;
+    const want = ["es-MX-DaliaNeural", "es-MX-JorgeNeural", "es-MX-Ximena:DragonHDLatestNeural", "es-MX-Tristan:DragonHDLatestNeural"];
+    const got = await availableVoices(want, fake);
+    expect([...got].sort()).toEqual(["es-MX-DaliaNeural", "es-MX-Ximena:DragonHDLatestNeural"]);
+    const n = calls.length;
+    await availableVoices(want, fake);
+    expect(calls.length).toBe(n);
+  });
+
+  it("offers nothing when Azure's list can't be read, and doesn't remember that", async () => {
+    env();
+    const down = (async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+    expect((await availableVoices(["es-MX-DaliaNeural"], down)).size).toBe(0);
+    const up = (async () => Response.json([{ ShortName: "es-MX-DaliaNeural" }])) as unknown as typeof fetch;
+    expect([...(await availableVoices(["es-MX-DaliaNeural"], up))]).toEqual(["es-MX-DaliaNeural"]);
   });
 });
 

@@ -1024,3 +1024,65 @@ html.voice-open, html.voice-open body { overflow: hidden; }
 .vm-stage:has(.vm-loro) { gap: 18px; }
 .vm-loro + .vm-words { font-size: 19px; color: var(--muted); min-height: 0; }
 @media (prefers-reduced-motion: reduce) { .vm-loro { animation: none; } }
+
+/* Settings: pick Loro's voice by ear */
+.voice-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.voice-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s, background .15s; }
+.voice-row.on { box-shadow: 0 0 0 2px var(--sun); background: #fffaf0; }
+.voice-play { all: unset; cursor: pointer; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; transition: transform .12s; }
+.voice-play svg { width: 20px; height: 20px; fill: currentColor; }
+.voice-play.playing { background: #16a34a; animation: orb-breathe 1.2s ease-in-out infinite; }
+.voice-play:active { transform: scale(.92); }
+.voice-play:focus-visible, .voice-pick:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.voice-pick { all: unset; cursor: pointer; flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "n c" "d c"; align-items: center; gap: 1px 8px; padding: 4px 0; }
+.voice-pick .vn { grid-area: n; font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 6px; }
+.voice-pick .vd { grid-area: d; font-size: 13px; color: var(--muted); }
+.voice-pick .vc { grid-area: c; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--sun-ink); background: transparent; }
+.voice-row.on .vc { background: var(--sun); }
+.voice-pick .hd { font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 6px; border-radius: 6px; background: #e8f7ea; color: #0b6b1a; }
+@media (prefers-reduced-motion: reduce) { .voice-play.playing { animation: none; } }
+.vm-voice { align-self: center; margin-top: -6px; font: 600 13px/1 var(--body); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; padding: 8px; }
+
+/* ---------- Home: a chat, not a dashboard (Dec 22) ---------- */
+.wrap.chat-page { display: flex; flex-direction: column; min-height: calc(100dvh - var(--top-h, 0px)); padding-bottom: 0; }
+.chat-home { flex: 1; display: flex; flex-direction: column; max-width: 760px; width: 100%; margin: 0 auto; }
+.ch-hello { flex: 1; display: grid; align-content: center; justify-items: center; text-align: center; gap: 10px; padding: 32px 4px 24px; animation: ex-in .35s ease-out both; }
+.ch-hello h1 { margin: 6px 0 0; font: 800 clamp(30px, 6vw, 40px)/1.05 var(--display); letter-spacing: -.01em; }
+.ch-hello p { margin: 0; color: var(--muted, #6b7a71); font-size: 17px; }
+.ch-mark { position: relative; width: 96px; height: 96px; border-radius: 50%; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px var(--card), 0 0 0 6px color-mix(in srgb, var(--sun) 55%, transparent), 0 12px 30px rgba(255,184,26,.3); }
+.ch-mark video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ch-ideas { display: grid; gap: 8px; width: 100%; max-width: 520px; margin-top: 18px; }
+.ch-idea { all: unset; box-sizing: border-box; cursor: pointer; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); font-size: 15px; text-align: left; transition: background .15s ease, border-color .15s ease; }
+.ch-idea:hover { border-color: var(--sun); }
+.ch-idea:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.ch-dock { position: sticky; bottom: 0; z-index: 30; display: grid; gap: 8px; padding: 10px 0 14px; background: linear-gradient(to top, var(--bg, #fff) 70%, transparent); }
+.ch-dock .note { margin: 0; }
+.ch-box { display: flex; align-items: flex-end; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 28px; background: var(--card); box-shadow: 0 6px 24px rgba(16,32,24,.08); }
+.ch-box:focus-within { border-color: color-mix(in srgb, var(--sun) 70%, var(--line)); }
+.ch-box textarea { flex: 1; min-height: 40px; max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; padding: 9px 4px; font-size: 16px; line-height: 1.35; box-shadow: none; color: var(--ink); }
+.ch-box textarea:focus { box-shadow: none; outline: 0; }
+.ch-ic, .ch-send, .ch-talk { all: unset; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ch-ic { color: var(--ink); border: 1px solid var(--line); }
+.ch-ic[aria-expanded="true"] svg { transform: rotate(45deg); }
+.ch-ic svg { transition: transform .2s ease; }
+.ch-send, .ch-talk { background: var(--ink); color: var(--card); }
+.ch-talk { background: var(--sun); color: #14261d; }
+.ch-send[disabled], .ch-talk[disabled] { opacity: .4; cursor: default; }
+.ch-ic svg, .ch-send svg, .ch-talk svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ch-ic:focus-visible, .ch-send:focus-visible, .ch-talk:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+.ch-spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: ch-spin .8s linear infinite; }
+@keyframes ch-spin { to { transform: rotate(360deg); } }
+.ch-foot { margin: 0; text-align: center; color: var(--muted, #6b7a71); font-size: 12.5px; }
+.ch-plus { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); animation: ex-in .2s ease-out both; }
+.ch-plus .kind-pick { display: grid; gap: 6px; }
+.ch-plus-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 8px; }
+@media (max-width: 860px) {
+  .wrap.chat-page { min-height: calc(100dvh - var(--top-h, 0px) - 84px - env(safe-area-inset-bottom, 0px)); }
+  .ch-dock { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); padding-bottom: 8px; }
+  .ch-hello { padding-top: 20px; }
+  .ch-ideas .ch-idea:nth-child(3) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ch-hello, .ch-plus { animation: none; } .ch-mark video { display: none; } .ch-mark { background: #fff url(/brand/loro-hola.jpg) center/cover; } }
+.ch-kind { all: unset; box-sizing: border-box; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--sun) 22%, var(--card)); color: var(--ink); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.ch-kind svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.ch-kind:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }

@@ -15,7 +15,7 @@ const es = {
   wrongPassword: "Contraseña incorrecta.",
   // home
   hello: "Hola",
-  speakPrompt: "Dime qué necesitas",
+  speakPrompt: "¿Qué hacemos hoy?",
   whatToMake: "¿Qué hacemos?",
   makeInvoice: "Factura",
   makeEstimate: "Estimado",
@@ -266,7 +266,7 @@ const en: Dict = {
   adminArea: "Loro AI admin",
   wrongPassword: "Wrong password.",
   hello: "Hi",
-  speakPrompt: "Tell me what you need",
+  speakPrompt: "What are we doing today?",
   whatToMake: "What are we making?",
   makeInvoice: "Invoice",
   makeEstimate: "Estimate",

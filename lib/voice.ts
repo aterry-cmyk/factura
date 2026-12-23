@@ -26,18 +26,50 @@ export const COUNTRIES: { code: string; locale: string; es: string; en: string; 
 
 const ENGLISH_AZURE = { female: "en-US-JennyNeural", male: "en-US-GuyNeural" };
 
+/**
+ * Voices the owner can pick by ear in Settings. "hd": Azure's newest, most natural voices (they
+ * breathe and pause like a person). Only the ones this Azure account really has are offered
+ * (lib/azure-speech.ts availableVoices); the name is checked against this list, never taken as sent.
+ */
+export interface VoiceChoice { name: string; locale: string; label: string; gender: VoiceGender; hd: boolean; es: string; en: string }
+export const VOICE_CHOICES: VoiceChoice[] = [
+  { name: "es-MX-Ximena:DragonHDLatestNeural", locale: "es-MX", label: "Ximena", gender: "female", hd: true, es: "Mexicana · muy natural", en: "Mexican · very natural" },
+  { name: "es-MX-Tristan:DragonHDLatestNeural", locale: "es-MX", label: "Tristán", gender: "male", hd: true, es: "Mexicano · muy natural", en: "Mexican · very natural" },
+  { name: "es-US-PalomaNeural", locale: "es-US", label: "Paloma", gender: "female", hd: false, es: "Latina de EE. UU. · cálida", en: "US Latina · warm" },
+  { name: "es-US-AlonsoNeural", locale: "es-US", label: "Alonso", gender: "male", hd: false, es: "Latino de EE. UU. · tranquilo", en: "US Latino · calm" },
+  { name: "es-MX-DaliaNeural", locale: "es-MX", label: "Dalia", gender: "female", hd: false, es: "Mexicana · clara", en: "Mexican · clear" },
+  { name: "es-MX-JorgeNeural", locale: "es-MX", label: "Jorge", gender: "male", hd: false, es: "Mexicano · firme", en: "Mexican · steady" },
+  { name: "es-MX-RenataNeural", locale: "es-MX", label: "Renata", gender: "female", hd: false, es: "Mexicana · joven", en: "Mexican · young" },
+  { name: "es-MX-LibertoNeural", locale: "es-MX", label: "Liberto", gender: "male", hd: false, es: "Mexicano · amable", en: "Mexican · friendly" },
+  { name: "es-CO-SalomeNeural", locale: "es-CO", label: "Salomé", gender: "female", hd: false, es: "Colombiana · suave", en: "Colombian · soft" },
+  { name: "es-CO-GonzaloNeural", locale: "es-CO", label: "Gonzalo", gender: "male", hd: false, es: "Colombiano · cercano", en: "Colombian · friendly" },
+  { name: "es-PE-CamilaNeural", locale: "es-PE", label: "Camila", gender: "female", hd: false, es: "Peruana", en: "Peruvian" },
+  { name: "es-PE-AlexNeural", locale: "es-PE", label: "Alex", gender: "male", hd: false, es: "Peruano", en: "Peruvian" },
+  { name: "es-AR-ElenaNeural", locale: "es-AR", label: "Elena", gender: "female", hd: false, es: "Argentina", en: "Argentine" },
+  { name: "en-US-Ava:DragonHDLatestNeural", locale: "en-US", label: "Ava", gender: "female", hd: true, es: "Inglés · muy natural", en: "English · very natural" },
+  { name: "en-US-Andrew:DragonHDLatestNeural", locale: "en-US", label: "Andrew", gender: "male", hd: true, es: "Inglés · muy natural", en: "English · very natural" },
+  { name: "en-US-JennyNeural", locale: "en-US", label: "Jenny", gender: "female", hd: false, es: "Inglés", en: "English" },
+  { name: "en-US-GuyNeural", locale: "en-US", label: "Guy", gender: "male", hd: false, es: "Inglés", en: "English" },
+];
+/** The voices for the app's language: Spanish voices for Spanish, English for English. */
+export const voiceChoicesFor = (lang: Lang): VoiceChoice[] => VOICE_CHOICES.filter((v) => v.locale.startsWith(lang));
+export const voiceChoice = (name: unknown): VoiceChoice | undefined =>
+  typeof name === "string" ? VOICE_CHOICES.find((v) => v.name === name) : undefined;
+
 export type VoiceGender = "female" | "male";
 export const isGender = (g: unknown): g is VoiceGender => g === "female" || g === "male";
 
 /** The Azure voice for the owner's country and choice; the app in English uses a US English voice. */
-export function azureVoiceFor(country: string, lang: Lang, gender: VoiceGender): { name: string; locale: string } {
+export function azureVoiceFor(country: string, lang: Lang, gender: VoiceGender, picked?: string | null): { name: string; locale: string } {
+  const chosen = voiceChoice(picked);
+  if (chosen && chosen.locale.startsWith(lang)) return { name: chosen.name, locale: chosen.locale };
   if (lang === "en") return { name: ENGLISH_AZURE[gender], locale: "en-US" };
   const c = COUNTRIES.find((x) => x.code === country) ?? COUNTRIES[0];
   return { name: c.azure[gender], locale: c.locale };
 }
 
-/** "es-MX-DaliaNeural" → "Dalia". */
-export const azureVoiceLabel = (name: string): string => /-([A-Z][a-z]+)Neural$/.exec(name)?.[1] ?? name;
+/** "es-MX-DaliaNeural" → "Dalia"; a voice from the list by its label. */
+export const azureVoiceLabel = (name: string): string => voiceChoice(name)?.label ?? /-([A-Z][a-z]+)Neural$/.exec(name)?.[1] ?? name;
 
 export const DEFAULT_COUNTRY = "US";
 

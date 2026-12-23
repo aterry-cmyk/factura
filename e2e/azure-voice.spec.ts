@@ -58,39 +58,45 @@ test.afterEach(async ({ request }) => {
 async function signIn(page: Page) {
   await page.addInitScript(recorders);
   await ownerSignIn(page);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 }
 
-test("Settings shows Azure connected, the country's natural voice, and a woman's or man's voice", async ({ page }) => {
+test("Settings shows Azure connected and lets him pick Loro's voice by ear, from the voices Azure really has", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
   await expect(page.getByText("Voz natural (Azure Speech)")).toBeVisible();
   const card = page.getByTestId("voice-settings");
   await expect(card.getByTestId("voice-status")).toHaveText("Voz natural de México: Dalia. Suena igual en cualquier teléfono.");
 
-  await card.getByRole("button", { name: "Hombre" }).click();
+  // Only voices this Azure account has: the HD Ximena (listed), not Tristán (his region refuses it)
+  // nor Renata (not on the list).
+  const list = card.getByTestId("voice-list");
+  await expect(list.getByRole("radio", { name: /Ximena/ })).toBeVisible();
+  await expect(list.getByRole("radio", { name: /Ximena/ })).toContainText("HD");
+  await expect(list.getByRole("radio", { name: /Dalia/ })).toHaveAttribute("aria-checked", "true");
+  await expect(list.getByRole("radio", { name: /Tristán/ })).toHaveCount(0);
+  await expect(list.getByRole("radio", { name: /Renata/ })).toHaveCount(0);
+  await expect(list.getByRole("radio", { name: /Jenny/ })).toHaveCount(0); // English, and the app is in Spanish
+
+  // ▶ plays a sample in that voice without choosing it.
+  await list.getByRole("button", { name: "Escuchar a Jorge" }).click();
+  await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("name='es-MX-JorgeNeural'");
+  expect((await azureCalls(page)).at(-1)!.body).toContain("Hola, soy tu asistente de facturas.");
+  await expect(list.getByRole("radio", { name: /Dalia/ })).toHaveAttribute("aria-checked", "true");
+
+  // Picking one saves it, and Loro talks with it from then on.
+  await list.getByRole("radio", { name: /Ximena/ }).click();
   await expect(card.getByRole("status")).toHaveText("Guardado");
-  await expect(card.getByTestId("voice-status")).toContainText("Jorge");
-
-  const before = (await azureCalls(page)).length;
-  await card.getByRole("button", { name: /Probar la voz/ }).click();
-  await expect.poll(async () => (await played(page)).length).toBe(1);
-  const call = (await azureCalls(page)).at(-1)!;
-  expect((await azureCalls(page)).length).toBe(before + 1);
-  expect(call.body).toContain("name='es-MX-JorgeNeural'");
-  expect(call.body).toContain("xml:lang='es-MX'");
-  expect(call.body).toContain("Hola, soy tu asistente de facturas.");
-  expect(await spoken(page)).toEqual([]);
-
-  // Puerto Rico, woman's voice.
-  await card.getByLabel("¿De qué país eres?").selectOption("PR");
-  await card.getByRole("button", { name: "Mujer" }).click();
-  await expect(card.getByTestId("voice-status")).toContainText("Voz natural de Puerto Rico: Karina");
-  await card.getByRole("button", { name: /Probar la voz/ }).click();
-  await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("name='es-PR-KarinaNeural'");
+  await expect(card.getByTestId("voice-status")).toContainText("Ximena");
+  await page.reload();
+  await expect(page.getByTestId("voice-list").getByRole("radio", { name: /Ximena/ })).toHaveAttribute("aria-checked", "true");
+  expect(await post(page, "/api/speak", { text: "Hola" })).toBe(200);
+  expect((await azureCalls(page)).at(-1)!.body).toContain("name='es-MX-Ximena:DragonHDLatestNeural'");
 
   expect(await post(page, "/api/settings", { voiceGender: "robot" })).toBe(400);
-  expect(await post(page, "/api/settings", { country: "MX", voiceGender: "female" })).toBe(200);
+  expect(await post(page, "/api/settings", { voiceName: "es-XX-NobodyNeural" })).toBe(400);
+  // Back to the country's own voice.
+  expect(await post(page, "/api/settings", { voiceName: null, country: "MX", voiceGender: "female" })).toBe(200);
 });
 
 test("the summary is read in the natural voice with the amounts on screen; listening again doesn't ask Azure twice", async ({ page }) => {

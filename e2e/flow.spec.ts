@@ -12,7 +12,7 @@ async function signIn(page: Page) {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
   await ownerSignIn(page);
-  await expect(page.getByRole("heading", { name: "Dime qué necesitas" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 }
 
 const calls = async (page: Page) => (await (await page.request.get(`${FAKE}/_calls`)).json()) as { url: string; body: string }[];

@@ -43,3 +43,39 @@ export async function synthesize(text: string, voice: { name: string; locale: st
     return { ok: false, status: 0, detail: `Azure Speech unreachable: ${err instanceof Error ? err.message : String(err)}` };
   }
 }
+
+/**
+ * Which of the voices offered in Settings this Azure account really has: Azure's own list, plus a
+ * one-word try for the newest (HD) voices, which aren't in every region and not always in the list.
+ * Remembered for a few hours per server instance; a failed check offers nothing rather than guessing.
+ */
+const AVAILABLE_TTL_MS = 6 * 60 * 60 * 1000;
+let available: { at: number; names: Set<string> } | null = null;
+
+export async function availableVoices(candidates: string[], fetchImpl: typeof fetch = fetch): Promise<Set<string>> {
+  if (available && Date.now() - available.at < AVAILABLE_TTL_MS) return available.names;
+  const region = process.env.AZURE_SPEECH_REGION!;
+  const base = process.env.AZURE_SPEECH_URL || `https://${region}.tts.speech.microsoft.com`;
+  const listed = new Set<string>();
+  try {
+    const res = await fetchImpl(`${base}/cognitiveservices/voices/list`, {
+      headers: { "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY! },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return new Set();
+    for (const v of (await res.json()) as { ShortName?: string }[]) if (v.ShortName) listed.add(v.ShortName);
+  } catch {
+    return new Set();
+  }
+  const names = new Set(candidates.filter((n) => listed.has(n)));
+  const hd = candidates.filter((n) => !listed.has(n) && n.includes(":DragonHD"));
+  const tried = await Promise.all(hd.map(async (n) => ((await synthesize("Hola", { name: n, locale: n.slice(0, 5) }, fetchImpl)).ok ? n : "")));
+  tried.filter(Boolean).forEach((n) => names.add(n));
+  available = { at: Date.now(), names };
+  return names;
+}
+
+/** For tests: forget what was checked. */
+export const resetAvailableVoices = () => {
+  available = null;
+};

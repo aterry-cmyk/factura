@@ -34,7 +34,7 @@ export function NativeBridge() {
     dark.addEventListener?.("change", setBar);
     void android;
     const onClick = (e: MouseEvent) => {
-      const el = (e.target as HTMLElement | null)?.closest?.(".btn.primary, .mic, .talkcard, .rail-mic, .vm-orb, .vm-btn.big");
+      const el = (e.target as HTMLElement | null)?.closest?.(".btn.primary, .mic, .talkcard, .ch-talk, .ch-send, .rail-mic, .vm-orb, .vm-btn.big");
       if (el) p.Haptics?.impact({ style: "LIGHT" }).catch(() => {});
     };
     document.addEventListener("click", onClick, true);

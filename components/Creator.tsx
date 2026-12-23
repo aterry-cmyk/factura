@@ -80,6 +80,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   /** Listening full screen (VoiceMode), the typing box on phones, and "I heard no job". */
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
+  /** The "+" menu under the box: invoice or estimate, photo, plans, by hand. */
+  const [plusOpen, setPlusOpen] = useState(false);
   const [nothing, setNothing] = useState("");
   const heardBox = useRef<HTMLTextAreaElement>(null);
   const examples = useMemo(
@@ -89,11 +91,6 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
         : ["“Invoice for Juan, painted the kitchen, $2,200”", "“Estimate for Ana: full bathroom, $8,500”", "“Invoice Carlos, 3 rooms, $3,100 plus $400 materials”"],
     [lang],
   );
-  const [exIndex, setExIndex] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => setExIndex((i) => (i + 1) % 3), 3600);
-    return () => window.clearInterval(id);
-  }, []);
   const [photoNote, setPhotoNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const plansInput = useRef<HTMLInputElement>(null);
@@ -130,6 +127,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   }, []);
   const locale = localeFor(defaults.country, lang);
   const speech = useSpeech(locale, appendHeard, cloudEars);
+  // The box grows with what's written, like a chat box, up to a few lines.
+  useEffect(() => {
+    const el = heardBox.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [transcript, speech.interim]);
   const voice = useVoice(locale, defaults.voiceOn, cloudVoice);
   const [summary, setSummary] = useState("");
 
@@ -187,10 +191,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   }
   function openTyping() {
     setTypeOpen(true);
-    window.setTimeout(() => {
-      heardBox.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-      heardBox.current?.focus({ preventScroll: true });
-    }, 60);
+    window.setTimeout(() => heardBox.current?.focus(), 60);
   }
   /** "Listo" in VoiceMode: stop listening, then (once the words are in) let Loro write it. */
   const [doneAsked, setDoneAsked] = useState(false);
@@ -565,64 +566,27 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     const hearingAnswer = answerSpeech.state === "listening";
     return (
       <>
-      <section className="home-talk">
-        <button type="button" className="talkcard" onClick={openVoice} disabled={speech.state === "unsupported"} data-testid="mic" aria-label={t.tapToTalk}>
-          <span className="tc-orb" aria-hidden="true"><span /><span /></span>
-          <h1>{t.speakPrompt}</h1>
-          <span className="tc-ex" key={exIndex}>{examples[exIndex]}</span>
-          <span className="tc-go">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" /></svg>
-            {speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}
+      <section className="chat-home" data-typing={typeOpen || undefined}>
+        <div className="ch-hello">
+          <span className="ch-mark" aria-hidden="true">
+            <video src="/brand/loro-hola.mp4" poster="/brand/loro-hola.jpg" autoPlay muted loop playsInline />
           </span>
-        </button>
-        <div className="quick">
-          {ai && (
-            <label className="qk">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
-              <span>{lang === "es" ? "Foto" : "Photo"}</span>
-              <input ref={photoInput} type="file" accept="image/*" multiple className="sr" aria-label={t.fromPhoto} onChange={(e) => readPhoto(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="photo-input" />
-            </label>
-          )}
-          {ai && (
-            <label className="qk">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h6" /></svg>
-              <span>{lang === "es" ? "Planos PDF" : "Plans PDF"}</span>
-              <input ref={plansInput} type="file" accept="application/pdf" className="sr" aria-label={lang === "es" ? "Desde los planos (PDF)" : "From the plans (PDF)"} onChange={(e) => readPlans(e.target.files)} disabled={busy} aria-busy={busy || undefined} data-testid="plans-input" />
-            </label>
-          )}
-          <button type="button" className="qk" onClick={openTyping} aria-expanded={typeOpen} data-testid="open-typing">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
-            <span>{lang === "es" ? "Escribir" : "Type"}</span>
-          </button>
-        </div>
-        <div className={`card stack type-box${typeOpen || transcript || photoNote || error ? " open" : ""}`} data-testid="type-box">
-          {!voiceOpen && (
-            <div className="kind-pick" role="group" aria-label={t.whatToMake}>
-              <div className="seg">
-                {([[null, t.makeAuto], ["invoice", t.makeInvoice], ["estimate", t.makeEstimate]] as const).map(([k, label]) => (
-                  <button key={label} type="button" aria-pressed={chosenKind === k} onClick={() => setChosenKind(k)}>{label}</button>
-                ))}
-              </div>
-              <span className="muted small" data-testid="kind-goes">
-                {!chosenKind
-                  ? lang === "es" ? "Una factura va a Facturas; un estimado, a Proyectos" : "An invoice goes to Invoices; an estimate, to Projects"
-                  : chosenKind === "invoice"
-                    ? lang === "es" ? "Va a Facturas y se cobra" : "It goes to Invoices, to be paid"
-                    : lang === "es" ? "Va a Proyectos: si el cliente acepta, se vuelve proyecto" : "It goes to Projects: if the client accepts, it becomes one"}
-              </span>
+          <h1>{t.speakPrompt}</h1>
+          <p>{lang === "es" ? "Dime el trabajo y te hago la factura o el estimado." : "Tell me the job and I'll write the invoice or estimate."}</p>
+          {!transcript && (
+            <div className="ch-ideas">
+              {examples.map((ex) => {
+                const plain = ex.replace(/[«»"“”]/g, "");
+                return (
+                  <button key={ex} type="button" className="ch-idea" onClick={() => { setTranscript(plain); openTyping(); }}>
+                    {plain}
+                  </button>
+                );
+              })}
             </div>
           )}
-          <div>
-            <label htmlFor="heard">{t.orType}</label>
-            <textarea
-              id="heard"
-              ref={heardBox}
-              value={transcript + (speech.interim && !voiceOpen ? ` ${speech.interim}` : "")}
-              onChange={(e) => setTranscript(e.target.value)}
-              placeholder={(chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample).replace(/^[^:]+:\s*/, "").replace(/[«»"“”]/g, "")}
-            />
-            <p className="muted small" style={{ margin: "6px 0 0" }}>{chosenKind === "estimate" ? t.speakExampleEstimate : t.speakExample}</p>
-          </div>
+        </div>
+        <div className="ch-dock">
           {photoNote && <p className={`note ${photoNote.kind === "bad" ? "bad" : ""}`} role="status" data-testid="photo-note">{photoNote.text}</p>}
           {!ai && (
             <p className="note warn">
@@ -632,14 +596,81 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
             </p>
           )}
           {error && !voiceOpen && <p className="note bad" role="alert">{error}</p>}
-          <div className="row">
-            <button className="btn primary grow" onClick={() => understand()} disabled={!ai || busy || transcript.trim().length < 3}>
-              {busy ? t.thinking : t.continue}
+          {plusOpen && (
+            <div className="ch-plus" data-testid="type-box">
+              <div className="kind-pick" role="group" aria-label={t.whatToMake}>
+                <div className="seg">
+                  {([[null, t.makeAuto], ["invoice", t.makeInvoice], ["estimate", t.makeEstimate]] as const).map(([k, label]) => (
+                    <button key={label} type="button" aria-pressed={chosenKind === k} onClick={() => { setChosenKind(k); setPlusOpen(false); }}>{label}</button>
+                  ))}
+                </div>
+                <span className="muted small" data-testid="kind-goes">
+                  {!chosenKind
+                    ? lang === "es" ? "Una factura va a Facturas; un estimado, a Proyectos" : "An invoice goes to Invoices; an estimate, to Projects"
+                    : chosenKind === "invoice"
+                      ? lang === "es" ? "Va a Facturas y se cobra" : "It goes to Invoices, to be paid"
+                      : lang === "es" ? "Va a Proyectos: si el cliente acepta, se vuelve proyecto" : "It goes to Projects: if the client accepts, it becomes one"}
+                </span>
+              </div>
+              <div className="ch-plus-row">
+                {ai && (
+                  <label className="qk" htmlFor="photo-in">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+                    <span>{lang === "es" ? "Foto" : "Photo"}</span>
+                  </label>
+                )}
+                {ai && (
+                  <label className="qk" htmlFor="plans-in">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h6" /></svg>
+                    <span>{lang === "es" ? "Planos PDF" : "Plans PDF"}</span>
+                  </label>
+                )}
+                <button type="button" className="qk" onClick={manual}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+                  <span>{lang === "es" ? "Escribir a mano" : "Type it myself"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+          {ai && <input id="photo-in" ref={photoInput} type="file" accept="image/*" multiple className="sr" aria-label={t.fromPhoto} onChange={(e) => { setPlusOpen(false); readPhoto(e.target.files); }} disabled={busy} data-testid="photo-input" />}
+          {ai && <input id="plans-in" ref={plansInput} type="file" accept="application/pdf" className="sr" aria-label={lang === "es" ? "Desde los planos (PDF)" : "From the plans (PDF)"} onChange={(e) => { setPlusOpen(false); readPlans(e.target.files); }} disabled={busy} data-testid="plans-input" />}
+          <div className="ch-box">
+            <button type="button" className="ch-ic" onClick={() => setPlusOpen((o) => !o)} aria-expanded={plusOpen} aria-label={lang === "es" ? "Más opciones" : "More options"} data-testid="open-typing">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             </button>
-            <button className="btn" onClick={manual}>
-              {lang === "es" ? "Escribir a mano" : "Type it myself"}
-            </button>
+            {chosenKind && !plusOpen && (
+              <button type="button" className="ch-kind" aria-pressed="true" aria-label={chosenKind === "invoice" ? t.makeInvoice : t.makeEstimate} title={lang === "es" ? "Quitar" : "Remove"} onClick={() => setChosenKind(null)}>
+                {chosenKind === "invoice" ? t.makeInvoice : t.makeEstimate}
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+              </button>
+            )}
+            <textarea
+              id="heard"
+              ref={heardBox}
+              rows={1}
+              aria-label={t.orType}
+              value={transcript + (speech.interim && !voiceOpen ? ` ${speech.interim}` : "")}
+              onChange={(e) => setTranscript(e.target.value)}
+              onFocus={() => setTypeOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(hover: hover)").matches && ai && !busy && transcript.trim().length >= 3) {
+                  e.preventDefault();
+                  understand();
+                }
+              }}
+              placeholder={chosenKind === "estimate" ? (lang === "es" ? "El trabajo para el estimado…" : "The job to estimate…") : chosenKind === "invoice" ? (lang === "es" ? "El trabajo para la factura…" : "The job to invoice…") : lang === "es" ? "Dile a Loro el trabajo…" : "Tell Loro about the job…"}
+            />
+            {transcript.trim().length > 0 ? (
+              <button type="button" className="ch-send" onClick={() => understand()} disabled={!ai || busy || transcript.trim().length < 3} aria-label={t.continue} aria-busy={busy || undefined}>
+                {busy ? <span className="ch-spin" aria-hidden="true" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>}
+              </button>
+            ) : (
+              <button type="button" className="ch-talk" onClick={openVoice} disabled={speech.state === "unsupported"} data-testid="mic" aria-label={speech.state === "unsupported" ? t.noVoice : speech.state === "denied" ? t.micDenied : t.tapToTalk}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10v4M10 6v12M14 8v8M18 10v4" /></svg>
+              </button>
+            )}
           </div>
+          <p className="ch-foot">{busy ? t.thinking : lang === "es" ? "Escribe o toca el botón para hablar con Loro" : "Type, or tap the button to talk with Loro"}</p>
         </div>
       </section>
       {voiceOpen && (
