@@ -26,6 +26,7 @@ export async function POST(req: Request) {
   } catch {
     return new Response("Bad request", { status: 400 });
   }
+  shortCodeNote(json);
   const msg = readInbound(json);
   // Delivery receipts and anything that isn't a message to Loro: nothing to do.
   if (!msg) return Response.json({ ok: true });
@@ -113,4 +114,17 @@ async function heardFrom(link: WaLink, msg: Inbound, reply: (b: string) => Promi
   }
   if (msg.media && !text) return null;
   return text;
+}
+
+/**
+ * A text from a short code (a 3–6 digit sender: Meta's WhatsApp sign-up code, a bank, a carrier) is
+ * never a contractor, so Loro doesn't answer it; it's written to the server log so the team can read
+ * a verification code sent to Loro's own number.
+ */
+function shortCodeNote(json: unknown): void {
+  const data = (json as { data?: { event_type?: string; payload?: { type?: string; from?: { phone_number?: string }; text?: string } } })?.data;
+  const p = data?.payload;
+  if (data?.event_type !== "message.received" || !/^(sms|mms)$/i.test(p?.type ?? "")) return;
+  const from = String(p?.from?.phone_number ?? "");
+  if (/^\+?\d{3,6}$/.test(from)) console.log("[sms from short code]", from, String(p?.text ?? "").slice(0, 300));
 }
