@@ -49,6 +49,17 @@ jobs:
             -archivePath $RUNNER_TEMP/Loro.xcarchive -destination 'generic/platform=iOS' \
             DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} archive
+      # The archive is unsigned, and an unsigned app carries no permissions, so Apple's signing below
+      # would leave push out. Stamp the app's permissions (App.entitlements) on it with a local
+      # signature; the export reads them from there and signs them in properly.
+      - name: Give the app its permissions
+        run: |
+          APP=$RUNNER_TEMP/Loro.xcarchive/Products/Applications/App.app
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - --timestamp=none {} \;
+          fi
+          codesign --force --sign - --timestamp=none --entitlements ios/App/App/App.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
       # Notifications only reach phones if the app carries Apple's push permission: sign a copy
       # here first and look inside it, before anything goes to TestFlight.
       - name: Push is in the build
