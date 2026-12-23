@@ -104,7 +104,7 @@ suite("WhatsApp", () => {
       const [r] = await flow.handleMessage(link, "Factura para Ana Ruiz, pintar la cocina 2200", { ai, base, today: "2026-12-18" });
       expect(r.body).toContain("Factura F-0001 — Ana Ruiz");
       expect(r.body).toContain("1. Enviar al cliente");
-      expect(r.mediaUrl).toMatch(/^https:\/\/loro\.test\/i\/[\w-]+\/pdf$/);
+      expect(r.mediaUrl).toMatch(/^https:\/\/loro\.test\/api\/whatsapp\/pdf\/[\w-]+\.[\w-]+$/);
       const [doc] = await db`select status, customer, total_cents, transcript from documents`;
       expect(doc).toMatchObject({ status: "draft", total_cents: "220000" });
       expect(doc.customer.phone).toBe("+17035550123"); // found in his clients

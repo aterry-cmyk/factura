@@ -19,9 +19,9 @@ test("kitchen photo → what Loro sees → questions with examples → the look 
   await shot.close();
 
   await signIn(page);
-  // The estimator lives in "Más" now.
-  await page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Más" }).click();
-  await page.getByRole("link", { name: /Estimador/ }).click();
+  // The estimator lives in the ☰ menu.
+  await page.getByTestId("open-drawer").click();
+  await page.getByTestId("drawer").getByRole("link", { name: "Estimador" }).click();
   await expect(page.getByRole("heading", { name: "Estimador con IA" })).toBeVisible();
   const next = page.getByTestId("est-next");
 

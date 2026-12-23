@@ -93,7 +93,13 @@ test("link a WhatsApp, make an invoice by voice note, and send it", async ({ pag
   expect(draft.body).toContain("1. Enviar al cliente");
   // The PDF follows the summary.
   const pdf = (await sentTo(request, ME)).slice(before).find((m) => m.doc);
-  expect(pdf?.doc).toMatch(/\/i\/[\w-]+\/pdf$/);
+  expect(pdf?.doc).toMatch(/\/api\/whatsapp\/pdf\/[\w-]+\.[\w-]+$/);
+  // The draft's PDF really opens (a draft isn't public, so this is a signed link of its own).
+  const file = await request.get(pdf!.doc!);
+  expect(file.status()).toBe(200);
+  expect(file.headers()["content-type"]).toBe("application/pdf");
+  expect((await file.body()).subarray(0, 4).toString()).toBe("%PDF");
+  expect((await request.get(pdf!.doc!.replace(/\.[\w-]+$/, ".forged"))).status()).toBe(404);
   // He talked, so Loro talks back: a voice note in Loro's voice, from a signed link Telnyx can fetch.
   let voice = "";
   await expect.poll(async () => {
@@ -116,6 +122,13 @@ test("link a WhatsApp, make an invoice by voice note, and send it", async ({ pag
   const s2 = db();
   expect((await s2`select count(*)::int as n from documents`)[0].n).toBe(1);
   await s2.end();
+
+  // "Send me the pdf" sends it again, it isn't read as a new job.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("Send me the pdf"));
+  const again = await nextReply(request, ME, before, /Aquí está el PDF de la factura F-0001/);
+  expect(again).toBeTruthy();
+  await expect.poll(async () => (await sentTo(request, ME)).slice(before).some((m) => m.doc?.includes("/api/whatsapp/pdf/"))).toBe(true);
 
   // "1": Juan hasn't agreed to WhatsApp from Loro's number; texts are connected, so it goes by text.
   before = (await sentTo(request, ME)).length;

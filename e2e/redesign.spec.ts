@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { db, resetDb, signIn, wizardSignup } from "./helpers";
 
 // The new Loro (Dec 22): the opening story, the step-by-step sign-up with a plan, Loro's first-time
-// guide, the four-tab menu with the microphone, "Más", and estimates living in Proyectos.
+// guide, the four icons at the bottom and the ☰ menu (like Claude's app), and estimates in Proyectos.
 test.describe.configure({ mode: "serial" });
 
 test("a new contractor sees the story, signs up step by step on the free plan and meets Loro's guide", async ({ browser }) => {
@@ -39,7 +39,7 @@ test("a new contractor sees the story, signs up step by step on the free plan an
   const tour = page.getByTestId("loro-tour");
   await expect(tour).toBeVisible();
   await expect(tour).toContainText("Soy Loro");
-  for (let i = 0; i < 5; i++) await tour.getByTestId("tour-next").click();
+  for (let i = 0; i < 6; i++) await tour.getByTestId("tour-next").click();
   // Asked for WhatsApp → the last stop offers to connect it.
   await expect(tour).toContainText("WhatsApp");
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/account/tour") && r.request().method() === "POST");
@@ -51,25 +51,49 @@ test("a new contractor sees the story, signs up step by step on the free plan an
   await ctx.close();
 });
 
-test("the menu has four places and the microphone; Más gathers the rest", async ({ page }) => {
+test("like Claude's app: four icons at the bottom, the rest in the ☰ menu", async ({ page }) => {
   await resetDb({ settings: { business_name: "Pintura Hernández" } });
+  await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   const rail = page.locator("nav.rail");
-  await expect(rail.locator("a")).toHaveCount(5);
-  await expect(rail.getByTestId("rail-mic")).toHaveAttribute("href", "/?talk=1");
-  await rail.getByRole("link", { name: "Más" }).click();
+  await expect(rail.locator("a")).toHaveCount(4);
+  for (const name of ["Loro", "Facturas", "Estimados", "Ajustes"]) await expect(rail.getByRole("link", { name, exact: true })).toBeVisible();
+  // No words under the icons.
+  await expect(rail).not.toContainText("Facturas");
+  await expect(rail.getByRole("link", { name: "Loro", exact: true })).toHaveAttribute("aria-current", "page");
+
+  await rail.getByRole("link", { name: "Estimados", exact: true }).click();
+  await expect(page).toHaveURL(/\/documents\?kind=estimate/);
+  await expect(rail.getByRole("link", { name: "Estimados", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(rail.getByRole("link", { name: "Facturas", exact: true })).not.toHaveAttribute("aria-current", "page");
+  await rail.getByRole("link", { name: "Facturas", exact: true }).click();
+  await expect(page).toHaveURL(/\/documents\?kind=invoice/);
+  await expect(rail.getByRole("link", { name: "Facturas", exact: true })).toHaveAttribute("aria-current", "page");
+
+  await rail.getByRole("link", { name: "Ajustes", exact: true }).click();
   await expect(page).toHaveURL(/\/more$/);
   await expect(page.getByTestId("more-plan")).toHaveText("Cortesía");
-  for (const name of ["Clientes", "Estimador", "Precios", "Equipo", "Ajustes del negocio", "Mi cuenta", "Voz de Loro"])
-    await expect(page.getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
-  await expect(rail.getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
-  // "Ver el recorrido" brings Loro's guide back on Home.
+  await expect(rail.getByRole("link", { name: "Ajustes", exact: true })).toHaveAttribute("aria-current", "page");
+  // "Ver el recorrido" brings Loro's guide back on Home; it points at each icon.
   await page.getByTestId("more-tour").click();
-  await expect(page.getByTestId("loro-tour")).toBeVisible();
-  await page.getByTestId("loro-tour").getByRole("button", { name: "Saltar" }).click();
+  const tour = page.getByTestId("loro-tour");
+  await expect(tour).toBeVisible();
+  await tour.getByTestId("tour-next").click();
+  await expect(tour).toContainText("me hablas o me escribes");
+  await tour.getByRole("button", { name: "Saltar" }).click();
 
-  // The microphone asks factura or estimado and says where each goes.
-  await rail.getByTestId("rail-mic").click();
+  // ☰: clients, projects, prices, estimator and settings.
+  await page.getByTestId("open-drawer").click();
+  const drawer = page.getByTestId("drawer");
+  for (const name of ["Clientes", "Proyectos", "Mis precios", "Estimador", "WhatsApp y mensajes", "La voz de Loro", "Mi cuenta"])
+    await expect(drawer.getByRole("link", { name })).toBeVisible();
+  await drawer.getByRole("link", { name: "Clientes" }).click();
+  await expect(page).toHaveURL(/\/clients$/);
+  await expect(page.getByTestId("drawer")).toHaveCount(0);
+
+  // Home's voice button asks factura or estimado and says where each goes.
+  await rail.getByRole("link", { name: "Loro", exact: true }).click();
+  await page.getByTestId("mic").click();
   await page.getByRole("button", { name: "Estimado", exact: true }).click();
   await expect(page.getByTestId("kind-goes")).toContainText("Va a Proyectos");
   await page.getByRole("button", { name: "Factura", exact: true }).click();

@@ -153,3 +153,10 @@ describe("Loro's texting number", () => {
     expect(smsLink("+16509124856", "LORO-ABC123")).toBe("sms:+16509124856?&body=LORO-ABC123");
   });
 });
+
+describe("asking for the PDF", () => {
+  it("reads 'send me the pdf' as the PDF, not as a new job", () => {
+    for (const t of ["Send me the pdf", "mándame el PDF", "el pdf otra vez", "PDF"]) expect(readChoice(t)).toBe("pdf");
+    expect(readChoice("Factura para Juan, pintura y el pdf de los planos de la casa grande")).toBeNull();
+  });
+});

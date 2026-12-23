@@ -5,7 +5,7 @@ import type { DocKind, Lang, LineItem } from "../types";
 // Everything Loro writes in a WhatsApp conversation, and how it reads short replies. Pure, so the
 // wording and the reading are tested without Telnyx or a database.
 
-export type Choice = "send" | "edit" | "cancel" | "yes" | "help" | "new" | null;
+export type Choice = "send" | "edit" | "cancel" | "yes" | "help" | "new" | "pdf" | null;
 
 const norm = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
@@ -13,6 +13,8 @@ const norm = (s: string) =>
 /** A short reply as a choice: "1", "enviar", "Send it", "sí"… Anything longer is his words, not a choice. */
 export function readChoice(text: string): Choice {
   const t = norm(text);
+  // "Mándame el PDF", "send me the pdf", "el pdf otra vez": the PDF of the draft (or the last one).
+  if (/\bpdf\b/.test(t) && t.split(" ").length <= 7) return "pdf";
   if (!t || t.split(" ").length > 4) return null;
   if (/^(1|enviar|enviala|envialo|mandala|mandalo|manda|envia|send|send it)$/.test(t)) return "send";
   if (/^(2|editar|edit|cambiar|change)$/.test(t)) return "edit";

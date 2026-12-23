@@ -73,7 +73,7 @@ test("lists every document with totals, search, filters, CSV and bulk actions", 
   await expect(page.getByTestId("doc-row")).toHaveCount(1);
   await expect(page.getByTestId("doc-row").getByText("Vencida")).toBeVisible();
   await page.getByRole("link", { name: "Todas", exact: true }).click();
-  await page.getByRole("link", { name: "Estimados", exact: true }).click();
+  await page.locator("main").getByRole("link", { name: "Estimados", exact: true }).last().click(); // the page's tab, not the bottom bar's icon
   await expect(page.getByTestId("doc-row")).toHaveCount(1);
   await expect(page.getByTestId("doc-row")).toHaveAttribute("data-number", "P-0001");
   await page.getByRole("link", { name: "Todo", exact: true }).click();

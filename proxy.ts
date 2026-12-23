@@ -14,6 +14,8 @@ const PUBLIC = [
   /^\/api\/whatsapp\/webhook$/,
   // Loro's voice notes: Telnyx fetches the audio; the link itself is signed and expires.
   /^\/api\/whatsapp\/say\/[\w.-]+$/,
+  // The PDF Loro sends to the owner's WhatsApp: signed for one document, expires in a day.
+  /^\/api\/whatsapp\/pdf\/[\w.-]+$/,
   /^\/brand\//,
 ];
 

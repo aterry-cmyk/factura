@@ -11,15 +11,15 @@ import type { Lang } from "@/lib/types";
 type Stop = { es: string; en: string; target?: string; cta?: { href: string; es: string; en: string } };
 
 function stopsFor(plan: PlanId, whatsapp: boolean): Stop[] {
+  void plan;
   const s: Stop[] = [
     { es: "¡Hola! Soy Loro. Te enseño la app en un minuto.", en: "Hi! I'm Loro. Let me show you around in a minute." },
-    { es: "Este es tu micrófono. Escoge factura o estimado, tócalo y dime el trabajo como se lo dirías a tu cliente.", en: "This is your microphone. Pick invoice or estimate, tap it and tell me the job the way you'd tell your client.", target: ".rail-mic" },
-    { es: "En Facturas ves lo que te deben y lo que ya cobraste.", en: "Invoices shows what you're owed and what's been paid.", target: '.rail a[href^="/documents"]' },
+    { es: "Aquí me hablas o me escribes el trabajo, como se lo dirías a tu cliente. Yo hago la factura o el estimado.", en: "Talk to me or type the job here, the way you'd tell your client. I write the invoice or the estimate.", target: '.rail a[data-tab="/"]' },
+    { es: "Facturas: lo que te deben y lo que ya cobraste.", en: "Invoices: what you're owed and what's been paid.", target: '.rail a[data-tab="invoices"]' },
+    { es: "Estimados: los que esperan respuesta de tu cliente.", en: "Estimates: the ones waiting for your client's answer.", target: '.rail a[data-tab="estimates"]' },
+    { es: "Ajustes: tu negocio, tu cuenta, WhatsApp y mi voz.", en: "Settings: your business, your account, WhatsApp and my voice.", target: '.rail a[data-tab="/more"]' },
+    { es: "Y en este menú están tus clientes, proyectos y precios.", en: "And this menu has your clients, projects and prices.", target: ".tb-burger" },
   ];
-  if (plan === "crm" || plan === "trial" || plan === "comped")
-    s.push({ es: "En Proyectos van tus estimados. Cuando el cliente acepta, se vuelve proyecto con sus pagos por etapas.", en: "Projects holds your estimates. When the client accepts, it becomes a project paid in stages.", target: '.rail a[href="/projects"]' });
-  else s.push({ es: "Tus estimados esperan respuesta en Proyectos.", en: "Your estimates wait for an answer in Projects.", target: '.rail a[href="/projects"]' });
-  s.push({ es: "En Más están tus clientes, precios, equipo y ajustes.", en: "More has your clients, prices, team and settings.", target: '.rail a[href="/more"]' });
   if (whatsapp)
     s.push({ es: "Pediste Loro en WhatsApp. Conéctalo cuando quieras en Ajustes.", en: "You asked for Loro on WhatsApp. Connect it whenever you like in Settings.", cta: { href: "/settings#whatsapp", es: "Conectar WhatsApp", en: "Connect WhatsApp" } });
   return s;

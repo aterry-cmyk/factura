@@ -10,6 +10,7 @@ import { catalog, createDocument, findCustomers, getDocument, getSettings, recor
 import type { Doc, Lang, Settings } from "../types";
 import { validateDraft } from "../validate";
 import type { WaLink } from "./links";
+import { pdfLink } from "./pdf-link";
 import { answerFor, contactIn, draftText, help, pricesText, questionText, readChoice, shareText, waMeLink } from "./text";
 
 // One WhatsApp conversation with a linked person. It runs the same reading as the app's microphone
@@ -84,6 +85,20 @@ export async function handleMessage(link: WaLink, heard: string | null, deps: Fl
     return [{ body: es(lang) ? "Listo, empecemos de nuevo. ¿Qué hacemos?" : "OK, starting over. What should we make?" }];
   }
 
+  // "Mándame el PDF": the draft waiting for him, else the last one he made.
+  if (choice === "pdf") {
+    const docId = st.step === "decide" || st.step === "contact" ? st.docId : await lastDocId(link.accountId);
+    const doc = docId ? await getDocument(link.accountId, docId) : null;
+    if (!doc) return [{ body: es(lang) ? "Todavía no tengo ninguna factura ni estimado tuyo. Dime cuál hacemos." : "I don't have any invoice or estimate of yours yet. Tell me what to make." }];
+    const what = doc.kind === "invoice" ? (es(lang) ? "la factura" : "invoice") : es(lang) ? "el estimado" : "estimate";
+    return [{
+      body: es(lang) ? `Aquí está el PDF de ${what} ${doc.number} para ${doc.customer.name}.` : `Here's the PDF of ${what} ${doc.number} for ${doc.customer.name}.`,
+      mediaUrl: pdfLink(deps.base ?? appBase(), doc),
+      fileName: `${doc.number}.pdf`,
+      say: es(lang) ? `Aquí tienes el PDF de ${what} ${doc.number}.` : `Here's the PDF of ${what} ${doc.number}.`,
+    }];
+  }
+
   // A draft waiting for his decision.
   if (st.step === "decide") {
     if (choice === "send") return sendDraft(link, settings, st.docId, deps);
@@ -141,6 +156,11 @@ export async function handleMessage(link: WaLink, heard: string | null, deps: Fl
   if (choice === "send" || choice === "yes" || choice === "cancel" || choice === "edit")
     return [{ body: es(lang) ? "No tengo nada pendiente. Dime qué factura o estimado quieres hacer." : "There's nothing waiting. Tell me what invoice or estimate to make." }];
   return understand(link, settings, text, undefined, deps);
+}
+
+async function lastDocId(accountId: string): Promise<string | null> {
+  const [r] = await sql()`select id from documents where account_id = ${accountId} and status <> 'void' order by created_at desc limit 1`;
+  return r ? (r.id as string) : null;
 }
 
 const editLink = (docId: string, deps: FlowDeps) => `${deps.base ?? appBase()}/documents/${docId}`;
@@ -228,7 +248,7 @@ async function makeDraft(link: WaLink, settings: Settings, p: ParsedRequest, tra
         { kind: doc.kind, number: doc.number, customerName: doc.customer.name, items: doc.items, totalCents: doc.totalCents, taxCents: doc.taxCents, link: editLink(doc.id, deps) },
         lang,
       ),
-      mediaUrl: `${publicUrl(doc, base)}/pdf`,
+      mediaUrl: pdfLink(base, doc),
       fileName: `${doc.number}.pdf`,
       say: spokenDraft({ kind: doc.kind, number: doc.number, customerName: doc.customer.name, totalCents: doc.totalCents }, lang),
     },

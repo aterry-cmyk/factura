@@ -1086,3 +1086,33 @@ html.voice-open, html.voice-open body { overflow: hidden; }
 .ch-kind { all: unset; box-sizing: border-box; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--sun) 22%, var(--card)); color: var(--ink); font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .ch-kind svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 .ch-kind:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+
+/* ---------- Navigation like Claude's app (Dec 23) ---------- */
+.rail a span { display: none; }
+.rail a { padding: 12px 0; }
+.tb-burger { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; color: inherit; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); flex: none; }
+.tb-burger:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+@media (max-width: 860px) {
+
+  .topbar .tb-brand { display: none; }
+  /* The bottom bar: four icons, the one you're on in a soft pill, like Claude. */
+  .rail { justify-content: space-evenly; align-items: center; padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .rail a { flex: none; width: 76px; max-width: none; height: 48px; padding: 0; display: grid; place-items: center; border-radius: 18px; color: var(--muted, #6b7a71); }
+  .rail a[aria-current="page"] { background: color-mix(in srgb, var(--ink) 9%, transparent) !important; color: var(--ink); }
+  .rail a[aria-current="page"]::before { display: none; }
+  .rail a svg { width: 25px; height: 25px; }
+}
+.drawer { position: fixed; inset: 0; z-index: 90; }
+.drawer-scrim { position: absolute; inset: 0; background: rgba(10, 20, 14, .38); animation: fade-in .2s ease-out both; }
+.drawer-panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(330px, 86vw); background: var(--card); color: var(--ink); display: flex; flex-direction: column; gap: 6px; padding: calc(14px + var(--safe-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)); box-shadow: 20px 0 40px rgba(0,0,0,.18); animation: drawer-in .26s cubic-bezier(.2,.9,.25,1) both; overflow-y: auto; }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+.drawer-head { display: flex; align-items: center; gap: 10px; padding: 4px 6px 10px; }
+.drawer-head b { flex: 1; font: 800 20px/1 var(--display); }
+.drawer-new { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--sun); color: #14261d; font-weight: 700; text-decoration: none; margin-bottom: 6px; }
+.drawer-list { list-style: none; margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
+.drawer-list a { display: flex; align-items: center; gap: 12px; padding: 12px 10px; border-radius: 12px; color: var(--ink); text-decoration: none; font-size: 16px; }
+.drawer-list a:hover, .drawer-list a[aria-current="page"] { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.drawer-list svg { color: var(--muted, #6b7a71); }
+.drawer-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 6px 0; border-top: 1px solid var(--line); }
+.avatar.small { width: 34px; height: 34px; font-size: 14px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card); flex: none; }
+@media (prefers-reduced-motion: reduce) { .drawer-panel, .drawer-scrim { animation: none; } }

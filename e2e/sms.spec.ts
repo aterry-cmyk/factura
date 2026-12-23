@@ -76,7 +76,7 @@ test("link a phone by text message, text Loro a job, get the draft back by text"
   const draft = await nextText(request, ME, before, /Factura F-0001 — Juan/);
   expect(draft.text).toContain("1. Enviar al cliente");
   // A text can't carry the PDF: its link is in the message.
-  expect(draft.text).toMatch(/\/i\/[\w-]+\/pdf/);
+  expect(draft.text).toMatch(/\/api\/whatsapp\/pdf\/[\w-]+\.[\w-]+/);
   expect((await textsTo(request, ME)).slice(before).some((m) => /^STOP/i.test(m.text) || /no te entend/i.test(m.text))).toBe(false);
 
   // A voice memo by text (MMS) is heard like a WhatsApp voice note.

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { DemoTour, TOUR_EVENT } from "./DemoTour";
 
@@ -31,7 +31,22 @@ const icon = {
   people: "M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0z M4 21a8 8 0 0 1 16 0 M19 8a3 3 0 1 1 0 .01",
   house: "M4 11 12 4l8 7v9h-5v-6H9v6H4z",
   more: "M5 12h.01 M12 12h.01 M19 12h.01",
+  chat: "M4 5.5h16v10H9l-5 4z",
+  estimate: "M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3",
+  burger: "M4 7h16 M4 12h16 M4 17h10",
+  close: "M6 6l12 12 M18 6 6 18",
+  plus: "M12 5v14 M5 12h14",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z",
+  voice: "M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3z M19 11a7 7 0 0 1-14 0 M12 18v3",
+  calc: "M6 3h12v18H6z M9 7h6 M9 11h.01 M12 11h.01 M15 11h.01 M9 15h.01 M12 15h.01 M15 15h.01",
 };
+
+/** Which list the Facturas page shows (?kind=estimate is Estimados), read where the URL lives. */
+function KindWatch({ onKind }: { onKind: (k: string | null) => void }) {
+  const kind = useSearchParams().get("kind");
+  useEffect(() => onKind(kind), [kind, onKind]);
+  return null;
+}
 function Icon({ d, filled }: { d: string; filled?: boolean }) {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -87,16 +102,22 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
   useEffect(() => {
     setPending(null);
   }, [path]);
+  const [kind, setKind] = useState<string | null>(null);
   const here = (p: string) => (pending ? pending === p : section(p)) ? "page" : undefined;
   const initial = (user.name || user.email).trim().charAt(0).toUpperCase();
   // Four places and the microphone in the middle. Everything else (clients, estimator, prices,
   // team, settings, account) lives in "Más". Estimates live with Projects; Facturas is invoices.
-  const more = ["/more", "/clients", "/estimator", "/prices", "/settings", "/account", "/admin"];
-  const section = (p: string) => (p === "/" ? path === "/" : p === "/more" ? more.some((m) => path.startsWith(m)) : path.startsWith(p));
+  const more = ["/more", "/settings", "/account", "/admin"];
+  const section = (p: string) =>
+    p === "/" ? path === "/"
+    : p === "invoices" ? path.startsWith("/documents") && kind !== "estimate"
+    : p === "estimates" ? path.startsWith("/documents") && kind === "estimate"
+    : p === "/more" ? more.some((m) => path.startsWith(m))
+    : path.startsWith(p);
   // On phones the bar says where you are: a greeting on Home, the page's name elsewhere.
   const first = (user.name || "").trim().split(/\s+/)[0];
   const titles: [string, string, string][] = [
-    ["/documents", "Facturas", "Invoices"], ["/projects/new", "Nuevo proyecto", "New project"], ["/projects", "Proyectos", "Projects"], ["/more", "Más", "More"],
+    ["/documents", kind === "estimate" ? "Estimados" : "Facturas", kind === "estimate" ? "Estimates" : "Invoices"], ["/projects/new", "Nuevo proyecto", "New project"], ["/projects", "Proyectos", "Projects"], ["/more", "Ajustes", "Settings"],
     ["/clients", "Clientes", "Clients"], ["/estimator", "Estimador", "Estimator"], ["/prices", "Precios", "Prices"],
     ["/settings", "Ajustes", "Settings"], ["/account", es ? "Mi cuenta" : "My account", "My account"], ["/admin", "Admin", "Admin"],
   ];
@@ -109,23 +130,45 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
     if (titled) document.documentElement.dataset.titled = "";
     else delete document.documentElement.dataset.titled;
   }, [titled]);
-  /** The microphone on Home opens listening right there; elsewhere it goes Home and opens it. */
-  function talk(e: React.MouseEvent) {
-    if (path !== "/") return;
-    e.preventDefault();
-    window.dispatchEvent(new Event("loro:talk"));
-  }
-  const rail: { href: string; match: string; label: string; d: string; mic?: boolean }[] = [
-    { href: "/", match: "/", label: es ? "Inicio" : "Home", d: icon.house },
-    { href: "/documents?kind=invoice", match: "/documents", label: es ? "Facturas" : "Invoices", d: icon.docs },
-    { href: "/?talk=1", match: "/?talk", label: es ? "Hablar" : "Talk", d: icon.home, mic: true },
-    { href: "/projects", match: "/projects", label: es ? "Proyectos" : "Projects", d: icon.projects },
-    { href: "/more", match: "/more", label: es ? "Más" : "More", d: icon.more },
+  // Like Claude's app: four icons at the bottom, no words (the first-time tour explains them), and
+  // everything else in the ☰ menu.
+  const rail: { href: string; match: string; label: string; d: string }[] = [
+    { href: "/", match: "/", label: es ? "Loro" : "Loro", d: icon.chat },
+    { href: "/documents?kind=invoice", match: "invoices", label: es ? "Facturas" : "Invoices", d: icon.docs },
+    { href: "/documents?kind=estimate", match: "estimates", label: es ? "Estimados" : "Estimates", d: icon.estimate },
+    { href: "/more", match: "/more", label: es ? "Ajustes" : "Settings", d: icon.settings },
+  ];
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => setDrawer(false), [path]);
+  useEffect(() => {
+    if (!drawer) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [drawer]);
+  const drawerLinks: { href: string; label: string; d: string; admin?: boolean }[][] = [
+    [
+      { href: "/clients", label: es ? "Clientes" : "Clients", d: icon.people },
+      { href: "/projects", label: es ? "Proyectos" : "Projects", d: icon.projects },
+      { href: "/prices", label: es ? "Mis precios" : "My prices", d: icon.tag },
+      { href: "/estimator", label: es ? "Estimador" : "Estimator", d: icon.calc },
+    ],
+    [
+      { href: "/settings#whatsapp", label: es ? "WhatsApp y mensajes" : "WhatsApp and texts", d: icon.phone },
+      { href: "/settings#voice", label: es ? "La voz de Loro" : "Loro's voice", d: icon.voice },
+      { href: "/settings", label: es ? "Ajustes del negocio" : "Business settings", d: icon.settings },
+      { href: "/account", label: es ? "Mi cuenta" : "My account", d: icon.user },
+      { href: "/admin", label: es ? "Admin" : "Admin", d: icon.admin, admin: true },
+    ],
   ];
 
   return (
     <>
+      <Suspense fallback={null}><KindWatch onKind={setKind} /></Suspense>
       <header className="topbar">
+        <button type="button" className="tb-burger" onClick={() => setDrawer(true)} aria-label={es ? "Menú" : "Menu"} aria-expanded={drawer} data-testid="open-drawer">
+          <Icon d={icon.burger} />
+        </button>
         <Link href="/" className="tb-brand" aria-label="Loro AI">
           <img src="/brand/loro-icon.svg" alt="" width={32} height={32} />
           <span>Loro AI</span>
@@ -168,19 +211,37 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
       </header>
       {DEMO && <Suspense fallback={null}><DemoTour lang={lang} /></Suspense>}
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
-        {rail.map((r) =>
-          r.mic ? (
-            <Link key={r.href} href={r.href} onClick={talk} className="rail-mic" aria-label={es ? "Hablar con Loro" : "Talk to Loro"} title={r.label} data-testid="rail-mic">
-              <Icon d={r.d} filled />
-            </Link>
-          ) : (
-            <Link key={r.href} href={r.href} aria-current={here(r.match)} title={r.label} onClick={() => setPending(r.match)}>
-              <Icon d={r.d} />
-              <span>{r.label}</span>
-            </Link>
-          ),
-        )}
+        {rail.map((r) => (
+          <Link key={r.match} href={r.href} aria-current={here(r.match)} aria-label={r.label} title={r.label} onClick={() => setPending(r.match)} data-tab={r.match}>
+            <Icon d={r.d} />
+          </Link>
+        ))}
       </nav>
+      {drawer && (
+        <div className="drawer" role="dialog" aria-modal="true" aria-label={es ? "Menú" : "Menu"} data-testid="drawer">
+          <div className="drawer-scrim" onClick={() => setDrawer(false)} aria-hidden="true" />
+          <aside className="drawer-panel">
+            <div className="drawer-head">
+              <img src="/brand/loro-icon.svg" alt="" width={30} height={30} />
+              <b>Loro AI</b>
+              <button type="button" className="tb-burger" onClick={() => setDrawer(false)} aria-label={es ? "Cerrar" : "Close"}><Icon d={icon.close} /></button>
+            </div>
+            <Link href="/" className="drawer-new"><Icon d={icon.plus} />{es ? "Nueva factura o estimado" : "New invoice or estimate"}</Link>
+            {drawerLinks.map((group, i) => (
+              <ul key={i} className="drawer-list">
+                {group.filter((l) => !l.admin || user.isAdmin).map((l) => (
+                  <li key={l.href}><Link href={l.href} aria-current={path === l.href.split("#")[0] && !l.href.includes("#") ? "page" : undefined}><Icon d={l.d} /><span>{l.label}</span></Link></li>
+                ))}
+              </ul>
+            ))}
+            <div className="drawer-foot">
+              <span className="avatar small" aria-hidden="true">{initial}</span>
+              <span className="grow ellipsis">{user.name || user.email}</span>
+              <button type="button" className="btn small ghost" onClick={switchLang} disabled={busy}>{es ? "English" : "Español"}</button>
+            </div>
+          </aside>
+        </div>
+      )}
     </>
   );
 }

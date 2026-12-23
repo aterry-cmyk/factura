@@ -191,7 +191,7 @@ test("the dashboard: KPIs, by age, donuts, to-dos, activity, periods and type ta
   // The period changes the period numbers and stays on the type tabs.
   await page.getByRole("link", { name: "Este año" }).click();
   await expect(page).toHaveURL(/period=year/);
-  await page.getByRole("link", { name: "Estimados", exact: true }).click();
+  await page.locator("main").getByRole("link", { name: "Estimados", exact: true }).last().click(); // the page's tab, not the bottom bar's icon
   await expect(page).toHaveURL(/kind=estimate.*period=year|period=year.*kind=estimate/);
   await expect(page.getByRole("heading", { name: "Tus estimados" })).toBeVisible();
 

@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
 test("a greeting is not a job: Loro says what it heard instead of opening a $0 invoice", async ({ page }) => {
   await signIn(page);
   await say(page, "Hola");
-  await page.getByTestId("rail-mic").click();
+  await page.getByTestId("mic").click();
   const vm = page.getByTestId("voice-mode");
   await expect(vm).toBeVisible();
   await expect(vm.getByRole("status")).toHaveText("Te escucho");
@@ -67,11 +67,12 @@ test("the job said out loud becomes an invoice to review", async ({ page }) => {
   await expect(page.getByLabel("Nombre del cliente")).toHaveValue("Juan");
 });
 
-test("from another page the microphone goes Home and opens listening; the keyboard button opens the typing box", async ({ page }) => {
+test("from another page the Loro icon goes Home, where the voice button opens listening; the keyboard button opens the typing box", async ({ page }) => {
   await signIn(page);
   await page.goto("/projects");
-  await page.getByTestId("rail-mic").click();
+  await page.locator("nav.rail").getByRole("link", { name: "Loro", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId("mic").click();
   const vm = page.getByTestId("voice-mode");
   await expect(vm).toBeVisible();
   await vm.getByRole("button", { name: "Escribir" }).click();
