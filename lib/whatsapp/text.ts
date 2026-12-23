@@ -106,3 +106,6 @@ export function contactIn(text: string): { phone: string; email: string } {
   const phone = digits.length === 10 ? `+1${digits}` : digits.length === 11 && digits.startsWith("1") ? `+${digits}` : "";
   return { phone, email };
 }
+
+/** sms: link that opens his text messages with the code written to Loro's number (iPhone and Android). */
+export const smsLink = (number: string, body: string): string => `sms:${number}?&body=${encodeURIComponent(body)}`;

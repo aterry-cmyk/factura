@@ -5,7 +5,7 @@ Status: [x] done · [ ] to do · (you) = needs Alvaro · (Meta) = waiting on Met
 ## A. Accounts and keys (Telnyx)
 Keys go in with one command: `bash scripts/set-secrets.sh` (hidden typing, each key tested, saved to Vercel, then a redeploy). Alvaro can't add settings himself, so Claude does every other step.
 Telnyx has no WhatsApp test number (Twilio's sandbox doesn't exist there), so the pilot runs on Loro's real WhatsApp number from day one. Because the contractors write to Loro first, Loro's replies to them are free-form and need no template; templates are only for Loro writing first to a client.
-- [ ] (you) OpenAI API key, for turning voice notes into text (gpt-4o-transcribe, about $0.006 a minute). Add it to the Vercel project `factura` as `OPENAI_API_KEY`.
+- [x] Voice notes to text: Azure Speech (already connected) does it since Dec 22, so no OpenAI key is needed. OpenAI is used instead only if `OPENAI_API_KEY` is ever added.
 - [ ] (you) A Telnyx number for Loro's WhatsApp, in the Telnyx account Kapstone uses or a new one. It can't already be on the WhatsApp app (an existing Telnyx voice/SMS number is fine if it isn't).
 - [ ] (you) Telnyx portal → Messaging → WhatsApp → connect a WhatsApp Business Account (Meta's sign-up inside Telnyx) and register that number.
 - [ ] (Meta) Approve the display name "Loro" on that number. Meta business verification raises the daily limits; it can follow.
@@ -15,7 +15,7 @@ Telnyx has no WhatsApp test number (Twilio's sandbox doesn't exist there), so th
 - [ ] (me) First real message from your WhatsApp to check the incoming message format Telnyx sends (its docs show two versions; Loro reads both).
 
 ## B. Voice in the app (server transcription)
-- [x] Record on the phone and send the audio to Loro's server instead of the browser's own recognition, when the OpenAI key is set. Works the same on iPhone and Android, Spanish, English and mixed.
+- [x] Dec 22: the app's microphone streams to Azure Speech (es-US / en-US), words appear as he talks, same on iPhone, Android and browsers. Falls back to the phone's own recognition if Azure can't start.
 - [x] Keep the browser's recognition as the fallback when no key is set (nothing faked).
 - [x] Settings → Connections shows whether transcription is connected.
 

@@ -1,9 +1,11 @@
-// Email through Resend and text messages through Twilio, both over their REST APIs (no SDKs).
-// Nothing is faked: without keys, the app says "setup needed" and never pretends it sent.
+// Email through Resend and text messages through Telnyx (Loro's own number) or Twilio, all over their
+// REST APIs (no SDKs). Nothing is faked: without keys, the app says "setup needed" and never pretends it sent.
+import { sendTelnyxSms, textingConfigured } from "./whatsapp/telnyx";
 
 export const emailConfigured = (): boolean => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
-export const smsConfigured = (): boolean =>
+const twilioConfigured = (): boolean =>
   Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM);
+export const smsConfigured = (): boolean => textingConfigured() || twilioConfigured();
 
 export type SendOutcome = { ok: true; id: string } | { ok: false; detail: string };
 
@@ -40,6 +42,8 @@ export async function sendEmail(msg: {
 }
 
 export async function sendSms(to: string, body: string): Promise<SendOutcome> {
+  // Loro's own number first: replies to his texts come from the number he wrote to.
+  if (textingConfigured()) return sendTelnyxSms(to, body);
   const sid = process.env.TWILIO_ACCOUNT_SID!;
   const base = process.env.TWILIO_API_URL || "https://api.twilio.com";
   const res = await fetch(`${base}/2010-04-01/Accounts/${sid}/Messages.json`, {

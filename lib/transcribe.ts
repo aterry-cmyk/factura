@@ -2,7 +2,13 @@
 // app's microphone and for WhatsApp voice notes. Without a key the app keeps the browser's own
 // recognition and WhatsApp asks for typed messages; nothing is faked.
 
+import { azureConfigured, azureTranscribe } from "@/lib/azure-speech";
+
+/** OpenAI's transcriber: the app's recorder uses it only when this key is there. */
 export const transcribeConfigured = (): boolean => Boolean(process.env.OPENAI_API_KEY);
+
+/** Voice notes (WhatsApp) can be turned into text: OpenAI when there's a key, else Azure Speech. */
+export const voiceNotesConfigured = (): boolean => transcribeConfigured() || azureConfigured();
 
 /** The model lives here only. gpt-4o-transcribe handles Spanish, English and both mixed. */
 export const TRANSCRIBE_MODEL = process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-transcribe";
@@ -51,11 +57,16 @@ export async function transcribe(
   contentType: string,
   opts: { lang?: "es" | "en"; hint?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<TranscribeOutcome> {
-  if (!transcribeConfigured()) return { ok: false, reason: "setup", detail: "OPENAI_API_KEY is not set" };
+  if (!voiceNotesConfigured()) return { ok: false, reason: "setup", detail: "neither OPENAI_API_KEY nor Azure Speech is set" };
   if (audio.byteLength > MAX_AUDIO_BYTES) return { ok: false, reason: "too_big", detail: `${audio.byteLength} bytes` };
   if (audio.byteLength < 200) return { ok: false, reason: "empty", detail: "no audio" };
   const ext = audioExtension(contentType);
   if (!ext) return { ok: false, reason: "not_audio", detail: contentType };
+  if (!transcribeConfigured()) {
+    const phrases = (opts.hint ?? "").split(/[.,]/).map((w) => w.trim()).filter((w) => w && w.length <= 50).slice(1);
+    const out = await azureTranscribe(audio, contentType, { phrases, fetchImpl: opts.fetchImpl });
+    return out.ok ? out : { ok: false, reason: out.empty ? "empty" : "failed", detail: out.detail };
+  }
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(audio)], { type: contentType.split(";")[0] }), `audio.${ext}`);
   form.append("model", TRANSCRIBE_MODEL);

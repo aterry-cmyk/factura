@@ -66,14 +66,14 @@ test("Settings shows Azure connected and lets him pick Loro's voice by ear, from
   await page.goto("/settings");
   await expect(page.getByText("Voz natural (Azure Speech)")).toBeVisible();
   const card = page.getByTestId("voice-settings");
-  await expect(card.getByTestId("voice-status")).toHaveText("Voz natural de México: Dalia. Suena igual en cualquier teléfono.");
+  await expect(card.getByTestId("voice-status")).toHaveText("Loro habla con la voz de Alonso (Latino de EE. UU. · tranquilo). Suena igual en cualquier teléfono.");
 
   // Only voices this Azure account has: the HD Ximena (listed), not Tristán (his region refuses it)
   // nor Renata (not on the list).
   const list = card.getByTestId("voice-list");
   await expect(list.getByRole("radio", { name: /Ximena/ })).toBeVisible();
   await expect(list.getByRole("radio", { name: /Ximena/ })).toContainText("HD");
-  await expect(list.getByRole("radio", { name: /Dalia/ })).toHaveAttribute("aria-checked", "true");
+  await expect(list.getByRole("radio", { name: /Alonso/ })).toHaveAttribute("aria-checked", "true");
   await expect(list.getByRole("radio", { name: /Tristán/ })).toHaveCount(0);
   await expect(list.getByRole("radio", { name: /Renata/ })).toHaveCount(0);
   await expect(list.getByRole("radio", { name: /Jenny/ })).toHaveCount(0); // English, and the app is in Spanish
@@ -82,7 +82,7 @@ test("Settings shows Azure connected and lets him pick Loro's voice by ear, from
   await list.getByRole("button", { name: "Escuchar a Jorge" }).click();
   await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("name='es-MX-JorgeNeural'");
   expect((await azureCalls(page)).at(-1)!.body).toContain("Hola, soy tu asistente de facturas.");
-  await expect(list.getByRole("radio", { name: /Dalia/ })).toHaveAttribute("aria-checked", "true");
+  await expect(list.getByRole("radio", { name: /Alonso/ })).toHaveAttribute("aria-checked", "true");
 
   // Picking one saves it, and Loro talks with it from then on.
   await list.getByRole("radio", { name: /Ximena/ }).click();
@@ -95,7 +95,7 @@ test("Settings shows Azure connected and lets him pick Loro's voice by ear, from
 
   expect(await post(page, "/api/settings", { voiceGender: "robot" })).toBe(400);
   expect(await post(page, "/api/settings", { voiceName: "es-XX-NobodyNeural" })).toBe(400);
-  // Back to the country's own voice.
+  // Back to Loro's own voice (Alonso).
   expect(await post(page, "/api/settings", { voiceName: null, country: "MX", voiceGender: "female" })).toBe(200);
 });
 
@@ -109,7 +109,7 @@ test("the summary is read in the natural voice with the amounts on screen; liste
   await expect.poll(async () => (await played(page)).length).toBe(1);
   const calls = await azureCalls(page);
   expect(calls.length).toBe(before + 1);
-  expect(calls.at(-1)!.body).toContain("name='es-MX-DaliaNeural'");
+  expect(calls.at(-1)!.body).toContain("name='es-US-AlonsoNeural'");
   expect(calls.at(-1)!.body).toContain("Una factura para Juan: Pintar la cocina, $2,200");
 
   await page.getByTestId("listen-again").click();
@@ -138,8 +138,15 @@ test("the speak endpoint needs the owner, takes no voice from the browser, and r
   expect(await post(page, "/api/speak", { text: "Hola <b>&</b>", voice: "en-US-GuyNeural" })).toBe(200);
   const body = (await azureCalls(page)).at(-1)!.body;
   expect((await azureCalls(page)).length).toBe(before + 1);
-  expect(body).toContain("name='es-MX-DaliaNeural'");
+  expect(body).toContain("name='es-US-AlonsoNeural'");
   expect(body).toContain("Hola &lt;b&gt;&amp;&lt;/b&gt;");
   expect(await post(page, "/api/speak", { text: "a".repeat(1501) })).toBe(400);
   expect(await post(page, "/api/speak", { text: "  " })).toBe(400);
+});
+
+test("listening through Azure needs the owner; when Azure won't give a token, the phone's own recognition takes over", async ({ page, request }) => {
+  expect((await request.post("/api/speech-token")).status()).toBe(401);
+  await signIn(page);
+  // The stand-in Azure gives no token here, so the page falls back to the browser's recognition.
+  expect(await post(page, "/api/speech-token", {})).toBe(502);
 });

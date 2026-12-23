@@ -68,7 +68,8 @@ export default defineConfig({
       url: "http://127.0.0.1:3101/forgot",
       timeout: 60_000,
       reuseExistingServer: false,
-      env: { ...env, APP_URL: "http://127.0.0.1:3101" },
+      // 3101 also has Loro's own texting number (Telnyx SMS); 3100 texts clients through Twilio.
+      env: { ...env, APP_URL: "http://127.0.0.1:3101", TELNYX_SMS_NUMBER: "+16505550100" },
     },
   ],
 });

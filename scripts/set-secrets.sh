@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Loro's keys for voice notes and WhatsApp. Asks for each one (typing hidden), tests it, saves it to the
+# Loro's Telnyx key (texts and WhatsApp on Loro's number). Asks for each one (typing hidden), tests it, saves it to the
 # Vercel project "factura" (production) and redeploys. Nothing is printed or written to disk.
 # Press Enter to skip one you don't have yet; run it again later for the rest.
 set -uo pipefail
@@ -35,10 +35,8 @@ ask() {
   vercel env rm "$name" production --yes --scope "$SCOPE" >/dev/null 2>&1
   if printf '%s' "$value" | vercel env add "$name" production --scope "$SCOPE" >/dev/null 2>&1; then echo "  ✓ saved"; SAVED=1; else echo "  ✗ couldn't save it (is the Vercel CLI signed in?)"; fi
 }
-ask OPENAI_API_KEY         "platform.openai.com → API keys → Create new secret key (starts with sk-)"
+# Loro's number (+1 650 912 4856) and Telnyx's public key are already saved; voice notes use Azure.
 ask TELNYX_API_KEY         "Telnyx portal → Account Settings → API Keys → Create API Key (starts with KEY)"
-ask TELNYX_PUBLIC_KEY      "Telnyx portal → Account Settings → Keys & Credentials → Public Key"
-ask TELNYX_WHATSAPP_NUMBER "Loro's WhatsApp number in Telnyx, as +1XXXXXXXXXX"
 if [ "$SAVED" = 1 ]; then
   echo; echo "Redeploying Loro…"
   vercel deploy --prod --yes --scope "$SCOPE" >/dev/null 2>&1 && echo "✓ Live at https://factura-eight.vercel.app" || echo "✗ Redeploy failed; tell Claude."

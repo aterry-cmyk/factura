@@ -247,7 +247,7 @@ const es = {
   voiceWho: "¿Qué voz prefieres?",
   voiceFemale: "Mujer",
   voiceMale: "Hombre",
-  voiceAzure: (place: string, name: string) => `Voz natural de ${place}: ${name}. Suena igual en cualquier teléfono.`,
+  voiceAzure: (name: string, about: string) => `Loro habla con la voz de ${name}${about ? ` (${about})` : ""}. Suena igual en cualquier teléfono.`,
   errorGeneric: "Algo salió mal. Inténtalo otra vez.",
 };
 
@@ -491,7 +491,7 @@ const en: Dict = {
   voiceWho: "Which voice do you prefer?",
   voiceFemale: "Woman",
   voiceMale: "Man",
-  voiceAzure: (place: string, name: string) => `Natural voice from ${place}: ${name}. It sounds the same on any phone.`,
+  voiceAzure: (name: string, about: string) => `Loro speaks with ${name}'s voice${about ? ` (${about})` : ""}. It sounds the same on any phone.`,
   errorGeneric: "Something went wrong. Please try again.",
 };
 

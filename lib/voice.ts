@@ -60,12 +60,17 @@ export type VoiceGender = "female" | "male";
 export const isGender = (g: unknown): g is VoiceGender => g === "female" || g === "male";
 
 /** The Azure voice for the owner's country and choice; the app in English uses a US English voice. */
+/** Loro's voice in Spanish when nobody picked another one. */
+export const LORO_SPANISH_VOICE = { name: "es-US-AlonsoNeural", locale: "es-US" } as const;
+
 export function azureVoiceFor(country: string, lang: Lang, gender: VoiceGender, picked?: string | null): { name: string; locale: string } {
   const chosen = voiceChoice(picked);
   if (chosen && chosen.locale.startsWith(lang)) return { name: chosen.name, locale: chosen.locale };
   if (lang === "en") return { name: ENGLISH_AZURE[gender], locale: "en-US" };
-  const c = COUNTRIES.find((x) => x.code === country) ?? COUNTRIES[0];
-  return { name: c.azure[gender], locale: c.locale };
+  // Loro's own voice: US Latino and natural, whatever the country (Alvaro's choice, Dec 2026).
+  // Another voice is picked in Settings, never from the country.
+  void country;
+  return { ...LORO_SPANISH_VOICE };
 }
 
 /** "es-MX-DaliaNeural" → "Dalia"; a voice from the list by its label. */

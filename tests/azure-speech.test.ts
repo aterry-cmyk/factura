@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { availableVoices, azureConfigured, MAX_SPEAK_CHARS, resetAvailableVoices, ssml, synthesize } from "@/lib/azure-speech";
+import { availableVoices, azureConfigured, azureTranscribe, issueSpeechToken, MAX_SPEAK_CHARS, resetAvailableVoices, ssml, synthesize } from "@/lib/azure-speech";
 import { azureVoiceFor, azureVoiceLabel, COUNTRIES, VOICE_CHOICES, voiceChoicesFor } from "@/lib/voice";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -8,28 +8,27 @@ describe("Azure voices", () => {
   it("every country has a woman's and a man's natural voice in its own Spanish", () => {
     for (const c of COUNTRIES) {
       for (const g of ["female", "male"] as const) {
-        const v = azureVoiceFor(c.code, "es", g);
-        expect(v.locale).toBe(c.locale);
-        expect(v.name).toMatch(new RegExp(`^${c.locale}-[A-Z][a-z]+Neural$`));
+        expect(c.azure[g]).toMatch(new RegExp(`^${c.locale}-[A-Z][a-z]+Neural$`));
       }
       expect(c.azure.female).not.toBe(c.azure.male);
     }
   });
 
   it("picks by country and choice, English for the app in English, US Spanish for an unknown country", () => {
-    expect(azureVoiceFor("MX", "es", "female")).toEqual({ name: "es-MX-DaliaNeural", locale: "es-MX" });
-    expect(azureVoiceFor("PR", "es", "male")).toEqual({ name: "es-PR-VictorNeural", locale: "es-PR" });
+    // Loro speaks as Alonso (US Latino) in Spanish unless another voice was picked, whatever the country.
+    expect(azureVoiceFor("MX", "es", "female")).toEqual({ name: "es-US-AlonsoNeural", locale: "es-US" });
+    expect(azureVoiceFor("PR", "es", "male")).toEqual({ name: "es-US-AlonsoNeural", locale: "es-US" });
     expect(azureVoiceFor("MX", "en", "male")).toEqual({ name: "en-US-GuyNeural", locale: "en-US" });
-    expect(azureVoiceFor("ZZ", "es", "female").name).toBe("es-US-PalomaNeural");
+    expect(azureVoiceFor("ZZ", "es", "female").name).toBe("es-US-AlonsoNeural");
     expect(azureVoiceLabel("es-CO-SalomeNeural")).toBe("Salomé");
     expect(azureVoiceLabel("es-PR-KarinaNeural")).toBe("Karina");
   });
 
   it("uses the voice he picked when it's on the list and in the app's language, else the country's", () => {
     expect(azureVoiceFor("PE", "es", "female", "es-MX-Ximena:DragonHDLatestNeural")).toEqual({ name: "es-MX-Ximena:DragonHDLatestNeural", locale: "es-MX" });
-    expect(azureVoiceFor("PE", "es", "female", "en-US-GuyNeural")).toEqual({ name: "es-PE-CamilaNeural", locale: "es-PE" });
-    expect(azureVoiceFor("PE", "es", "male", "made-up")).toEqual({ name: "es-PE-AlexNeural", locale: "es-PE" });
-    expect(azureVoiceFor("PE", "es", "male", "")).toEqual({ name: "es-PE-AlexNeural", locale: "es-PE" });
+    expect(azureVoiceFor("PE", "es", "female", "en-US-GuyNeural")).toEqual({ name: "es-US-AlonsoNeural", locale: "es-US" });
+    expect(azureVoiceFor("PE", "es", "male", "made-up")).toEqual({ name: "es-US-AlonsoNeural", locale: "es-US" });
+    expect(azureVoiceFor("PE", "es", "male", "")).toEqual({ name: "es-US-AlonsoNeural", locale: "es-US" });
   });
 
   it("offers Spanish voices in Spanish and English ones in English, with a label and a description each", () => {
@@ -127,5 +126,38 @@ describe("synthesize", () => {
       throw new Error("ENOTFOUND");
     }) as unknown as typeof fetch;
     expect(await synthesize("x", voice, down)).toEqual({ ok: false, status: 0, detail: "Azure Speech unreachable: ENOTFOUND" });
+  });
+});
+
+describe("Azure listening", () => {
+  it("gives the phone a short token, never the key", async () => {
+    vi.stubEnv("AZURE_SPEECH_KEY", "secret");
+    vi.stubEnv("AZURE_SPEECH_REGION", "eastus");
+    vi.stubEnv("AZURE_SPEECH_URL", "");
+    const fetchImpl = vi.fn(async () => new Response("tok-123", { status: 200 }));
+    expect(await issueSpeechToken(fetchImpl as unknown as typeof fetch)).toEqual({ ok: true, token: "tok-123", region: "eastus" });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://eastus.api.cognitive.microsoft.com/sts/v1.0/issueToken");
+    expect((init.headers as Record<string, string>)["Ocp-Apim-Subscription-Key"]).toBe("secret");
+    const refused = vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+    expect(await issueSpeechToken(refused)).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("turns a voice note into text in Spanish or English, with his words as hints", async () => {
+    vi.stubEnv("AZURE_SPEECH_KEY", "secret");
+    vi.stubEnv("AZURE_SPEECH_REGION", "eastus");
+    vi.stubEnv("AZURE_SPEECH_URL", "");
+    const fetchImpl = vi.fn(async () =>
+      Response.json({ durationMilliseconds: 4200, combinedPhrases: [{ text: "Factura para Juan, pinté la cocina, 2200." }] }),
+    );
+    const out = await azureTranscribe(new Uint8Array(500), "audio/ogg; codecs=opus", { phrases: ["drywall", "Juan Pérez"], fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(out).toEqual({ ok: true, text: "Factura para Juan, pinté la cocina, 2200.", seconds: 4 });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://eastus.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=2024-11-15");
+    const def = JSON.parse(String((init.body as FormData).get("definition")));
+    expect(def.locales).toEqual(["es-US", "en-US"]);
+    expect(def.phraseList.phrases).toEqual(["drywall", "Juan Pérez"]);
+    const silent = vi.fn(async () => Response.json({ combinedPhrases: [] })) as unknown as typeof fetch;
+    expect(await azureTranscribe(new Uint8Array(500), "audio/ogg", { fetchImpl: silent })).toMatchObject({ ok: false, empty: true });
   });
 });

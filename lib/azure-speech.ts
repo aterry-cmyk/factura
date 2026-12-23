@@ -79,3 +79,68 @@ export async function availableVoices(candidates: string[], fetchImpl: typeof fe
 export const resetAvailableVoices = () => {
   available = null;
 };
+
+/**
+ * Where Azure's speech-to-text lives for this account: the region's own address, or the test
+ * stand-in when AZURE_SPEECH_URL is set (then everything goes to one place).
+ */
+const sttBase = () => process.env.AZURE_SPEECH_URL || `https://${process.env.AZURE_SPEECH_REGION}.api.cognitive.microsoft.com`;
+
+export type TokenOutcome = { ok: true; token: string; region: string } | { ok: false; status: number; detail: string };
+
+/**
+ * A 10-minute token for the app's microphone to talk to Azure directly. The key itself never leaves
+ * the server; the token only lets the phone turn speech into text for a few minutes.
+ */
+export async function issueSpeechToken(fetchImpl: typeof fetch = fetch): Promise<TokenOutcome> {
+  try {
+    const res = await fetchImpl(`${sttBase()}/sts/v1.0/issueToken`, {
+      method: "POST",
+      headers: { "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY!, "Content-Length": "0" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    const token = res.ok ? (await res.text()).trim() : "";
+    if (!token) return { ok: false, status: res.status, detail: `Azure token ${res.status}` };
+    return { ok: true, token, region: process.env.AZURE_SPEECH_REGION! };
+  } catch (err) {
+    return { ok: false, status: 0, detail: `Azure token unreachable: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/** Spanish and English both: contractors mix them. US Spanish understands every Latin accent. */
+export const LISTEN_LOCALES = ["es-US", "en-US"];
+
+export type HeardOutcome = { ok: true; text: string; seconds: number } | { ok: false; empty: boolean; detail: string };
+
+/**
+ * A recording (a WhatsApp voice note, the app's recorder) to text with Azure's fast transcription.
+ * Words from his catalog and clients go in as a phrase list so they come out spelled right.
+ */
+export async function azureTranscribe(
+  audio: Uint8Array,
+  contentType: string,
+  opts: { phrases?: string[]; fetchImpl?: typeof fetch } = {},
+): Promise<HeardOutcome> {
+  const form = new FormData();
+  form.append("audio", new Blob([new Uint8Array(audio)], { type: contentType.split(";")[0] }), "audio");
+  const phrases = (opts.phrases ?? []).slice(0, 40);
+  form.append(
+    "definition",
+    JSON.stringify({ locales: LISTEN_LOCALES, profanityFilterMode: "None", ...(phrases.length ? { phraseList: { phrases } } : {}) }),
+  );
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(`${sttBase()}/speechtotext/transcriptions:transcribe?api-version=2024-11-15`, {
+      method: "POST",
+      headers: { "Ocp-Apim-Subscription-Key": process.env.AZURE_SPEECH_KEY! },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { durationMilliseconds?: number; combinedPhrases?: { text?: string }[]; message?: string; error?: { message?: string } };
+    if (!res.ok) return { ok: false, empty: false, detail: `Azure STT ${res.status}: ${json.error?.message ?? json.message ?? "error"}` };
+    const text = (json.combinedPhrases ?? []).map((p) => p.text ?? "").join(" ").replace(/\s+/g, " ").trim();
+    if (!text) return { ok: false, empty: true, detail: "nothing heard" };
+    return { ok: true, text, seconds: Math.max(1, Math.round((json.durationMilliseconds ?? audio.byteLength / 16) / 1000)) };
+  } catch (err) {
+    return { ok: false, empty: false, detail: `Azure STT unreachable: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}

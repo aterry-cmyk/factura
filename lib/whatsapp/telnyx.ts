@@ -10,6 +10,39 @@ export const whatsappConfigured = (): boolean =>
 /** Loro's WhatsApp number as +1…, for wa.me links. */
 export const loroNumber = (): string => process.env.TELNYX_WHATSAPP_NUMBER ?? "";
 
+/** Telnyx keys are in (the webhook can be trusted and messages sent), whatever the channel. */
+export const telnyxConfigured = (): boolean => Boolean(process.env.TELNYX_API_KEY && process.env.TELNYX_PUBLIC_KEY);
+
+/** Loro's texting number (SMS) as +1…: the same number contractors text, and the one clients get texts from. */
+export const smsNumber = (): string => (/^\+[1-9]\d{7,14}$/.test(process.env.TELNYX_SMS_NUMBER ?? "") ? process.env.TELNYX_SMS_NUMBER! : "");
+
+/** Texting through Telnyx is ready: keys plus Loro's SMS number. */
+export const textingConfigured = (): boolean => telnyxConfigured() && Boolean(smsNumber());
+
+/** Words the carriers handle themselves (Telnyx answers them from the messaging profile): Loro stays out. */
+export const isCarrierKeyword = (text: string): boolean =>
+  /^(stop|stopall|unsubscribe|cancel|end|quit|start|unstop|yes|help|info|alto|parar|ayuda)$/i.test(text.trim());
+
+/** One text message from Loro's number. Telnyx splits long ones; we keep them under ten parts. */
+export async function sendTelnyxSms(to: string, body: string): Promise<{ ok: true; id: string } | { ok: false; detail: string }> {
+  try {
+    const res = await fetch(`${apiBase()}/v2/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: smsNumber(), to, text: body.replace(/\*([^*\n]+)\*/g, "$1").slice(0, 1500) }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = (await res.json().catch(() => ({}))) as { data?: { id?: string }; errors?: { code?: string; title?: string; detail?: string }[] };
+    if (!res.ok) {
+      const e = json.errors?.[0];
+      return { ok: false, detail: `Telnyx SMS ${res.status}${e?.code ? ` (${e.code})` : ""}: ${e?.detail ?? e?.title ?? "error"}` };
+    }
+    return { ok: true, id: json.data?.id ?? "" };
+  } catch (err) {
+    return { ok: false, detail: `Telnyx unreachable: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
 const apiBase = () => process.env.TELNYX_API_BASE || "https://api.telnyx.com";
 
 // ---- Webhooks: Telnyx signs "<timestamp>|<raw body>" with Ed25519 ----
@@ -39,6 +72,8 @@ export interface InboundMedia {
 }
 export interface Inbound {
   eventId: string;
+  /** How he wrote to Loro: WhatsApp or a plain text message. Loro answers the same way. */
+  channel: "whatsapp" | "sms";
   from: string;
   text: string;
   media: InboundMedia | null;
@@ -63,13 +98,21 @@ export function readInbound(json: unknown): Inbound | null {
   const eventId = str(data.id);
   if (!from || !eventId) return null;
   const text = (str(obj(body.text).body) || str(p.text)).trim();
-  const kind = str(body.type);
+  const channel = /^(sms|mms)$/i.test(str(p.type)) ? "sms" : "whatsapp";
   let media: InboundMedia | null = null;
-  if (["audio", "voice", "image", "document", "video"].includes(kind)) {
-    const m = obj(body[kind]);
-    media = { kind, url: str(m.url), id: str(m.id), mimeType: str(m.mime_type) };
+  if (channel === "sms") {
+    // A text message: an MMS may carry a voice memo (iPhone "audio message") or a photo.
+    const m = obj(Array.isArray(p.media) ? p.media[0] : null);
+    const type = str(m.content_type);
+    if (str(m.url)) media = { kind: type.startsWith("audio/") ? "audio" : type.startsWith("image/") ? "image" : "document", url: str(m.url), id: "", mimeType: type };
+  } else {
+    const kind = str(body.type);
+    if (["audio", "voice", "image", "document", "video"].includes(kind)) {
+      const m = obj(body[kind]);
+      media = { kind, url: str(m.url), id: str(m.id), mimeType: str(m.mime_type) };
+    }
   }
-  return { eventId: eventId.slice(0, 120), from, text, media };
+  return { eventId: eventId.slice(0, 120), channel, from, text, media };
 }
 
 // ---- Sending ----

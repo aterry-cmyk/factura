@@ -54,6 +54,13 @@ export function nativeLocale(locale: string, platform: string | undefined): stri
   return "es-US";
 }
 
+/** What we use of Azure's speech kit, loaded only when he taps the microphone. */
+type AzureRun = { stop(): void; done: boolean };
+const hasMic = () => typeof window !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+
+/** Azure listens in US Spanish (it understands every Latin accent) or US English. */
+export const azureListenLocale = (locale: string): string => (locale.startsWith("es") ? "es-US" : "en-US");
+
 /** The phone's recorder, for server transcription (lib/transcribe.ts). */
 function recorderSupported(): boolean {
   return typeof window !== "undefined" && typeof window.MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -65,7 +72,7 @@ function recorderSupported(): boolean {
  * records until he taps stop, the audio goes to /api/transcribe and the text comes back whole.
  * Without it, the browser's own recognition is used, as before.
  */
-export function useSpeech(locale: string, onFinal: (text: string) => void, cloud = false) {
+export function useSpeech(locale: string, onFinal: (text: string) => void, cloud = false, azure = false) {
   const [state, setState] = useState<SpeechState>("idle");
   const [interim, setInterim] = useState("");
   /** True when the words show up while he talks (so Loro can tell when he's finished). */
@@ -77,14 +84,18 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
   }, [onFinal]);
   const media = useRef<MediaRecorder | null>(null);
   const nat = useRef<{ heard: string; done: boolean; subs: { remove(): void }[] } | null>(null);
+  const az = useRef<AzureRun | null>(null);
+  /** Bumped by stop(): an Azure start still waiting for its token gives up. */
+  const azTry = useRef(0);
   useEffect(() => {
-    if (native()) return; // the app's own recognition is there
+    if (native() || (azure && hasMic())) return; // the app's own recognition, or Azure, is there
     if (cloud ? !recorderSupported() && !ctor() : !ctor()) setState("unsupported");
     return () => {
       rec.current?.stop();
       if (media.current?.state === "recording") media.current.stop();
     };
-  }, [cloud]);
+  }, [cloud, azure]);
+  useEffect(() => () => az.current?.stop(), []);
 
   const record = useCallback(async () => {
     let stream: MediaStream;
@@ -184,18 +195,114 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     }
   }, []);
 
-  const start = useCallback(() => {
-    const sr = native();
-    if (sr) {
-      setStreams(true);
-      return void listenNative(sr, locale);
+  /**
+   * Azure streams his words as he talks: the same on iPhone, Android and every browser, and much
+   * better at Latin accents and Spanglish than the phone's own. Returns false when Azure can't be
+   * reached (no token, no microphone), so the phone's own recognition takes over.
+   */
+  const listenAzure = useCallback(async (lang: string, fallBack: () => void): Promise<boolean> => {
+    setStreams(true);
+    setState("listening");
+    const mine = ++azTry.current;
+    const gaveUp = () => {
+      if (azTry.current === mine) return false;
+      setState((st) => (st === "listening" ? "idle" : st));
+      return true;
+    };
+    const [tok, sdk] = await Promise.all([
+      fetch("/api/speech-token", { method: "POST" })
+        .then((r) => (r.ok ? (r.json() as Promise<{ token?: string; region?: string }>) : null))
+        .catch(() => null),
+      import("microsoft-cognitiveservices-speech-sdk").catch(() => null),
+    ]);
+    if (gaveUp()) return true;
+    if (!tok?.token || !tok.region || !sdk) return false;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (err) {
+      if ((err as { name?: string })?.name === "NotAllowedError" && !native()) {
+        setState("denied");
+        return true;
+      }
+      return false;
     }
-    const recorder = cloud && recorderSupported();
-    setStreams(!recorder);
-    return recorder ? void record() : begin(locale);
-  }, [begin, record, listenNative, cloud, locale]);
+    if (gaveUp()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return true;
+    }
+    const cfg = sdk.SpeechConfig.fromAuthorizationToken(tok.token, tok.region);
+    cfg.speechRecognitionLanguage = azureListenLocale(lang);
+    // He pauses to think between items: don't cut a sentence in two on a short breath.
+    cfg.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "900");
+    const r = new sdk.SpeechRecognizer(cfg, sdk.AudioConfig.fromStreamInput(stream));
+    const run: AzureRun = {
+      done: false,
+      stop: () => {
+        userStopped = true;
+        if (run.done) return;
+        r.stopContinuousRecognitionAsync(finish, finish);
+      },
+    };
+    function finish() {
+      if (run.done) return;
+      run.done = true;
+      try { r.close(); } catch { /* already closed */ }
+      stream.getTracks().forEach((t) => t.stop());
+      if (az.current === run) az.current = null;
+      setInterim("");
+      setState((s) => (s === "listening" ? "idle" : s));
+    }
+    r.recognizing = (_s, e) => {
+      heardAny = true;
+      if (!run.done) setInterim(e.result.text);
+    };
+    r.recognized = (_s, e) => {
+      if (e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text.trim()) {
+        setInterim("");
+        final.current(e.result.text.trim());
+      }
+    };
+    let heardAny = false;
+    let userStopped = false;
+    r.canceled = (_s, e) => {
+      const broke = e.reason === sdk.CancellationReason.Error && !heardAny && !userStopped && !run.done;
+      finish();
+      // Azure couldn't hold the line (blocked network, bad token) before hearing a word: the phone's
+      // own recognition takes over rather than leaving him talking to nothing.
+      if (broke && az.current === null && azTry.current === mine) fallBack();
+    };
+    r.sessionStopped = () => finish();
+    az.current = run;
+    r.startContinuousRecognitionAsync(
+      () => {},
+      () => {
+        finish();
+        if (!userStopped && azTry.current === mine) fallBack();
+      },
+    );
+    return true;
+  }, []);
+
+  const start = useCallback(() => {
+    const before = () => {
+      const sr = native();
+      if (sr) {
+        setStreams(true);
+        return void listenNative(sr, locale);
+      }
+      const recorder = cloud && recorderSupported();
+      setStreams(!recorder);
+      return recorder ? void record() : begin(locale);
+    };
+    if (!azure || !hasMic()) return before();
+    // Azure couldn't start (no token, no microphone): the way it listened before.
+    void listenAzure(locale, before).then((ok) => (ok ? undefined : before()));
+  }, [begin, record, listenNative, listenAzure, cloud, azure, locale]);
 
   const stop = useCallback(() => {
+    azTry.current++;
+    if (az.current) return az.current.stop();
     const sr = native();
     if (sr && nat.current) {
       const run = nat.current;

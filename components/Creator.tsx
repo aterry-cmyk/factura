@@ -126,7 +126,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     else setTranscript(add);
   }, []);
   const locale = localeFor(defaults.country, lang);
-  const speech = useSpeech(locale, appendHeard, cloudEars);
+  const speech = useSpeech(locale, appendHeard, cloudEars, cloudVoice);
   // The box grows with what's written, like a chat box, up to a few lines.
   useEffect(() => {
     const el = heardBox.current;
@@ -264,7 +264,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     if (stage !== "speak") setVoiceOpen(false);
   }, [stage]);
 
-  const answerSpeech = useSpeech(locale, useCallback((text: string) => setDraftAnswer((d) => (d ? `${d} ${text}` : text)), []), cloudEars);
+  const answerSpeech = useSpeech(locale, useCallback((text: string) => setDraftAnswer((d) => (d ? `${d} ${text}` : text)), []), cloudEars, cloudVoice);
 
   async function parse(withAnswers?: { question: string; answer: string }[]): Promise<Parsed | null> {
     setBusy(true);

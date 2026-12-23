@@ -2,8 +2,8 @@ import { Header } from "@/components/Header";
 import { SettingsForm } from "@/components/SettingsForm";
 import { VoiceSettings } from "@/components/VoiceSettings";
 import { WhatsAppLink } from "@/components/WhatsAppLink";
-import { transcribeConfigured } from "@/lib/transcribe";
-import { whatsappConfigured } from "@/lib/whatsapp/telnyx";
+import { voiceNotesConfigured } from "@/lib/transcribe";
+import { textingConfigured, whatsappConfigured } from "@/lib/whatsapp/telnyx";
 import { linkStatus } from "@/lib/whatsapp/links";
 import { isDemo } from "@/lib/demo";
 import { aiConfigured } from "@/lib/ai/config";
@@ -36,13 +36,14 @@ export default async function SettingsPage() {
     ["Email (Resend)", emailConfigured(), "RESEND_API_KEY, EMAIL_FROM"],
     ["SMS (Twilio)", smsConfigured(), "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM"],
     ["WhatsApp (Telnyx)", whatsappConfigured(), "TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_WHATSAPP_NUMBER"],
-    [s.lang === "es" ? "Notas de voz a texto (OpenAI)" : "Voice notes to text (OpenAI)", transcribeConfigured(), "OPENAI_API_KEY"],
+    [s.lang === "es" ? "Mensajes de texto de Loro (Telnyx)" : "Loro's text messages (Telnyx)", textingConfigured(), "TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_SMS_NUMBER"],
+    [s.lang === "es" ? "Escuchar y notas de voz (Azure Speech u OpenAI)" : "Listening and voice notes (Azure Speech or OpenAI)", voiceNotesConfigured(), "AZURE_SPEECH_KEY or OPENAI_API_KEY"],
     [s.lang === "es" ? "Voz natural (Azure Speech)" : "Natural voice (Azure Speech)", azureConfigured(), "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION"],
     [s.lang === "es" ? "Recordatorios automáticos" : "Automatic reminders", Boolean(process.env.CRON_SECRET), "CRON_SECRET"],
     [s.lang === "es" ? "Cobros en línea (Stripe)" : "Online payments (Stripe)", stripeConfigured(), "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET"],
     [s.lang === "es" ? "Tarifas por condado (1build)" : "County cost data (1build)", onebuildConfigured(), "ONEBUILD_API_KEY"],
   ];
-  const whatsapp = <WhatsAppLink lang={s.lang} ready={whatsappConfigured() && !isDemo()} linked={await linkStatus(ctx.userId)} />;
+  const whatsapp = <WhatsAppLink lang={s.lang} ready={(whatsappConfigured() || textingConfigured()) && !isDemo()} linked={await linkStatus(ctx.userId)} />;
   if (ctx.role !== "owner") {
     // Team members: their language and Loro's voice. The business, payments, crew and team are the owner's.
     return (

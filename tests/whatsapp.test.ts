@@ -2,7 +2,8 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { codeIn, newLinkCode } from "@/lib/whatsapp/links";
 import { answerFor, contactIn, draftText, notLinked, pricesText, questionText, readChoice, shareText, waMeLink } from "@/lib/whatsapp/text";
-import { readInbound, verifyTelnyx } from "@/lib/whatsapp/telnyx";
+import { isCarrierKeyword, readInbound, verifyTelnyx } from "@/lib/whatsapp/telnyx";
+import { smsLink } from "@/lib/whatsapp/text";
 import { audioExtension, transcribe, vocabularyHint } from "@/lib/transcribe";
 
 describe("reading short WhatsApp replies", () => {
@@ -84,7 +85,7 @@ describe("Telnyx", () => {
 
   it("reads an incoming text, whichever place the sender is in", () => {
     const a = readInbound({ data: { id: "e1", event_type: "message.received", payload: { direction: "inbound", type: "WHATSAPP", from: { phone_number: "+17035550123" }, body: { type: "text", text: { body: " Factura para Ana " } } } } });
-    expect(a).toEqual({ eventId: "e1", from: "+17035550123", text: "Factura para Ana", media: null });
+    expect(a).toEqual({ eventId: "e1", channel: "whatsapp", from: "+17035550123", text: "Factura para Ana", media: null });
     const b = readInbound({ data: { id: "e2", event_type: "message.received", payload: { direction: "inbound", body: { from: "17035550123", type: "text", text: { body: "hola" } } } } });
     expect(b?.from).toBe("+17035550123");
   });
@@ -131,5 +132,24 @@ describe("transcription", () => {
     expect(await transcribe(new Uint8Array(1000), "audio/ogg", { fetchImpl: failing })).toMatchObject({ ok: false, reason: "failed", detail: "OpenAI 401: bad key" });
     if (old === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = old;
+  });
+});
+
+describe("Loro's texting number", () => {
+  it("reads a text message and an MMS voice memo, and knows which channel they came by", () => {
+    const t = readInbound({ data: { id: "s1", event_type: "message.received", payload: { direction: "inbound", type: "SMS", from: { phone_number: "+17035550123" }, text: " Factura para Ana ", media: [] } } });
+    expect(t).toEqual({ eventId: "s1", channel: "sms", from: "+17035550123", text: "Factura para Ana", media: null });
+    const m = readInbound({ data: { id: "s2", event_type: "message.received", payload: { type: "MMS", from: { phone_number: "+17035550123" }, text: "", media: [{ url: "https://media.telnyx.com/a.amr", content_type: "audio/amr" }] } } });
+    expect(m?.channel).toBe("sms");
+    expect(m?.media).toEqual({ kind: "audio", url: "https://media.telnyx.com/a.amr", id: "", mimeType: "audio/amr" });
+    const w = readInbound({ data: { id: "w1", event_type: "message.received", payload: { type: "WHATSAPP", from: { phone_number: "+17035550123" }, body: { type: "text", text: { body: "hola" } } } } });
+    expect(w?.channel).toBe("whatsapp");
+  });
+
+  it("leaves the carriers' words to the carriers, and opens his messages with the code written", () => {
+    for (const k of ["STOP", "stop ", "Start", "HELP", "ayuda", "Parar"]) expect(isCarrierKeyword(k)).toBe(true);
+    expect(isCarrierKeyword("Factura para Juan")).toBe(false);
+    expect(isCarrierKeyword("stop the invoice")).toBe(false);
+    expect(smsLink("+16509124856", "LORO-ABC123")).toBe("sms:+16509124856?&body=LORO-ABC123");
   });
 });

@@ -257,6 +257,7 @@ http
       if (req.url === "/v1/audio/transcriptions") return send(200, { text: "Factura para Juan, pintar la cocina 2200", usage: { type: "duration", seconds: 6 } });
       // Telnyx WhatsApp: sending, and a voice note Telnyx kept.
       if (req.url === "/v2/messages/whatsapp") return send(200, { data: { id: "wa_fake", record_type: "message" } });
+      if (req.url === "/v2/messages") return send(200, { data: { id: "sms_fake", record_type: "message" } });
       if (req.url?.startsWith("/media/")) {
         res.writeHead(200, { "Content-Type": "audio/ogg" });
         return res.end(Buffer.alloc(4000, 7));

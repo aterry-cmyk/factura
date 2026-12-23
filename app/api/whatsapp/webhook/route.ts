@@ -3,19 +3,20 @@ import { recordUsage } from "@/lib/accounts";
 import { appBase } from "@/lib/deliver";
 import { sql } from "@/lib/db";
 import { catalog, getSettings } from "@/lib/store";
-import { MAX_AUDIO_BYTES, audioExtension, transcribe, transcribeConfigured, vocabularyHint } from "@/lib/transcribe";
+import { MAX_AUDIO_BYTES, audioExtension, transcribe, voiceNotesConfigured, vocabularyHint } from "@/lib/transcribe";
 import { forwardClientReply } from "@/lib/whatsapp/clients";
 import { handleMessage } from "@/lib/whatsapp/flow";
 import { codeIn, finishLink, linkForPhone, noteCodeTry, tooManyCodeTries, type WaLink } from "@/lib/whatsapp/links";
 import { notLinked } from "@/lib/whatsapp/text";
-import { fetchMedia, readInbound, sendWhatsApp, verifyTelnyx, whatsappConfigured, type Inbound } from "@/lib/whatsapp/telnyx";
+import { fetchMedia, isCarrierKeyword, readInbound, sendTelnyxSms, sendWhatsApp, telnyxConfigured, textingConfigured, verifyTelnyx, type Inbound } from "@/lib/whatsapp/telnyx";
 
-// Telnyx calls this for every WhatsApp event on Loro's number. It answers at once (Telnyx waits a few
-// seconds and retries once) and does the work after: transcribing, reading and replying via the API.
+// Telnyx calls this for every message to Loro's number: WhatsApp, and plain text messages (SMS/MMS).
+// It answers at once (Telnyx waits a few seconds and retries once) and does the work after:
+// transcribing, reading and replying the same way he wrote.
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
-  if (!whatsappConfigured()) return new Response("WhatsApp isn't set up", { status: 501 });
+  if (!telnyxConfigured()) return new Response("Telnyx isn't set up", { status: 501 });
   const raw = await req.text();
   if (!verifyTelnyx(raw, req.headers.get("telnyx-signature-ed25519"), req.headers.get("telnyx-timestamp"), process.env.TELNYX_PUBLIC_KEY))
     return new Response("Forbidden", { status: 403 });
@@ -28,6 +29,8 @@ export async function POST(req: Request) {
   const msg = readInbound(json);
   // Delivery receipts and anything that isn't a message to Loro: nothing to do.
   if (!msg) return Response.json({ ok: true });
+  // STOP, START, HELP by text: the carriers' own words, answered by Telnyx. Loro says nothing more.
+  if (msg.channel === "sms" && (!textingConfigured() || isCarrierKeyword(msg.text))) return Response.json({ ok: true });
   // Telnyx retries what it thinks failed: each message is handled once.
   const [fresh] = await sql()`insert into whatsapp_inbound (sid) values (${msg.eventId}) on conflict do nothing returning sid`;
   if (!fresh) return Response.json({ ok: true });
@@ -39,8 +42,12 @@ export async function POST(req: Request) {
 async function work(msg: Inbound, base: string): Promise<void> {
   const phone = msg.from;
   const reply = (body: string, mediaUrl?: string, fileName = "Loro.pdf") =>
-    sendWhatsApp(phone, { body, document: mediaUrl ? { url: mediaUrl, filename: fileName } : undefined }).then((r) => {
-      if (!r.ok) console.error("[whatsapp reply]", r.detail);
+    (msg.channel === "sms"
+      ? // A text can't carry a PDF: the link to it goes in the message.
+        sendTelnyxSms(phone, mediaUrl ? `${body}\n\n${mediaUrl}` : body)
+      : sendWhatsApp(phone, { body, document: mediaUrl ? { url: mediaUrl, filename: fileName } : undefined })
+    ).then((r) => {
+      if (!r.ok) console.error(`[${msg.channel} reply]`, r.detail);
     });
   const text = msg.text;
 
@@ -83,7 +90,7 @@ async function heardFrom(link: WaLink, msg: Inbound, reply: (b: string) => Promi
   const type = msg.media?.mimeType || (msg.media?.kind === "audio" || msg.media?.kind === "voice" ? "audio/ogg" : "");
   if (msg.media && (msg.media.kind === "audio" || msg.media.kind === "voice" || type.startsWith("audio/"))) {
     const s = await getSettings(link.accountId);
-    if (!transcribeConfigured() || !audioExtension(type)) {
+    if (!voiceNotesConfigured() || !audioExtension(type)) {
       await reply(s.lang === "es" ? "Todavía no puedo escuchar notas de voz aquí. Escríbemelo, por favor." : "I can't listen to voice notes here yet. Please type it.");
       return undefined;
     }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { dict } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
-import { azureVoiceFor, azureVoiceLabel, COUNTRIES, countryName, localeFor, type VoiceChoice, type VoiceGender } from "@/lib/voice";
+import { azureVoiceFor, azureVoiceLabel, voiceChoice, COUNTRIES, countryName, localeFor, type VoiceChoice, type VoiceGender } from "@/lib/voice";
 import { useVoice } from "./useVoice";
 
 export function VoiceSettings({
@@ -87,7 +87,10 @@ export function VoiceSettings({
 
   const place = countryName(country, lang);
   const status = cloud
-    ? t.voiceAzure(place, azureVoiceLabel(current || azureVoiceFor(country, lang, gender, picked).name))
+    ? (() => {
+        const name = current || azureVoiceFor(country, lang, gender, picked).name;
+        return t.voiceAzure(azureVoiceLabel(name), voiceChoice(name)?.[lang] ?? "");
+      })()
     : !voice.supported
     ? t.voiceUnsupported
     : !voice.loaded
