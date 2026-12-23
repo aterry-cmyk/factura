@@ -1,7 +1,7 @@
 import { dict } from "./i18n";
 import { amountDueCents, formatMoney, todayIso } from "./money";
 import { renderPdf } from "./pdf";
-import { docTitle, formatDate, publicUrl, smsBody } from "./document-text";
+import { docTitle, formatDate, paymentLines, publicUrl, smsBody } from "./document-text";
 import { emailConfigured, sendEmail, sendSms, smsConfigured } from "./send";
 import { recordUsage } from "./accounts";
 import { getLogo, markReminded, markSent, recordEvent } from "./store";
@@ -66,11 +66,17 @@ export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean;
         ? `Adjuntamos la factura ${doc.number} por ${amount}, con vencimiento el ${formatDate(doc.dueDate, "es")}.`
         : `Attached is invoice ${doc.number} for ${amount}, due ${formatDate(doc.dueDate, "en")}.`;
   const greeting = es ? `Hola ${doc.customer.name},` : `Hi ${doc.customer.name},`;
-  const cta = es ? "Ver en línea" : "View online";
-  const text = [greeting, "", intro, "", `${cta}: ${link}`, "", t.thankYou, doc.business.name].join("\n");
+  // An invoice's button goes straight to the ways to pay; an estimate's to read and accept it.
+  const payable = doc.kind === "invoice" && due > 0;
+  const cta = payable ? (es ? "Ver y pagar la factura" : "View and pay the invoice") : es ? "Ver en línea" : "View online";
+  const href = payable ? `${link}#pagar` : link;
+  const ways = payable ? paymentLines(doc) : [];
+  const waysTitle = es ? "Formas de pago:" : "Ways to pay:";
+  const text = [greeting, "", intro, "", `${cta}: ${href}`, ...(ways.length ? ["", waysTitle, ...ways.map((w) => `- ${w}`)] : []), "", t.thankYou, doc.business.name].join("\n");
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2128;max-width:520px">
 <p>${esc(greeting)}</p><p>${esc(intro)}</p>
-<p><a href="${esc(link)}" style="display:inline-block;background:#14261d;color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none">${esc(cta)}</a></p>
+<p><a href="${esc(href)}" style="display:inline-block;background:#14261d;color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none">${esc(cta)}</a></p>
+${ways.length ? `<p style="margin:16px 0 4px;font-weight:bold">${esc(waysTitle)}</p><ul style="margin:0;padding-left:18px">${ways.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
 <p>${esc(t.thankYou)}<br>${esc(doc.business.name)}</p></div>`;
   return { subject, text, html };
 }

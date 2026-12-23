@@ -4,6 +4,8 @@ import { DocView } from "@/components/DocView";
 import { dict } from "@/lib/i18n";
 import { CustomerBox } from "@/components/CustomerBox";
 import { SeenBeacon } from "@/components/SeenBeacon";
+import { PayOptions } from "@/components/PayOptions";
+import { payOptions } from "@/lib/pay-options";
 import { amountDueCents, bpsText, formatMoney, paymentOptions, todayIso } from "@/lib/money";
 import { MIN_ONLINE_CENTS, stripeConfigured } from "@/lib/payments";
 import { getByToken, getSettings, methodFeesOf, milestoneForInvoice } from "@/lib/store";
@@ -51,6 +53,9 @@ export default async function PublicDoc({ params, searchParams }: { params: Prom
         customerName={doc.customer.name} payment={payment} methods={methods}
         paidMethod={doc.paidVia === "online" ? doc.payMethod : null} paidFeeText={doc.payMethodFeeCents > 0 ? formatMoney(doc.payMethodFeeCents, doc.lang) : ""}
       />
+      {doc.kind === "invoice" && doc.status === "sent" && (
+        <PayOptions options={payOptions(doc, due)} es={es} title={t.howToPay} online={canPay} />
+      )}
       <DocView doc={doc} logoSrc={settings.hasLogo ? `/i/${token}/logo` : null} today={today} />
       <p className="made-with">{doc.lang === "es" ? "Hecha con" : "Made with"} <img src="/brand/loro-icon.svg" alt="" width={18} height={18} /> Loro AI</p>
     </main>

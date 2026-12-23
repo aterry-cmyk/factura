@@ -1,4 +1,7 @@
+import { after } from "next/server";
 import { signUp } from "@/lib/accounts";
+import { sendWelcome } from "@/lib/account-emails";
+import { appBase } from "@/lib/deliver";
 import { sessionCookie } from "@/lib/auth";
 import { clientIp, fail, readJson } from "@/lib/http";
 import { startSession } from "@/lib/session";
@@ -16,6 +19,9 @@ export async function POST(req: Request) {
       const status = r.error === "email_taken" ? 409 : r.error === "invite_needed" ? 403 : r.error === "too_many" ? 429 : 400;
       return fail(r.error, status);
     }
+    // A welcome email, and a heads-up to the Loro team: after the answer, so sign-up never waits on it.
+    const base = appBase(req.url);
+    after(() => sendWelcome(r.userId, r.accountId, base));
     const res = Response.json({ ok: true });
     res.headers.append("Set-Cookie", sessionCookie(await startSession(r.userId, r.accountId)));
     return res;

@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFIm
 import { dict } from "./i18n";
 import { amountDueCents, formatMoney, lateFeeCents, lineTotalCents } from "./money";
 import type { Doc } from "./types";
-import { businessLines, docTitle, formatDate, lateFeeTerms, paymentLines } from "./document-text";
+import { businessLines, docTitle, formatDate, lateFeeTerms, paymentLines, publicUrl } from "./document-text";
 
 // The standard PDF fonts only know Windows-1252. Spanish (á é í ó ú ñ ü ¿ ¡) is all in it;
 // anything else is folded to its plain letter, or "?" — never a crash on a customer's name.
@@ -190,7 +190,12 @@ export async function renderPdf(
     }
     y -= 10;
   };
-  block(t.howToPay, paymentLines(doc));
+  // An invoice still to pay carries the link to its page, where the client picks how to pay.
+  const base = process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  const payLine = doc.kind === "invoice" && doc.status !== "paid" && doc.status !== "void" && base
+    ? [`${doc.lang === "es" ? "Paga en línea" : "Pay online"}: ${publicUrl(doc, base)}#pagar`]
+    : [];
+  block(t.howToPay, [...payLine, ...paymentLines(doc)]);
   const terms = lateFeeTerms(doc);
   if (terms) block(t.lateCharge, [terms]);
   if (doc.notes) block(t.notes.replace(/\s*\(.*\)$/, ""), [doc.notes]);

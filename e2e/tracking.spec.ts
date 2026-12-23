@@ -82,3 +82,31 @@ test("an invoice he didn't finish waits for him on Home", async ({ page }) => {
   await page.reload();
   await expect(page.getByTestId("resume")).toHaveCount(0);
 });
+
+test("the client's page shows every way to pay, each with its button", async ({ page, browser }) => {
+  await signIn(page);
+  const r = await api(page, "/api/documents", {
+    kind: "invoice", lang: "es",
+    customer: { name: "Ana López", company: "", email: "ana@example.com", phone: "" },
+    business: { name: "Pintura Hernández", phone: "301-555-0199" },
+    items: [{ description: "Reparación de techo", quantity: 1, unitPriceCents: 90000, source: "said" }],
+    state: "MD", taxEnabled: false, taxRate: 0, dueDays: 15, reminderDays: 0, lateFee: { type: "none" },
+    paymentMethods: { zelle: { enabled: true, handle: "301-555-0199" }, venmo: { enabled: true, handle: "@pintura-h" }, card: { enabled: true, link: "https://square.link/u/abc" }, cash: { enabled: true } },
+  });
+  expect(r.status).toBe(200);
+  await api(page, `/api/documents/${r.json.id}/status`, { status: "sent" });
+  const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
+  const [{ public_token: token }] = await sql`select public_token from documents where id = ${r.json.id}`;
+  await sql.end();
+  const client = await browser.newContext({ baseURL: "http://127.0.0.1:3101", viewport: { width: 390, height: 844 } });
+  const cp = await client.newPage();
+  await cp.goto(`/i/${token}#pagar`);
+  const ways = cp.getByTestId("pay-options");
+  await expect(ways).toContainText("Cómo pagar");
+  await expect(cp.getByTestId("pay-venmo").getByRole("link", { name: "Pagar con Venmo" })).toHaveAttribute("href", /^https:\/\/venmo\.com\/pintura-h\?txn=pay&amount=900\.00&note=Factura%20F-\d{4}$/);
+  await expect(cp.getByTestId("pay-card").getByRole("link", { name: "Pagar con tarjeta" })).toHaveAttribute("href", "https://square.link/u/abc");
+  await expect(cp.getByTestId("pay-zelle")).toContainText("301-555-0199");
+  await expect(cp.getByTestId("pay-zelle").getByRole("button", { name: "Copiar" })).toBeVisible();
+  await expect(cp.getByTestId("pay-cash")).toContainText("Paga $900.00 en efectivo a Pintura Hernández.");
+  await client.close();
+});

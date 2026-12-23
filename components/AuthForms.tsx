@@ -181,3 +181,32 @@ export function ClaimForm({ t }: { t: AuthText }) {
     </form>
   );
 }
+
+/** "Forgot your password?": asks for the email; the answer never says whether it has an account. */
+export function ForgotForm({ t, lang }: { t: AuthText; lang: Lang }) {
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFailed(false);
+    const r = await post("/api/forgot", { email, lang });
+    setBusy(false);
+    if (r.ok) setSent(true);
+    else setFailed(true);
+  }
+  if (sent) return <p className="note" role="status" data-testid="forgot-sent">{t.forgotSent}</p>;
+  return (
+    <form onSubmit={submit} className="stack" noValidate>
+      <p className="lede">{t.forgotAsk}</p>
+      <div className="field">
+        <label htmlFor="email">{t.email}</label>
+        <input id="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+      </div>
+      {failed && <ErrorNote t={t} code="" />}
+      <button className="btn primary block" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())} aria-busy={busy || undefined}>{busy ? t.forgotSending : t.forgotSend}</button>
+    </form>
+  );
+}

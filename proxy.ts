@@ -5,7 +5,7 @@ import { looksLikeToken, SESSION_COOKIE } from "@/lib/auth";
 // sign-in page early; every page and route checks the session in the database itself (lib/session).
 const PUBLIC = [
   /^\/(login|signup|claim|reset|forgot|privacy|support)$/,
-  /^\/api\/(login|signup|claim|reset)$/,
+  /^\/api\/(login|signup|claim|reset|forgot)$/,
   /^\/api\/demo\/start$/,
   /^\/i\//,
   /^\/p\//,

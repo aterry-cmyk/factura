@@ -1134,3 +1134,9 @@ html.voice-open, html.voice-open body { overflow: hidden; }
 .help-price { font-weight: 800; font-size: 20px; }
 .help-price.small { font-size: 14px; font-weight: 700; color: var(--muted); }
 .help-done { font-weight: 700; color: var(--ok, #1f7a3a); }
+/* Dec 23: the client's ways to pay. */
+.pay-ways { margin: 14px 0; }
+.pay-ways h2 { font-size: 18px; margin: 0 0 10px; }
+.pay-ways-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.pay-way { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card, #fff); }
+.pay-detail { font-weight: 700; white-space: pre-wrap; word-break: break-word; }
