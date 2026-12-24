@@ -192,10 +192,28 @@ def main():
         fail("the app could not be installed")
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    # A just-started emulator takes a moment to get its network.
+    for _ in range(30):
+        if "1 received" in adb("shell", "ping", "-c", "1", "-W", "2", "factura-eight.vercel.app") or "1 packets received" in adb("shell", "ping", "-c", "1", "-W", "2", "8.8.8.8"):
+            break
+        time.sleep(2)
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
 
-    # 1. The door, then the email form.
-    if wait_for(["Continuar con correo", "Continue with email"], 60) is None:
+    # 1. The door, then the email form. If the app says it has no connection, its own retry is used.
+    door = None
+    for attempt in range(6):
+        door = wait_for(["Continuar con correo", "Continue with email", "Intentar otra vez", "Try again"], 40)
+        if door is None:
+            break
+        label = (door.get("text") or "") + (door.get("content-desc") or "")
+        if "correo" in label or "email" in label:
+            break
+        say("   the app says there is no connection; tapping its retry")
+        time.sleep(5)
+        tap_node(door)
+        time.sleep(4)
+        door = None
+    if door is None:
         shot("no-door")
         fail("the sign-in door never appeared")
     shot("door")
