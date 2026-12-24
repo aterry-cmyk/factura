@@ -132,6 +132,25 @@ public struct Trade: Identifiable, Equatable, Sendable {
     Trade(id: "other", es: "Otro", en: "Other"),
   ]
   public static func known(_ id: String) -> Bool { all.contains { $0.id == id } }
+
+  // A business can do several kinds of work. They are kept the way the server keeps them: the
+  // trades' ids joined by commas ("painting,drywall"), in the order he picked them.
+
+  /// The known trades in saved text.
+  public static func list(_ saved: String) -> [String] {
+    var out: [String] = []
+    for part in saved.split(separator: ",") {
+      let id = part.trimmingCharacters(in: .whitespaces)
+      if known(id), !out.contains(id) { out.append(id) }
+    }
+    return out
+  }
+  /// Saved text with one trade switched on or off.
+  public static func toggled(_ id: String, in saved: String) -> String {
+    var ids = list(saved)
+    if let i = ids.firstIndex(of: id) { ids.remove(at: i) } else if known(id) { ids.append(id) }
+    return ids.joined(separator: ",")
+  }
 }
 
 /// A way to get paid, in the order the web lists them.

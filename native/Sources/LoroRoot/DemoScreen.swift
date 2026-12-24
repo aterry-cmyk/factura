@@ -16,14 +16,23 @@ struct DemoScreen: View {
   var body: some View {
     let service = app.service
     switch name {
+    case "intro":
+      IntroStoryView(lang: .es, onDone: {})
     case "welcome":
       WelcomeView(lang: .constant(.es), start: {}, signIn: {})
     case "signin":
       SignInView(service: service, lang: .es, onSignedIn: {}, onForgot: { _ in }, onCreateAccount: {}, onBack: {})
     case "signup-name":
       SignupFlow(service: service, lang: .es, onDone: {}, onBack: {}, onSignIn: {})
+    case "setup-business":
+      SetupFlow(model: SetupModel(service: service, settings: Sample.settings, ownerName: Sample.me.user.name, lang: .es, step: .business), onDone: {})
     case "setup-pay":
       SetupFlow(model: SetupModel(service: service, settings: Sample.settings, ownerName: Sample.me.user.name, lang: .es, step: .payment), onDone: {})
+    // The real signed-in app, opening its full-screen cover the way a tap does.
+    case "main-review":
+      MainView(app: app, autoOpen: "review")
+    case "main-voice":
+      MainView(app: app, autoOpen: "voice")
     case "voice-listening":
       VoiceView(state: .constant(VoiceState(phase: .hearing, heard: "Factura para María por pintar la sala y el comedor, cuatrocientos cincuenta", level: 0.7)))
     case "voice-speaking":

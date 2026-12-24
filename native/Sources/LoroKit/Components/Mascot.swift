@@ -185,8 +185,13 @@ public struct BundleImage {
   public var image: Image {
     #if os(iOS)
     if let ui = UIImage(named: name, in: .module, with: nil) { return Image(uiImage: ui) }
+    for ext in ["png", "jpg"] {
+      if let url = Bundle.module.url(forResource: name, withExtension: ext), let ui = UIImage(contentsOfFile: url.path) { return Image(uiImage: ui) }
+    }
     #else
-    if let url = Bundle.module.url(forResource: name, withExtension: "png"), let ns = NSImage(contentsOf: url) { return Image(nsImage: ns) }
+    for ext in ["png", "jpg"] {
+      if let url = Bundle.module.url(forResource: name, withExtension: ext), let ns = NSImage(contentsOf: url) { return Image(nsImage: ns) }
+    }
     #endif
     return Image(systemName: "bird.fill")
   }

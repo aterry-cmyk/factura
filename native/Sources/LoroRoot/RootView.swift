@@ -3,6 +3,9 @@ import LoroDocs
 import LoroKit
 import LoroOnboarding
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // The app itself: which screen shows when. Nothing here draws much; it decides and connects.
 
@@ -124,13 +127,27 @@ struct Offline: View {
 /// Welcome, sign in, forgot password, sign up.
 struct SignedOutView: View {
   let app: AppModel
-  enum Place: Hashable { case welcome, signIn, forgot(String), signUp }
-  @State private var place: Place = .welcome
+  enum Place: Hashable { case intro, welcome, signIn, forgot(String), signUp }
+  @State private var place: Place
   @State private var forward = true
+
+  init(app: AppModel) {
+    self.app = app
+    // The story plays the first time on this phone, unless the phone asks for less motion.
+    #if os(iOS)
+    let calm = UIAccessibility.isReduceMotionEnabled
+    #else
+    let calm = false
+    #endif
+    _place = State(initialValue: IntroStory.seen || calm ? .welcome : .intro)
+  }
 
   var body: some View {
     ZStack {
       switch place {
+      case .intro:
+        IntroStoryView(lang: app.lang) { go(.welcome) }
+          .transition(.opacity)
       case .welcome:
         WelcomeView(lang: Binding(get: { app.lang }, set: { app.lang = $0 }), start: { go(.signUp) }, signIn: { go(.signIn) })
           .transition(forward ? .stepBack : .step)

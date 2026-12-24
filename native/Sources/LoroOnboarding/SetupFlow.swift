@@ -94,11 +94,11 @@ struct SetupPage: View {
               .id(SetupIssue.name)
             LoroField(w("Tu nombre", "Your name"), text: $model.answers.owner, kind: .name)
             VStack(alignment: .leading, spacing: Space.xs) {
-              AsideHeading(w("¿A qué te dedicas?", "What kind of work do you do?"), hint: w("Así sé cómo escribir tus trabajos.", "So I know how to write up your jobs."))
+              AsideHeading(w("¿A qué te dedicas?", "What kind of work do you do?"), hint: w("Escoge todos los que hagas. Así sé cómo escribir tus trabajos.", "Pick all that apply. So I know how to write up your jobs."))
               Flow {
                 ForEach(Trade.all) { trade in
-                  Chip(trade.name(lang), on: model.answers.trade == trade.id) {
-                    model.answers.trade = model.answers.trade == trade.id ? "" : trade.id
+                  Chip(trade.name(lang), on: Trade.list(model.answers.trade).contains(trade.id)) {
+                    model.answers.trade = Trade.toggled(trade.id, in: model.answers.trade)
                   }
                 }
               }

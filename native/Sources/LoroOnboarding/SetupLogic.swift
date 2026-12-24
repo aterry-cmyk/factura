@@ -84,7 +84,7 @@ public struct SetupAnswers: Equatable, Sendable {
       lang: lang ?? s.lang,
       name: s.name,
       owner: s.ownerName.isEmpty ? ownerName : s.ownerName,
-      trade: Trade.known(s.trade) ? s.trade : "",
+      trade: Trade.list(s.trade).joined(separator: ","),
       legalEntity: s.legalEntity.flatMap { SetupChoices.legalEntities.contains($0) ? $0 : nil },
       hasEin: s.hasEin,
       hasSite: s.website.isEmpty ? nil : true,

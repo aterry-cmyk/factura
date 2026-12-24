@@ -3,7 +3,7 @@ import type { Business, Lang, LegalEntity, PaymentMethods } from "./types";
 import { REMINDER_CHOICES } from "./types";
 import { validateBusiness, validatePayment } from "./validate";
 import { isCountry, isGender } from "./voice";
-import { isTrade, type Trade } from "./waitlist";
+import { cleanTrades } from "./waitlist";
 
 // The setup questions a new account answers once (app/welcome). Everything is checked with the
 // same rules invoices use, so what they type here is exactly what prints on their first invoice.
@@ -12,7 +12,8 @@ export const DUE_CHOICES = [0, 7, 15, 30] as const;
 
 export interface Setup {
   business: Business;
-  trade: Trade | "";
+  /** The kinds of work he does, joined by commas ("painting,drywall"); "" when he didn't say. */
+  trade: string;
   state: string;
   taxRate: number;
   dueDays: number;
@@ -30,7 +31,8 @@ export function validateSetup(raw: unknown): { ok: true; value: Setup } | { ok: 
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const errors: string[] = [];
   const business = validateBusiness(r.business, errors);
-  const trade = r.trade === "" || r.trade === undefined ? "" : isTrade(r.trade) ? r.trade : null;
+  // `trades` (a list) from the apps that let him pick several; `trade` (one, or several joined) otherwise.
+  const trade = r.trades !== undefined ? cleanTrades(r.trades) : r.trade === undefined ? "" : cleanTrades(r.trade);
   if (trade === null) errors.push("trade: Pick your trade from the list.");
   const state = typeof r.state === "string" ? r.state : "";
   if (!US_STATES.some(([code]) => code === state)) errors.push("state: Pick the state where you work.");
@@ -53,7 +55,7 @@ export function validateSetup(raw: unknown): { ok: true; value: Setup } | { ok: 
   return {
     ok: true,
     value: {
-      business, trade: trade as Trade | "", state, taxRate: Math.round(taxRate * 1000) / 1000, dueDays, reminderDays,
+      business, trade: trade ?? "", state, taxRate: Math.round(taxRate * 1000) / 1000, dueDays, reminderDays,
       paymentMethods, country: r.country as string, voiceGender: r.voiceGender as "female" | "male", lang: lang as Lang,
       legalEntity: legalEntity ?? null, hasEin: hasEin ?? null,
     },

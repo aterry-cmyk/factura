@@ -42,6 +42,9 @@ public final class VoiceEngine: NSObject {
   private let synth = AVSpeechSynthesizer()
   private var uttering: CheckedContinuation<Void, Never>?
   private var clips: [String: Data] = [:]
+  private var cuePlayer: AVAudioPlayer?
+  /// The two-note sound when the microphone opens and closes.
+  public var cues = true
 
   /// After the last word, how long before the turn is over; and how long to wait for a first word.
   public var pauseAfterWords: Double = 1.6
@@ -68,6 +71,7 @@ public final class VoiceEngine: NSObject {
     heard = ""
     do {
       try open()
+      cue(rising: true)
       listening = true
       arm(waitForFirstWord)
       return true
@@ -155,6 +159,7 @@ public final class VoiceEngine: NSObject {
     listening = false
     level = 0
     close()
+    cue(rising: false)
     onTurnEnd?(heard.trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
@@ -165,6 +170,13 @@ public final class VoiceEngine: NSObject {
     recognition?.cancel()
     request = nil
     recognition = nil
+  }
+
+  private func cue(rising: Bool) {
+    guard cues, let p = try? AVAudioPlayer(data: Earcon.tone(rising: rising)) else { return }
+    p.volume = 0.6
+    cuePlayer = p
+    p.play()
   }
 
   private func heardLevel(_ loud: Double) {

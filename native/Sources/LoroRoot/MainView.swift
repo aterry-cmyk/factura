@@ -39,8 +39,12 @@ struct MainView: View {
   @State private var byHand = false
   @State private var projectsToken = 0
 
-  init(app: AppModel) {
+  /// For the Simulator pictures only: what to open as soon as the screen is up.
+  private let autoOpen: String?
+
+  init(app: AppModel, autoOpen: String? = nil) {
     self.app = app
+    self.autoOpen = autoOpen
     let lang = app.lang
     let explain: (Error) -> String = { app.handle($0) }
     _home = State(initialValue: HomeState(name: app.me?.user.name ?? "", lang: lang, examples: MainView.examples(lang)))
@@ -70,30 +74,18 @@ struct MainView: View {
       }
     }
     .cover(item: $making) { _ in
-      // Read from the state, not the closure's copy, so the cover follows voice → review.
-      ZStack {
-        Palette.page.ignoresSafeArea()
-        switch making {
-        case .voice(let session):
-          VoiceScreen(session: session, keyboard: {
-            let said = session.state.heard
-            stopMaking()
-            home.draft = said
-          }, close: stopMaking)
-            .transition(.opacity)
-        case .review(let model, let start):
-          CreateFlow(model: model, start: start, onSaved: { id in
-            stopMaking()
-            home.draft = ""
-            tab = .invoices
-            path = [.document(id)]
-          }, onClose: stopMaking)
-            .transition(.step)
-        case nil:
-          EmptyView()
-        }
-      }
-      .motion(Motion.move, value: making?.isVoice)
+      // The cover is its own view reading the live value. (Reading `making` straight from this
+      // closure showed a blank screen on a real phone: the closure had been made before the
+      // value was set, and nothing told it to run again.)
+      MakingCover(making: $making, keyboard: { said in
+        stopMaking()
+        home.draft = said
+      }, saved: { id in
+        stopMaking()
+        home.draft = ""
+        tab = .invoices
+        path = [.document(id)]
+      }, close: stopMaking)
     }
     .confirmationDialog(w("¿Qué vas a escribir?", "What are you writing?"), isPresented: $byHand, titleVisibility: .visible) {
       Button(w("Una factura", "An invoice")) { write(.invoice) }
@@ -109,7 +101,13 @@ struct MainView: View {
       open(AppLink(path: new))
       PushCenter.shared.openPath = nil
     }
-    .task { PushCenter.shared.start(service: app.service) }
+    .task {
+      switch autoOpen {
+      case "review": review(.typed(Sample.transcript))
+      case "voice": talk()
+      default: PushCenter.shared.start(service: app.service)
+      }
+    }
   }
 
   // MARK: Tabs
@@ -145,11 +143,7 @@ struct MainView: View {
   @ViewBuilder private func destination(_ route: Route) -> some View {
     switch route {
     case .document(let id):
-      DocumentView(
-        model: DocumentModel(id: id, service: app.service, lang: app.lang, explain: { app.handle($0) }),
-        onBack: back,
-        onOpen: { path.append(.document($0)) },
-        onOpenWeb: { path.append(.web($0)) })
+      DocumentScreen(id: id, app: app, onBack: back, onOpen: { path.append(.document($0)) }, onOpenWeb: { path.append(.web($0)) })
     case .clients:
       ClientsView(model: clients, onBack: back, onOpenWeb: { path.append(.web($0)) }, onCreate: {
         path = []
@@ -157,6 +151,8 @@ struct MainView: View {
       })
     case .chat:
       ChatView(model: chat, onClose: back)
+    case .web(let p) where p == MoreView.storyPath:
+      IntroStoryView(lang: app.lang, onDone: back)
     case .web(let p):
       WebScreen(path: p, title: WebScreen.title(for: p, w), web: app.service.web, lang: app.lang, onClose: back)
     }
@@ -209,6 +205,50 @@ struct MainView: View {
     case .web(let p):
       path = [.web(p)]
     }
+  }
+}
+
+/// What covers the screen while making a document: talking with Loro, then the review. One cover
+/// for both, so going from one to the other changes its content instead of closing and reopening.
+struct MakingCover: View {
+  @Binding var making: Making?
+  let keyboard: (String) -> Void
+  let saved: (String) -> Void
+  let close: () -> Void
+
+  var body: some View {
+    ZStack {
+      Palette.page.ignoresSafeArea()
+      switch making {
+      case .voice(let session):
+        VoiceScreen(session: session, keyboard: { keyboard(session.state.heard) }, close: close)
+          .transition(.opacity)
+      case .review(let model, let start):
+        CreateFlow(model: model, start: start, onSaved: saved, onClose: close)
+          .transition(.step)
+      case nil:
+        EmptyView()
+      }
+    }
+    .motion(Motion.move, value: making?.isVoice)
+  }
+}
+
+/// A document's page holding on to its own model: made once per document, not again each time
+/// something around it changes (which would leave the page with an empty, never-loaded one).
+struct DocumentScreen: View {
+  @State private var model: DocumentModel
+  let onBack: () -> Void
+  let onOpen: (String) -> Void
+  let onOpenWeb: (String) -> Void
+
+  init(id: String, app: AppModel, onBack: @escaping () -> Void, onOpen: @escaping (String) -> Void, onOpenWeb: @escaping (String) -> Void) {
+    _model = State(initialValue: DocumentModel(id: id, service: app.service, lang: app.lang, explain: { app.handle($0) }))
+    self.onBack = onBack; self.onOpen = onOpen; self.onOpenWeb = onOpenWeb
+  }
+
+  var body: some View {
+    DocumentView(model: model, onBack: onBack, onOpen: onOpen, onOpenWeb: onOpenWeb)
   }
 }
 

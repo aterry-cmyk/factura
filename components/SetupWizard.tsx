@@ -7,7 +7,7 @@ import { DUE_CHOICES, stepOfError } from "@/lib/setup";
 import { setupText } from "@/lib/setup-text";
 import { REMINDER_CHOICES, type Lang, type LegalEntity, type PaymentMethods, type Settings } from "@/lib/types";
 import { COUNTRIES } from "@/lib/voice";
-import { TRADES, tradeName, type Trade } from "@/lib/waitlist";
+import { TRADES, tradeList, tradeName, type Trade } from "@/lib/waitlist";
 
 /**
  * Questions 1–6 are saved together at the end of step 6; step 7 is the logo (its own upload); 8 offers the
@@ -35,7 +35,8 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
 
   const [name, setName] = useState(defaults.name);
   const [owner, setOwner] = useState(defaults.ownerName || ownerName);
-  const [trade, setTrade] = useState<Trade | "">((TRADES as readonly string[]).includes(defaults.trade) ? (defaults.trade as Trade) : "");
+  const [trades, setTrades] = useState<Trade[]>(tradeList(defaults.trade));
+  const trade = trades.join(",");
   const [phone, setPhone] = useState(defaults.phone ? showPhone(defaults.phone) : "");
   const [email, setEmail] = useState(defaults.email);
   const [address, setAddress] = useState(defaults.address);
@@ -185,7 +186,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
               <span className="hint">{t.tradeHint}</span>
               <div className="chips trades" role="group" aria-label={t.tradeQ}>
                 {TRADES.map((tr) => (
-                  <button key={tr} type="button" className="chip" aria-pressed={trade === tr} onClick={() => setTrade(trade === tr ? "" : tr)}>
+                  <button key={tr} type="button" className="chip" aria-pressed={trades.includes(tr)} onClick={() => setTrades(trades.includes(tr) ? trades.filter((x) => x !== tr) : [...trades, tr])}>
                     {tradeName(tr, lang)}
                   </button>
                 ))}

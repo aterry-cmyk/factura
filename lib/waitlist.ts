@@ -25,6 +25,27 @@ const TRADE_NAMES: Record<Lang, Record<Trade, string>> = {
 export type WaitlistEntry = { id: string; email: string; name: string; trade: Trade | null; lang: Lang; createdAt: string };
 export type WaitlistFilters = { q: string; trade: Trade | "all" | "none" };
 
+/**
+ * The kinds of work a business does, as saved: its trades joined by commas ("painting,drywall"),
+ * in the order he picked them, each one from the list and none twice. Null when one isn't a trade.
+ * Takes a list or the joined text, so one trade (how it used to be) still reads.
+ */
+export function cleanTrades(v: unknown): string | null {
+  const parts = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : null;
+  if (!parts) return null;
+  const out: Trade[] = [];
+  for (const raw of parts) {
+    const t = typeof raw === "string" ? raw.trim() : raw;
+    if (t === "") continue;
+    if (!isTrade(t)) return null;
+    if (!out.includes(t)) out.push(t);
+  }
+  return out.join(",");
+}
+
+/** The trades in saved text, skipping anything that isn't one. */
+export const tradeList = (saved: string): Trade[] => saved.split(",").map((t) => t.trim()).filter(isTrade);
+
 export function isTrade(v: unknown): v is Trade {
   return typeof v === "string" && (TRADES as readonly string[]).includes(v);
 }

@@ -9,6 +9,8 @@ enum Gallery {
   static let t = Shots.t
 
   static let all: [Shot] = [
+    Shot("00-intro-call", dark: true) { IntroStoryView(lang: .es, startAt: 0, frozen: true) {} },
+    Shot("00-intro-paid") { IntroStoryView(lang: .es, startAt: 3, frozen: true) {} },
     Shot("01-welcome", dark: true) { WelcomeView(lang: .constant(.es), frozenAt: t, start: {}, signIn: {}) },
     Shot("10-home", dark: true) {
       HomeHost(state: HomeState(

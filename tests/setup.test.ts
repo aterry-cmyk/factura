@@ -10,6 +10,17 @@ const base = {
 };
 
 describe("setup: registration, EIN and payment methods", () => {
+  it("takes several kinds of work, as a list or joined, and refuses one that isn't a trade", () => {
+    const many = validateSetup({ ...base, trade: undefined, trades: ["painting", "drywall", "painting"] });
+    expect(many.ok && many.value.trade).toBe("painting,drywall");
+    const joined = validateSetup({ ...base, trade: "roofing, flooring" });
+    expect(joined.ok && joined.value.trade).toBe("roofing,flooring");
+    const none = validateSetup({ ...base, trade: "" });
+    expect(none.ok && none.value.trade).toBe("");
+    const bad = validateSetup({ ...base, trade: "painting,astronaut" });
+    expect(bad.ok).toBe(false);
+  });
+
   it("keeps how the business is registered and whether it has an EIN; both may be left unanswered", () => {
     const ok = validateSetup({ ...base, legalEntity: "llc", hasEin: true });
     expect(ok.ok && ok.value).toMatchObject({ legalEntity: "llc", hasEin: true });

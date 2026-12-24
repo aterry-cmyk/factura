@@ -21,6 +21,9 @@ public struct MoreView: View {
   ///   - onOpenWeb: open one of Loro's web pages; the web path, e.g. "/settings#pagos".
   ///   - onSignOut: he confirmed "Cerrar sesión".
   ///   - startAt: where the page starts scrolled to, for pictures of its lower half.
+  /// What `onOpenWeb` receives for "Loro's story": play the opening story instead of opening a page.
+  public static let storyPath = "app:story"
+
   public init(app: AppModel, onClients: @escaping () -> Void, onOpenWeb: @escaping (String) -> Void, onSignOut: @escaping () -> Void, frozenAt: Double? = nil, startAt: UnitPoint? = nil) {
     self.app = app; self.onClients = onClients; self.onOpenWeb = onOpenWeb; self.onSignOut = onSignOut; self.frozenAt = frozenAt; self.startAt = startAt
   }
@@ -203,7 +206,7 @@ struct UsageBar: View {
 
 /// What "Más" lists for this person: owners see the team and payments, admins see Admin.
 enum MoreRows {
-  enum Key: String { case clients, estimator, prices, team, payments, whatsapp, settings, voice, account, language, admin, help }
+  enum Key: String { case clients, estimator, prices, team, payments, whatsapp, settings, voice, account, language, admin, help, story }
 
   struct Row: Identifiable {
     let key: Key
@@ -261,6 +264,8 @@ enum MoreRows {
       Group(id: "account", title: w("Tu cuenta", "Your account"), rows: account),
       Group(id: "help", title: w("Ayuda", "Help"), rows: [
         Row(key: .help, icon: "questionmark.circle", tint: .neutral, title: w("Ayuda y soporte", "Help and support"), detail: w("Preguntas y privacidad", "Questions and privacy"), path: w.es ? "/support" : "/support?lang=en"),
+        // The opening story, to watch again. `MoreView.storyPath` isn't a web page: the app plays it.
+        Row(key: .story, icon: "play.circle", tint: .neutral, title: w("La historia de Loro", "Loro's story"), detail: w("Verla otra vez", "Watch it again"), path: MoreView.storyPath),
       ]),
     ]
     return groups.filter { !$0.rows.isEmpty }
