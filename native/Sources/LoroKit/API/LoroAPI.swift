@@ -48,6 +48,13 @@ public protocol LoroService: Sendable {
   func convert(_ id: String) async throws -> String
   func pdf(_ id: String) async throws -> Data
   func clients() async throws -> [ClientCard]
+  // His own price list
+  func myPrices() async throws -> MyPrices
+  /// Saves lines (adding or changing; never removing others) and returns the whole list.
+  func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem]
+  func deleteMyPrice(_ id: String) async throws
+  /// Turns what he said or typed ("cobro 3 el pie de pintura, 65 la hora") into lines. Saves nothing.
+  func readMyPrices(_ text: String) async throws -> [PriceDraft]
   // Loro
   func chat(path: String, messages: [ChatTurn]) async throws -> String
   func chatSuggestions(path: String) async throws -> [String]
@@ -56,6 +63,14 @@ public protocol LoroService: Sendable {
   func unregisterPush(token: String) async throws
   /// Where Loro's web pages live and the cookie that keeps them signed in; nil in previews.
   var web: WebSession? { get }
+}
+
+// A stand-in that doesn't do price lists says so, rather than each one having to.
+public extension LoroService {
+  func myPrices() async throws -> MyPrices { throw APIError(code: "setup", status: 501) }
+  func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] { throw APIError(code: "setup", status: 501) }
+  func deleteMyPrice(_ id: String) async throws { throw APIError(code: "setup", status: 501) }
+  func readMyPrices(_ text: String) async throws -> [PriceDraft] { throw APIError(code: "setup", status: 501) }
 }
 
 /// What a web page opened inside the app needs: the site, and the sign-in cookie.
@@ -289,6 +304,20 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
   public func pdf(_ id: String) async throws -> Data { try await raw(request("GET", "api/documents/\(id)/pdf")) }
   private struct ClientsReply: Decodable { var clients: [ClientCard] }
   public func clients() async throws -> [ClientCard] { (try await get("api/app/clients", as: ClientsReply.self)).clients }
+
+  // MARK: His own price list
+
+  private struct PricesBody: Encodable { var items: [PriceDraft] }
+  private struct PricesReply: Decodable { var items: [PriceItem] }
+  private struct DraftsReply: Decodable { var items: [PriceDraft] }
+  public func myPrices() async throws -> MyPrices { try await get("api/my-prices") }
+  public func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] {
+    (try await send("PUT", "api/my-prices", PricesBody(items: lines), as: PricesReply.self)).items
+  }
+  public func deleteMyPrice(_ id: String) async throws { let _: OK = try await send("DELETE", "api/my-prices/\(id)", Optional<Empty>.none) }
+  public func readMyPrices(_ text: String) async throws -> [PriceDraft] {
+    (try await send("POST", "api/my-prices/parse", ["text": String(text.prefix(2000))], as: DraftsReply.self)).items
+  }
 
   // MARK: Loro
 

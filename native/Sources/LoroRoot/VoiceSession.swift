@@ -14,6 +14,10 @@ final class VoiceSession {
   let engine: VoiceEngine
   let create: CreateModel
   let lang: Lang
+  /// How Loro words things for this person: his country's way, or neutral.
+  let persona: Persona
+  /// The line he'll answer with this time, made ready before it's needed.
+  private var nextAck: String
   /// The draft is ready: open the review (Loro keeps talking over it).
   var onReady: ((CreateModel, CreateModel.Outcome) -> Void)?
 
@@ -30,6 +34,8 @@ final class VoiceSession {
 
   init(service: LoroService, settings: LoroKit.Settings, lang: Lang) {
     self.lang = lang
+    persona = Persona(settings: settings)
+    nextAck = persona.ack()
     engine = VoiceEngine(service: service, lang: lang)
     create = CreateModel(service: service, settings: settings, lang: lang)
     engine.onTurnEnd = { [weak self] text in
@@ -37,12 +43,7 @@ final class VoiceSession {
       self.busy = Task { await self.turnEnded(text) }
     }
     // The first thing he'll say is ready before it's needed.
-    engine.prepare([Self.ack(lang)])
-  }
-
-  /// What Loro says the moment the person stops talking, while the invoice is being worked out.
-  static func ack(_ lang: Lang) -> String {
-    Words(lang)("Dale, ya te la armo.", "Got it, putting it together.")
+    engine.prepare([nextAck])
   }
 
   /// What the voice screen shows right now.
@@ -106,9 +107,14 @@ final class VoiceSession {
       return
     }
     // He answers at once; the invoice is worked out while he's saying it.
-    reply = Self.ack(lang)
+    let ack = nextAck
+    reply = ack
     phase = .speaking
-    let saying = Task { await engine.say(Self.ack(lang)) }
+    let saying = Task { await engine.say(ack) }
+    // A different line is ready for the next time, so he doesn't repeat himself.
+    nextAck = persona.acks.first { $0 != ack } ?? ack
+    if let other = persona.acks.filter({ $0 != ack }).randomElement() { nextAck = other }
+    engine.prepare([nextAck])
     let work = Task { await create.understand(all, chosenKind: kind, spoken: true) }
     await saying.value
     if !Task.isCancelled, phase == .speaking { phase = .thinking }
@@ -125,7 +131,7 @@ final class VoiceSession {
     case .failed(let message):
       phase = .error(message)
       reply = ""
-      await engine.say(CreateRules.voiceFailure(lang: lang))
+      await engine.say(persona.flavor(CreateRules.voiceFailure(lang: lang)))
     case .notSetUp(let message):
       phase = .error(message)
       reply = ""
@@ -134,10 +140,11 @@ final class VoiceSession {
       answers = []
       await ask(0)
     case .ready(let summary):
-      reply = summary
+      let said = persona.flavor(summary)
+      reply = said
       phase = .done
       onReady?(create, outcome)
-      await engine.say(summary)
+      await engine.say(said)
     }
   }
 
@@ -160,7 +167,8 @@ final class VoiceSession {
     await ask(i + 1)
   }
 
-  private func speakThenListen(_ line: String) async {
+  private func speakThenListen(_ plain: String) async {
+    let line = persona.flavor(plain)
     reply = line
     phase = .speaking
     await engine.say(line)

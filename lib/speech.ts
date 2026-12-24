@@ -23,7 +23,9 @@ export function voiceSpec(s: { country: string; lang: Lang; voiceGender: "female
   const provider = speechProvider();
   if (provider === "openai") {
     const pick = sample && voiceChoice(sample)?.provider === "openai" ? sample : s.voiceName;
-    const c = openaiVoiceFor(s.lang, pick);
+    // The man/woman answer isn't used yet: the setup form starts on "woman" before anyone chooses,
+    // so most saved answers aren't a choice. Until that is fixed Loro keeps his own (man's) voice.
+    const c = openaiVoiceFor(s.lang, pick, s.country);
     return { p: "openai", v: c.name.split(":")[1], i: openaiInstructions(c.name, s.country, s.lang), n: c.name };
   }
   if (provider === "azure") {

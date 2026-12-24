@@ -47,20 +47,35 @@ export const OPENAI_CHOICES: VoiceChoice[] = [
   { name: "openai:cedar:en", locale: "en-US", label: "Cedar", gender: "male", hd: true, es: "Inglés · el más natural", en: "English · most natural", provider: "openai" },
   { name: "openai:marin:en", locale: "en-US", label: "Marin", gender: "female", hd: true, es: "Inglés · la más natural", en: "English · most natural", provider: "openai" },
 ];
-/** Loro's own voice with OpenAI when nobody picked another: US Latino, natural (Alvaro's choice). */
+/** Loro's voice with OpenAI for someone in the US who picked no other: US Latino, natural. */
 export const LORO_OPENAI_VOICE = { es: "openai:cedar:us", en: "openai:cedar:en" } as const;
+
+/**
+ * True when Loro talks the way people do in the owner's own country (accent and everyday words),
+ * rather than in neutral US Latino Spanish: he chose a "your country's accent" voice, or he chose
+ * no voice and said he's from somewhere other than the US.
+ */
+export function speaksLocal(lang: Lang, country: string, picked?: string | null): boolean {
+  if (lang !== "es") return false;
+  const known = COUNTRIES.some((c) => c.code === country) && country !== "US";
+  const chosen = voiceChoice(picked);
+  if (chosen?.provider === "openai" && chosen.locale.startsWith("es")) return known && chosen.name.endsWith(":local");
+  return known;
+}
 
 /** How OpenAI should speak: the accent and the manner. Never anything the owner typed. */
 export function openaiInstructions(name: string, country: string, lang: Lang): string {
   const accent = name.split(":")[2];
+  // The manner matters as much as the accent: a friend from the trade on the phone, never an
+  // announcer or a "virtual assistant". That is what stops it sounding like a machine.
   if (lang === "en" || accent === "en")
-    return "Speak natural American English, warm and friendly, at a brisk, lively conversational pace (a little faster than normal, never slow or drawn out), like a helpful assistant on the phone. Say dollar amounts in full.";
+    return "You are Loro, a contractor's buddy who helps him with his invoices. Talk like a friendly coworker calling a friend from the job site: relaxed, upbeat, smiling as you talk, with the natural ups and downs of real conversation. Never like an announcer, a narrator or a virtual assistant. Brisk, lively pace, never slow or drawn out. Say dollar amounts in full and clearly.";
   const place = COUNTRIES.find((c) => c.code === country) ?? COUNTRIES[0];
   const how =
     accent === "local" && place.code !== "US"
-      ? `con el acento natural de ${place.es}, como alguien de allá`
-      : "en español latino como alguien que vive en Estados Unidos: acento latino neutro";
-  return `Habla ${how}. Voz natural, cálida y amable, con ritmo ágil de conversación (un poco más rápido de lo normal, nunca lento ni arrastrado), como un asistente que ayuda a un contratista por teléfono. Di los montos en dólares completos. Nunca suenes robótico.`;
+      ? `Habla como alguien de ${place.es}: con su acento, su cadencia y su manera de decir las cosas, como se habla allá entre amigos`
+      : "Habla en español latino como alguien que vive en Estados Unidos, con acento latino neutro";
+  return `Eres Loro, el compa que le ayuda a un contratista con sus facturas. ${how}. Suena como un amigo del oficio hablando por teléfono: relajado, sonriendo mientras hablas, con chispa y con la entonación que sube y baja de una plática de verdad. Nunca como locutor, narrador ni asistente virtual. Ritmo ágil, nunca lento ni arrastrado. Di los montos en dólares completos y claros.`;
 }
 
 export const VOICE_CHOICES: VoiceChoice[] = [
@@ -88,11 +103,17 @@ export const voiceChoicesFor = (lang: Lang, provider: "azure" | "openai" = "azur
 export const voiceChoice = (name: unknown): VoiceChoice | undefined =>
   typeof name === "string" ? [...OPENAI_CHOICES, ...VOICE_CHOICES].find((v) => v.name === name) : undefined;
 
-/** The OpenAI voice for the owner: his pick if it's an OpenAI voice in his language, else Loro's own. */
-export function openaiVoiceFor(lang: Lang, picked?: string | null): VoiceChoice {
+/**
+ * The OpenAI voice for the owner: his pick if it's an OpenAI voice in his language. Otherwise
+ * Loro's own, from what he answered at setup: a man's or a woman's voice, and the accent of his
+ * country when it isn't the US (in the US, or when the country isn't known, US Latino).
+ */
+export function openaiVoiceFor(lang: Lang, picked?: string | null, country = "US", gender: "female" | "male" = "male"): VoiceChoice {
   const chosen = voiceChoice(picked);
   if (chosen?.provider === "openai" && chosen.locale.startsWith(lang)) return chosen;
-  return voiceChoice(LORO_OPENAI_VOICE[lang])!;
+  const who = gender === "female" ? "marin" : "cedar";
+  const accent = lang === "en" ? "en" : speaksLocal(lang, country) ? "local" : "us";
+  return voiceChoice(`openai:${who}:${accent}`) ?? voiceChoice(LORO_OPENAI_VOICE[lang])!;
 }
 
 export type VoiceGender = "female" | "male";

@@ -6,7 +6,8 @@ import { dict, US_STATES } from "@/lib/i18n";
 import { formatMoney, lineTotalCents, parseMoney, totals } from "@/lib/money";
 import type { Doc, DocKind, Lang, LateFee, PaymentMethods, PriceSource, Settings } from "@/lib/types";
 import { REMINDER_CHOICES } from "@/lib/types";
-import { localeFor, spokenSummary } from "@/lib/voice";
+import { localeFor, speaksLocal, spokenSummary } from "@/lib/voice";
+import { flavor } from "@/lib/persona";
 import { useSpeech } from "./useSpeech";
 import { VoiceMode } from "./VoiceMode";
 import { useVoice } from "./useVoice";
@@ -161,8 +162,12 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   const vqs = useRef<{ list: { question: string; options: string[] }[]; i: number; given: string[] }>({ list: [], i: 0, given: [] });
   const say = (who: "loro" | "me", text: string) => setConvo((c) => [...c.slice(-7), { who, text }]);
   const sayTurn = useRef(0);
-  async function loroSays(text: string, then?: () => void) {
+  // How Loro words things for this owner: his country's way when he speaks with its accent.
+  const tone = { lang, country: defaults.country, local: speaksLocal(lang, defaults.country, defaults.voiceName) };
+
+  async function loroSays(plain: string, then?: () => void) {
     const turn = ++sayTurn.current;
+    const text = flavor(plain, tone);
     say("loro", text);
     await voice.speak(text, true);
     // Cut off (he tapped to talk) or closed: he's already listening, or gone.
@@ -407,14 +412,14 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     setNotes(p.notes);
     setAiMeta({ model: p.model, promptVersion: p.promptVersion });
     if (p.customerName) lookupCustomer(p.customerName);
-    const said = spokenSummary({
+    const said = flavor(spokenSummary({
       lang,
       kind: k,
       customerName: p.customerName,
       items: p.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPriceCents: i.unitPriceCents, suggested: i.needsConfirm })),
       totalCents: totals(p.items.map((i) => ({ ...i })), 0).totalCents,
       questions: [],
-    });
+    }), tone);
     setSummary(said);
     void voice.speak(said, viaVoice.current);
     viaVoice.current = false;

@@ -42,6 +42,16 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public func convert(_ id: String) async throws -> String { try await step(); return Sample.detail.doc.id }
   public func pdf(_ id: String) async throws -> Data { Data() }
   public func clients() async throws -> [ClientCard] { try await step(); return Sample.clients }
+  public func myPrices() async throws -> MyPrices { try await step(); return Sample.prices }
+  public func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] {
+    try await step()
+    return Sample.prices.items + lines.filter { $0.id == nil }.enumerated().map { PriceItem(id: "new\($0.offset)", description: $0.element.description, unit: $0.element.unit, unitPriceCents: $0.element.unitPriceCents, trade: $0.element.trade ?? "") }
+  }
+  public func deleteMyPrice(_ id: String) async throws { try await step() }
+  public func readMyPrices(_ text: String) async throws -> [PriceDraft] {
+    try await step()
+    return [PriceDraft(description: "Pintura interior", unit: .sqft, unitPriceCents: 300), PriceDraft(description: "Mano de obra", unit: .hour, unitPriceCents: 6500)]
+  }
   public func chat(path: String, messages: [ChatTurn]) async throws -> String { try await step(); return Sample.chat[1].text }
   public func chatSuggestions(path: String) async throws -> [String] { Sample.suggestions }
   public func speak(_ text: String) async throws -> Data { throw APIError(code: "voice_setup", status: 501) }
@@ -105,6 +115,18 @@ public enum Sample {
     ClientCard(id: "c2", name: "Juan Pérez", phone: "+13015550111", documents: 1, owedCents: 220_000),
     ClientCard(id: "c3", name: "María Fernanda Rodríguez", company: "Restaurante La Esquina", email: "maria@example.com", phone: "+13015550100", documents: 3, owedCents: 135_000, paidCents: 90_000),
   ]
+  public static let prices = MyPrices(
+    items: [
+      PriceItem(id: "p1", description: "Pintura interior", unit: .sqft, unitPriceCents: 300, trade: "painting"),
+      PriceItem(id: "p2", description: "Pintura de un cuarto", unit: .room, unitPriceCents: 45_000, trade: "painting"),
+      PriceItem(id: "p3", description: "Mano de obra", unit: .hour, unitPriceCents: 6500),
+    ],
+    starters: [
+      PriceStarter(key: "painting.exterior", description: "Pintura exterior", unit: .sqft, trade: "painting"),
+      PriceStarter(key: "painting.cabinets", description: "Pintura de gabinetes", unit: .each, trade: "painting"),
+      PriceStarter(key: "drywall.patch", description: "Reparación de drywall", unit: .each, trade: "drywall"),
+      PriceStarter(key: "drywall.hang", description: "Instalación de drywall", unit: .sqft, trade: "drywall"),
+    ])
   public static let suggestions = ["¿Cuánto me deben?", "¿Qué facturas están vencidas?", "¿Cómo hago una factura por voz?"]
   public static let chat: [ChatTurn] = [
     ChatTurn(role: "user", text: "¿Cuánto me deben?"),
