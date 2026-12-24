@@ -4,7 +4,9 @@ import type { Lang, LineItem, DocKind } from "@/lib/types";
 import { MODEL } from "./config";
 import {
   PARSE_PROMPT_VERSION,
+  type AskMode,
   type DetailAnswer,
+  NOT_A_JOB_TOOL,
   RECORD_TOOL,
   parseSystemPrompt,
   parseUserMessage,
@@ -42,7 +44,10 @@ export interface FollowUp {
   options: string[];
 }
 
-export const MAX_ANSWERS = 3;
+/** Questions Loro asks before writing the lines. */
+export const MAX_QUESTIONS = 3;
+/** Answers a request can carry: those questions, plus what he added after (a price, who it's for). */
+export const MAX_ANSWERS = 6;
 
 /**
  * How hard the model thinks about one job. Unset keeps the model's own default (the slowest and
@@ -54,10 +59,10 @@ export function parseEffort(env: string | undefined = process.env.LORO_PARSE_EFF
 }
 
 /** His answers as they come from the browser: kept only when both sides are real text. */
-export function cleanAnswers(raw: unknown): DetailAnswer[] {
+export function cleanAnswers(raw: unknown, max = MAX_QUESTIONS): DetailAnswer[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .slice(0, MAX_ANSWERS)
+    .slice(0, max)
     .map((a) => (a && typeof a === "object" ? (a as Record<string, unknown>) : {}))
     .map((a) => ({ question: asString(a.question, 200), answer: asString(a.answer, 200) }))
     .filter((a) => a.question && a.answer);
@@ -71,7 +76,8 @@ export const heardText = (transcript: string, answers: DetailAnswer[]): string =
 export type TokenUsage = { input: number; output: number };
 export type ParseResult =
   | { ok: true; value: ParsedRequest; usage: TokenUsage }
-  | { ok: false; error: string; usage: TokenUsage };
+  /** `reply` comes with error "not_a_job": what Loro says to words that weren't a job at all. */
+  | { ok: false; error: string; usage: TokenUsage; reply?: string };
 
 const SPOKEN_NUMBERS: Record<string, number> = {
   un: 1, uno: 1, una: 1, one: 1, a: 1,
@@ -111,7 +117,7 @@ export function amountsHeard(transcript: string): Set<number> {
   return out;
 }
 
-function quantityHeard(quantity: number, transcript: string): boolean {
+export function quantityHeard(quantity: number, transcript: string): boolean {
   if (quantity === 1) return true;
   const text = transcript.toLowerCase();
   if (amountsHeard(text).has(Math.round(quantity * 100))) return true;
@@ -120,7 +126,7 @@ function quantityHeard(quantity: number, transcript: string): boolean {
   );
 }
 
-const asString = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+export const asString = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** The plain numbers in some text, with thousands separators removed: "2,200 y 3" → {"2200","3"}. */
 function numbersIn(text: string): Set<string> {
@@ -183,6 +189,7 @@ export function checkParsed(
   const items: DraftItem[] = rawItems.slice(0, 50).flatMap((v, i) => {
     const it = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
     const description = asString(it.description, 200);
+    const detail = asString(it.detail, 400);
     const quantity = typeof it.quantity === "number" && it.quantity > 0 ? it.quantity : NaN;
     const price = typeof it.unit_price === "number" && it.unit_price >= 0 ? it.unit_price : NaN;
     if (!description) problems.push(`items[${i}].description is empty.`);
@@ -190,6 +197,12 @@ export function checkParsed(
     if (invented.length) {
       problems.push(
         `items[${i}].description "${description}" has ${invented.join(", ")}, which he didn't say. Keep the professional wording but use only details he said.`,
+      );
+    }
+    const inventedInDetail = detail ? inventedNumbers(detail, transcript, [...prices, ...catalog]) : [];
+    if (inventedInDetail.length) {
+      problems.push(
+        `items[${i}].detail has ${inventedInDetail.join(", ")}, which he didn't say. Keep the professional wording but use only details he said.`,
       );
     }
     if (!Number.isFinite(quantity)) problems.push(`items[${i}].quantity must be a positive number.`);
@@ -223,6 +236,7 @@ export function checkParsed(
       source: source as LineItem["source"],
       needsConfirm: source === "suggested",
     };
+    if (detail) item.detail = detail;
     if (source === "suggested") item.basis = basis || (lang === "es" ? "Precio estimado." : "Estimated price.");
     return [item];
   });
@@ -244,7 +258,7 @@ export function checkParsed(
           };
         })
         .filter((q) => q.question)
-        .slice(0, MAX_ANSWERS),
+        .slice(0, MAX_QUESTIONS),
     },
   };
 }
@@ -261,12 +275,14 @@ export async function parseRequest(opts: {
   prices?: PriceListEntry[];
   /** His answers to the first pass's questions: the second pass writes the lines from them. */
   answers?: DetailAnswer[];
+  /** How freely to ask follow-up questions (see AskMode). The app's default is "trade". */
+  ask?: AskMode;
   client?: AiClient;
 }): Promise<ParseResult> {
   const transcript = opts.transcript.trim().slice(0, 5000);
   const usage: TokenUsage = { input: 0, output: 0 };
   if (transcript.length < 3) return { ok: false, error: "empty", usage };
-  const answers = cleanAnswers(opts.answers);
+  const answers = cleanAnswers(opts.answers, MAX_ANSWERS);
   const heard = heardText(transcript, answers);
   const client = opts.client ?? anthropicClient();
   const prices = opts.prices ?? [];
@@ -282,15 +298,17 @@ export async function parseRequest(opts: {
       model: MODEL,
       // The model thinks before answering, and that counts toward this limit.
       max_tokens: 8000,
-      system: parseSystemPrompt(opts.lang, opts.today),
+      system: parseSystemPrompt(opts.lang, opts.today, { ask: opts.ask }),
       messages,
-      tools: [RECORD_TOOL],
+      tools: [RECORD_TOOL, NOT_A_JOB_TOOL],
       // Forcing the tool is refused by current models; the prompt asks for it and the loop retries.
       tool_choice: { type: "auto" },
       ...(effort ? { output_config: { effort } } : {}),
     });
     usage.input += res.usage?.input_tokens ?? 0;
     usage.output += res.usage?.output_tokens ?? 0;
+    const notJob = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === NOT_A_JOB_TOOL.name);
+    if (notJob) return { ok: false, error: "not_a_job", usage, reply: asString((notJob.input as { reply?: unknown })?.reply, 600) };
     const call = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     const checked = call
       ? checkParsed(call.input, heard, history, opts.lang, prices)

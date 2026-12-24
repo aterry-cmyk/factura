@@ -78,7 +78,8 @@ public enum Sample {
   public static let parsed = ParsedRequest(
     kind: .invoice, customerName: "María",
     items: [
-      DraftItem(description: "Pintura de sala y comedor", quantity: 1, unitPriceCents: 45_000, source: .said, basis: nil, needsConfirm: false),
+      DraftItem(description: "Pintura interior de sala y comedor", quantity: 1, unitPriceCents: 45_000, source: .said, basis: nil, needsConfirm: false,
+        detail: "Se realizó el servicio de pintura interior en la sala y el comedor, incluyendo preparación de superficies, aplicación de pintura y acabado para un resultado limpio y uniforme."),
       DraftItem(description: "Materiales", quantity: 1, unitPriceCents: 12_000, source: .suggested, basis: "No escuché este precio con claridad; confírmalo.", needsConfirm: true),
     ],
     notes: "", questions: [FollowUp(question: "¿Cuántas manos de pintura?", options: ["Una", "Dos", "Tres"])],

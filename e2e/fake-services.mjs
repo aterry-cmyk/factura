@@ -10,6 +10,8 @@ const port = Number(process.env.FAKE_PORT || 3199);
 
 function answerFor(text) {
   const request = /<request>\n([\s\S]*?)\n<\/request>/.exec(text)?.[1] ?? "";
+  // What he added after being asked (a price, who it's for) counts as said.
+  const added = /<answers>\n([\s\S]*?)\n<\/answers>/.exec(text)?.[1] ?? "";
   const isEstimate = /presupuesto|estimado|cotizaci|estimate/i.test(request);
   const items = [];
   if (/cocina/i.test(request)) items.push({ description: "Pintar la cocina", quantity: 1, unit_price: 2200, price_source: "said" });
@@ -41,11 +43,21 @@ function answerFor(text) {
   const rate = /<my_prices>[\s\S]*?- Pintura interior: \$([\d.]+) per sq ft/.exec(text)?.[1];
   const feet = /(\d+) pies de pintura interior/i.exec(request)?.[1];
   if (rate && feet) items.push({ description: `Pintura interior, ${feet} pies cuadrados`, quantity: Number(feet), unit_price: Number(rate), price_source: "catalog" });
+  // A job told in his own words, with no price: professional wording, and a price only once he says it.
+  if (/sala/i.test(request)) {
+    const price = /(\d{3,5})/.exec(`${request} ${added}`)?.[1];
+    items.push({
+      description: "Pintura interior de sala y retoque de pared",
+      detail: "Se realizó el servicio de pintura interior en la sala, incluyendo preparación y retoque de las áreas afectadas de la pared, seguido de la aplicación profesional de pintura para un acabado uniforme.",
+      quantity: 1, unit_price: price ? Number(price) : 900, price_source: price ? "said" : "suggested", ...(price ? {} : { basis: "Típico para una sala." }),
+    });
+  }
   if (!items.length) items.push({ description: "Trabajo", quantity: 1, unit_price: 100, price_source: "said" });
+  const who = `${request} ${added}`;
   return {
     kind: isEstimate ? "estimate" : "invoice",
-    customer_name: /juan/i.test(request) ? "Juan" : /ana/i.test(request) ? "Ana" : "",
-    items,
+    customer_name: /juan/i.test(who) ? "Juan" : /ana/i.test(who) ? "Ana" : "",
+    items: items.map((i) => ({ detail: "", ...i })),
     notes: "",
     questions,
   };
@@ -113,7 +125,8 @@ http
         }
         // Loro's chat: a plain answer that repeats a figure from the page, or a plan when asked for one
         // on the new-project page.
-        if (String(params.system ?? "").startsWith("You are Loro")) {
+        // Loro's chat on a page of the app (the WhatsApp reading has its own tool, further down).
+        if (String(params.system ?? "").startsWith("You are Loro") && !(params.tools ?? []).some((t) => t.name === "read_turn")) {
           const last = params.messages[params.messages.length - 1];
           const asked = String(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
           const page = /<page>\n([\s\S]*?)\n<\/page>/.exec(String(params.messages[0].content))?.[1] ?? "";
@@ -221,6 +234,30 @@ http
           });
         }
         const text = String(params.messages[0].content);
+        // What a WhatsApp message means: thanks and small talk are conversation, "más corta" is about
+        // the draft, an answer is an answer when something was asked, and work is work.
+        if (toolNames.includes("read_turn")) {
+          const said = /<message[^>]*>\n([\s\S]*?)\n<\/message>/.exec(text)?.[1] ?? "";
+          const asked = /You asked/.test(/<waiting>\n([\s\S]*?)\n<\/waiting>/.exec(text)?.[1] ?? "");
+          const hasDraft = !/<draft>\n\(no draft\)/.test(text);
+          const turn = (intent, o = {}) => toolMsg("read_turn", { intent, reply: "", change: "", value: "", ...o });
+          if (/gracias|thank/i.test(said)) return turn("chat", { reply: "¡De nada!" });
+          if (hasDraft && /m[aá]s corta|shorter|m[aá]s profesional/i.test(said)) return turn("revise", { change: said });
+          if (asked) return turn("answer", { value: said });
+          if (/pint|arregl|instal|cambi[eé]/i.test(said)) return turn("job");
+          return turn("chat", { reply: "Jaja, aquí andamos." });
+        }
+        // A change to the draft: the wording gets shorter, every price stays.
+        if (toolNames.includes("record_revision")) {
+          const draft = /<draft>\n([\s\S]*?)\n<\/draft>/.exec(text)?.[1] ?? "";
+          const lines = [...draft.matchAll(/^line \d+: description=("(?:[^"\\]|\\.)*") detail=("(?:[^"\\]|\\.)*") quantity=([\d.]+) unit_price=([\d.]+)$/gm)];
+          return toolMsg("record_revision", {
+            customer_name: /^customer_name: (.*)$/m.exec(draft)?.[1] ?? "",
+            items: lines.map((l) => ({ description: JSON.parse(l[1]), detail: "Pintura interior de la sala con retoque de pared.", quantity: Number(l[3]), unit_price: Number(l[4]), price_source: "kept" })),
+            notes: "",
+            summary: "Listo, la dejé más corta.",
+          });
+        }
         return send(200, {
           id: "msg_fake", type: "message", role: "assistant", model: params.model, stop_reason: "tool_use", stop_sequence: null,
           usage: { input_tokens: 10, output_tokens: 10 },

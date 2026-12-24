@@ -21,6 +21,15 @@ describe("pdf", () => {
     expect(pdf.getTitle()).toBe("Factura F-0001");
   });
 
+  it("draws a line's professional sentences under its title", async () => {
+    const item = { description: "Wall Painting Services", quantity: 1, unitPriceCents: 20000, source: "said" as const };
+    const detail = "Provided professional wall painting services, including surface preparation, paint application and finishing work to achieve a clean, uniform, professionally finished appearance.";
+    const plain = await renderPdf(sampleDoc({ items: Array.from({ length: 30 }, () => item) }), { logo: null, today: "2026-12-24" });
+    const detailed = await renderPdf(sampleDoc({ items: Array.from({ length: 30 }, () => ({ ...item, detail })) }), { logo: null, today: "2026-12-24" });
+    // The sentences take room: the same thirty lines need more pages with them than without.
+    expect((await PDFDocument.load(detailed)).getPageCount()).toBeGreaterThan((await PDFDocument.load(plain)).getPageCount());
+  });
+
   it("flows long invoices onto more pages and survives a broken logo", async () => {
     const items = Array.from({ length: 60 }, (_, i) => ({ description: `Concepto ${i + 1} con una descripción bastante larga para que ocupe dos líneas en la tabla de conceptos`, quantity: 1, unitPriceCents: 1000, source: "typed" as const }));
     const bytes = await renderPdf(sampleDoc({ items, lang: "en", status: "paid" }), { logo: { bytes: Buffer.from("nope"), type: "image/png" }, today: "2026-12-01" });

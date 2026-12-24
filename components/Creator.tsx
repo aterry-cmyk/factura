@@ -21,13 +21,15 @@ interface EditItem {
   price: string;
   source: PriceSource;
   basis?: string;
+  /** The professional sentences under the title. */
+  detail?: string;
   confirmed: boolean;
 }
 
 interface Parsed {
   kind: DocKind;
   customerName: string;
-  items: { description: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string; needsConfirm: boolean }[];
+  items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string; needsConfirm: boolean }[];
   notes: string;
   questions: { question: string; options: string[] }[];
   model: string;
@@ -38,10 +40,11 @@ const DUE_CHOICES = [0, 7, 15, 30];
 let nextKey = 1;
 const centsText = (c: number) => (c / 100).toFixed(2).replace(/\.00$/, "");
 
-function toEditItems(items: { description: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string }[], fresh: boolean): EditItem[] {
+function toEditItems(items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string }[], fresh: boolean): EditItem[] {
   return items.map((i) => ({
     key: nextKey++,
     description: i.description,
+    detail: i.detail,
     quantity: String(i.quantity),
     price: centsText(i.unitPriceCents),
     source: i.source,
@@ -63,7 +66,7 @@ export interface ResumeOffer {
 /** A draft made elsewhere (the estimator): opens straight in review, its suggested prices still to confirm. */
 export interface Prefill {
   kind: DocKind;
-  items: { description: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string }[];
+  items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string }[];
   notes: string;
   ai: { model: string; promptVersion: string };
 }
@@ -296,9 +299,12 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     }).catch(() => null);
     setBusy(false);
     if (!res || !res.ok) {
-      const code = res ? ((await res.json().catch(() => ({}))) as { error?: string }).error : "";
+      const failed = res ? ((await res.json().catch(() => ({}))) as { error?: string; reply?: string }) : {};
+      const code = failed.error ?? "";
       setError(
         blockMessage(code, lang) ??
+        // What he said wasn't a job: Loro's own answer, instead of asking him to repeat it.
+        (code === "not_understood" && failed.reply ? failed.reply : null) ??
         (code === "not_understood"
           ? lang === "es"
             ? "No entendí los conceptos. Dilo otra vez con cada cosa y su precio, o escríbelos tú."
@@ -496,6 +502,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     () =>
       items.map((i) => ({
         description: i.description.trim(),
+        detail: i.detail?.trim() || undefined,
         quantity: Number(i.quantity),
         unitPriceCents: parseMoney(i.price) ?? NaN,
         source: i.source,
@@ -530,7 +537,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       v: 1,
       stage: stage === "wizard" || stage === "review" ? "review" : "speak",
       transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta,
-      items: items.map(({ description, quantity, price, source, basis, confirmed }) => ({ description, quantity, price, source, basis, confirmed })),
+      items: items.map(({ description, detail, quantity, price, source, basis, confirmed }) => ({ description, detail, quantity, price, source, basis, confirmed })),
     };
   }, [stage, transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta, items]);
   const lastSaved = useRef("");
@@ -570,6 +577,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     setItems(list.map((i) => ({
       key: nextKey++,
       description: str(i.description),
+      detail: typeof i.detail === "string" && i.detail ? i.detail : undefined,
       quantity: str(i.quantity, "1"),
       price: str(i.price),
       source: (["said", "catalog", "suggested", "typed"].includes(str(i.source)) ? str(i.source) : "typed") as PriceSource,
@@ -940,6 +948,9 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
                       onChange={(e) => updateItem(i.key, { price: e.target.value, source: "typed", confirmed: true, basis: undefined })}
                     /></div>
                 </div>
+                <div style={{ marginTop: 8 }}><span className="field-label">{t.itemDetail}</span>
+                  <textarea aria-label={t.itemDetail} data-testid="item-detail" rows={2} maxLength={400} value={i.detail ?? ""} placeholder={t.itemDetailHint}
+                    onChange={(e) => updateItem(i.key, { detail: e.target.value })} /></div>
                 {i.source === "suggested" && (
                   <div className="stack" style={{ marginTop: 8 }}>
                     {i.basis && <p className="small muted" style={{ margin: 0 }}>{i.basis}</p>}

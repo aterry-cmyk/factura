@@ -1221,3 +1221,4 @@ html.embedded .wrap.chat-page { min-height: calc(100dvh - var(--top-h, 0px) - en
 .mp.compact > .card { padding: 14px; }
 .mp.compact .mp-tell p { margin: 0 0 8px; }
 .mp.compact .mp-tell textarea { min-height: 96px; }
+.item-detail { margin-top: 3px; line-height: 1.4; font-weight: 400; }

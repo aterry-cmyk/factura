@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { codeIn, newLinkCode } from "@/lib/whatsapp/links";
-import { answerFor, contactIn, draftText, notLinked, pricesText, questionText, readChoice, shareText, waMeLink } from "@/lib/whatsapp/text";
+import { answerFor, asksToCancel, asksToSend, contactIn, draftText, explicitJob, isThanks, notLinked, pricesText, questionText, readChoice, revisedText, shareText, waMeLink, wordingText } from "@/lib/whatsapp/text";
 import { isCarrierKeyword, readInbound, verifyTelnyx } from "@/lib/whatsapp/telnyx";
 import { smsLink } from "@/lib/whatsapp/text";
 import { audioExtension, transcribe, vocabularyHint } from "@/lib/transcribe";
@@ -158,5 +158,54 @@ describe("asking for the PDF", () => {
   it("reads 'send me the pdf' as the PDF, not as a new job", () => {
     for (const t of ["Send me the pdf", "mándame el PDF", "el pdf otra vez", "PDF"]) expect(readChoice(t)).toBe("pdf");
     expect(readChoice("Factura para Juan, pintura y el pdf de los planos de la casa grande")).toBeNull();
+  });
+});
+
+describe("professional wording in the chat", () => {
+  const item = { description: "Door Repair and Lock Replacement", detail: "Completed door repair and lock replacement, including removal of the existing lock and installation of the replacement.", quantity: 1, unitPriceCents: 18000, source: "said" as const };
+  it("shows the title, the sentences under it and the price, with air between lines", () => {
+    const t = draftText({ kind: "invoice", number: "F-0009", customerName: "Marta", items: [item, { ...item, description: "Hinge Adjustment", detail: "Adjusted the door hinges.", unitPriceCents: 4000 }], totalCents: 22000, taxCents: 0, link: "https://x/documents/9" }, "en");
+    expect(t).toContain("📝 Invoice F-0009 — Marta\n\n*Door Repair and Lock Replacement*\nCompleted door repair and lock replacement, including removal of the existing lock and installation of the replacement.\n$180.00\n\n*Hinge Adjustment*\nAdjusted the door hinges.\n$40.00\n\n*Total: $220.00*");
+    expect(t).toContain("1. Send to the client");
+    expect(t).toContain("Or tell me what to change, in your own words");
+  });
+  it("shows the wording before there is a document, with only the prices he said", () => {
+    const t = wordingText([{ ...item, needsConfirm: false }, { ...item, description: "Hinge Adjustment", detail: "Adjusted the door hinges.", unitPriceCents: 9900, source: "suggested", needsConfirm: true }], "en");
+    expect(t).toContain("*Door Repair and Lock Replacement*");
+    expect(t).toContain("$180.00");
+    expect(t).not.toContain("$99.00");
+  });
+  it("after a change shows what changed and the draft, without the menu again", () => {
+    const t = revisedText({ summary: "Made it shorter.", kind: "invoice", number: "F-0009", customerName: "Marta", items: [{ ...item, detail: "Repaired the door and replaced the lock." }], totalCents: 18000, taxCents: 0 }, "en");
+    expect(t.startsWith("Made it shorter.\n\n📝 Invoice F-0009 — Marta")).toBe(true);
+    expect(t).not.toContain("1. Send");
+  });
+  it("says one suggested price is one", () => {
+    const t = pricesText({ kind: "invoice", customerName: "Marta", items: [{ ...item, source: "suggested", needsConfirm: true }] }, "en");
+    expect(t).toContain("You didn't say the price, so I suggested one.");
+    expect(t).toContain("Reply *YES* to use it");
+  });
+});
+
+describe("words that settle something without a reading", () => {
+  it("goes straight to work only for an unmistakable request", () => {
+    for (const yes of ["Factura para Ana Ruiz, pintar la cocina 2200", "estimado para Ana Ruiz, cambiar ventanas", "I need an invoice for painting on wall"]) expect(explicitJob(yes), yes).toBe(true);
+    for (const no of ["gracias", "¿cómo hago una factura?", "la factura", "perfecto, gracias", "pinté la sala de Ana, 1200", "how do I send an invoice?"]) expect(explicitJob(no), no).toBe(false);
+  });
+  it("knows a thank-you that is only a thank-you", () => {
+    for (const yes of ["gracias", "Muchas gracias!", "thank you", "Thanks Loro", "ok gracias", "perfecto, gracias"]) expect(isThanks(yes), yes).toBe(true);
+    for (const no of ["gracias, ahora hazme otra para Pedro por 300", "thanks but change the price", "no gracias a ti no te pago"]) expect(isThanks(no), no).toBe(false);
+  });
+  it("takes sending and cancelling only on his own word for it", () => {
+    for (const yes of ["envíala", "mándasela a Ana", "send it", "ya mándala porfa", "pásasela"]) expect(asksToSend(yes), yes).toBe(true);
+    for (const no of ["perfecto", "dale pues, ya está", "looks good", "así está bien"]) expect(asksToSend(no), no).toBe(false);
+    for (const yes of ["cancélala", "bórrala mejor", "delete it", "anúlala"]) expect(asksToCancel(yes), yes).toBe(true);
+    for (const no of ["no me gusta", "mejor después", "wait"]) expect(asksToCancel(no), no).toBe(false);
+  });
+  it("leaves courtesy words to the reading instead of treating them as a menu answer", () => {
+    // "yes" still answers a yes/no question Loro asked; it is never Send.
+    expect(readChoice("perfecto")).toBe("yes");
+    expect(readChoice("perfecto, gracias")).toBeNull();
+    expect(readChoice("gracias")).toBeNull();
   });
 });

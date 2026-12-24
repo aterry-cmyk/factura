@@ -387,6 +387,8 @@ private struct LineCard: View {
       .frame(minHeight: Size.tap)
       .padding(.vertical, -Space.xs)
       LongField(text: $line.description, placeholder: t.description, lines: 1...4)
+      // The sentences his client reads under the title. Shown when Loro wrote some, or to add them.
+      LongField(text: $line.detail, placeholder: t.itemDetail, lines: 1...6)
       HStack(alignment: .top, spacing: Space.sm) {
         LoroField(t.quantity, text: $line.quantity, placeholder: "1", kind: .number)
           .frame(width: 88)

@@ -11,13 +11,36 @@ import type { AiClient } from "@/lib/ai/parse";
 const url = process.env.TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
 
-const tool = (input: unknown): Anthropic.Message =>
+const tool = (name: string, input: unknown): Anthropic.Message =>
   ({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "tool_use", stop_sequence: null,
-     usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: "tool_use", id: "t", name: "record_request", input }] }) as unknown as Anthropic.Message;
-function scripted(...answers: unknown[]): AiClient & { calls: Anthropic.MessageCreateParamsNonStreaming[] } {
-  const calls: Anthropic.MessageCreateParamsNonStreaming[] = [];
-  return { calls, async create(p) { calls.push(structuredClone(p)); const a = answers.shift(); if (!a) throw new Error("no more"); return tool(a); } };
+     usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: "tool_use", id: "t", name, input }] }) as unknown as Anthropic.Message;
+
+/**
+ * A scripted model that answers by what it is asked: the reading of a message (read_turn), the
+ * writing of a job (record_request) or a change to a draft (record_revision). An answer with `tool`
+ * is sent under that tool's name instead (not_a_job, cannot_revise). With nothing left for a kind
+ * it fails, which is what a model that is down looks like.
+ */
+type Calls = Anthropic.MessageCreateParamsNonStreaming[];
+function model(script: { job?: unknown[]; turn?: unknown[]; revise?: unknown[] }): AiClient & { calls: Calls; jobs: Calls; turns: Calls; revisions: Calls } {
+  const calls: Calls = [], jobs: Calls = [], turns: Calls = [], revisions: Calls = [];
+  return {
+    calls, jobs, turns, revisions,
+    async create(p) {
+      const asked = (p.tools?.[0] as { name?: string } | undefined)?.name ?? "";
+      const [queue, log] = asked === "read_turn" ? [script.turn, turns] : asked === "record_revision" ? [script.revise, revisions] : [script.job, jobs];
+      calls.push(structuredClone(p));
+      log.push(structuredClone(p));
+      const a = queue?.shift() as ({ tool?: string } & Record<string, unknown>) | undefined;
+      if (!a) throw new Error(`no scripted answer for ${asked}`);
+      const { tool: name, ...input } = a;
+      return tool(name ?? asked, input);
+    },
+  };
 }
+const scripted = (...answers: unknown[]) => model({ job: answers });
+const chat = (reply: string) => ({ intent: "chat", reply, change: "", value: "" });
+const means = (intent: string, extra: { change?: string; value?: string } = {}) => ({ intent, reply: "", change: "", value: "", ...extra });
 
 suite("WhatsApp", () => {
   const db = url ? postgres(url, { max: 1, onnotice: () => {} }) : null!;
@@ -185,7 +208,251 @@ suite("WhatsApp", () => {
       await db`update accounts set status = 'suspended'`;
       const [blocked] = await flow.handleMessage(r.link, "Factura para Ana Ruiz, otra cosa 100", { ai, base });
       expect(blocked.body.length).toBeGreaterThan(0);
-      expect(ai.calls.length).toBe(1);
+      expect(ai.jobs.length).toBe(1);
+    });
+  });
+
+  // Whole conversations the way people actually text: thanks, a change of subject, a voice note
+  // about a job, "make it shorter", "perfect", and chatting afterwards. The model is scripted; what
+  // is tested is what Loro does with each reading.
+  describe("talking like a person", () => {
+    const base = "https://loro.test";
+    const painted = {
+      kind: "invoice", customer_name: "Ana Ruiz", notes: "", questions: [],
+      items: [{ description: "Pintura interior de sala y retoque de pared", detail: "Se realizó el servicio de pintura interior en la sala, incluyendo preparación y retoque de las áreas afectadas de la pared, seguido de la aplicación profesional de pintura para un acabado uniforme.", quantity: 1, unit_price: 1200, price_source: "said" }],
+    };
+    const shorter = {
+      customer_name: "Ana Ruiz", notes: "", summary: "Listo, la dejé más corta.",
+      items: [{ description: "Pintura interior de sala y retoque de pared", detail: "Pintura interior de la sala con retoque de las áreas afectadas de la pared.", quantity: 1, unit_price: 1200, price_source: "kept" }],
+    };
+    const docs = () => db`select id, status, items, total_cents, customer from documents order by created_at`;
+
+    it("answers a thank-you like a person: no new job, and the draft is still there to send", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted], turn: [chat("¡De nada, José!")] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [thanks] = await flow.handleMessage(link, "Muchas gracias!", { ai, base });
+      expect(thanks.body).toBe("¡De nada, José!");
+      expect(thanks.mediaUrl).toBeUndefined();
+      // Nothing was read as a job, and nothing was made.
+      expect(ai.jobs.length).toBe(1);
+      expect((await docs()).length).toBe(1);
+      // The reading saw the conversation and the draft on the table.
+      const seen = String(ai.turns[0].messages[0].content);
+      expect(seen).toContain("Owner: Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200");
+      expect(seen).toContain("invoice F-0001 for Ana Ruiz — draft, not sent");
+      expect(seen).toContain("<message>\nMuchas gracias!\n</message>");
+      // And "1" still sends that draft.
+      const [sent] = await flow.handleMessage(link, "1", { ai, base });
+      expect(sent.body).toContain("https://wa.me/17035550123?text=");
+    });
+
+    it("chats when he changes the subject, without steering him into a job", async () => {
+      const link = await linkOwner();
+      const ai = model({ turn: [chat("Jaja, aquí el que no trabaja no come. ¿Mucho calor por allá?"), chat("Uy, cuídate ese sol.")] });
+      const [a] = await flow.handleMessage(link, "Loro, tú no descansas nunca verdad jaja", { ai, base });
+      expect(a.body).toContain("Jaja");
+      const [b] = await flow.handleMessage(link, "Sí hermano, un calorón", { ai, base });
+      expect(b.body).toBe("Uy, cuídate ese sol.");
+      expect(ai.jobs.length).toBe(0);
+      expect((await docs()).length).toBe(0);
+      // The second reading had the first exchange in view.
+      expect(String(ai.turns[1].messages[0].content)).toContain("Loro: Jaja, aquí el que no trabaja no come. ¿Mucho calor por allá?");
+    });
+
+    it("turns a voice note about painting into professional wording, then asks only who and how much", async () => {
+      const link = await linkOwner();
+      const noPrice = { ...painted, customer_name: "", items: [{ ...painted.items[0], unit_price: 900, price_source: "suggested", basis: "típico" }] };
+      const ai = model({ job: [noPrice, painted], turn: [means("job"), means("answer", { value: "Ana Ruiz, 1200" })] });
+      const [wording] = await flow.handleMessage(link, "pinté la sala y arreglé unos huecos en la pared", { ai, base, voice: true });
+      // He sees how it reads at once: the title, the professional sentences, and no made-up price.
+      expect(wording.body).toContain("*Pintura interior de sala y retoque de pared*");
+      expect(wording.body).toContain("seguido de la aplicación profesional de pintura");
+      expect(wording.body).not.toContain("$900");
+      expect(wording.body).toContain("¿Para qué cliente es? ¿Y cuánto le cobras?");
+      expect(String(ai.turns[0].messages[0].content)).toContain('<message by="voice note">');
+      // In a chat the job is read asking only what it can't go without.
+      expect(String(ai.jobs[0].system)).toContain("ask ONLY what you can't write the line without");
+      expect((await docs()).length).toBe(0);
+      const [draft] = await flow.handleMessage(link, "es para Ana Ruiz, 1200", { ai, base });
+      expect(draft.body).toContain("Factura F-0001 — Ana Ruiz");
+      expect(draft.body).toContain("*Pintura interior de sala y retoque de pared*");
+      expect(draft.body).toContain("*Total: $1,200.00*");
+      expect(draft.mediaUrl).toMatch(/\/api\/whatsapp\/pdf\//);
+      // His answer went to the second reading as something he said.
+      expect(String(ai.jobs[1].messages[0].content)).toContain("es para Ana Ruiz, 1200");
+      const [doc] = await docs();
+      expect(doc.items[0]).toMatchObject({ description: "Pintura interior de sala y retoque de pared", unitPriceCents: 120000, source: "said" });
+      expect(doc.items[0].detail).toContain("preparación y retoque");
+    });
+
+    it("makes it shorter when he asks, keeps the price, and doesn't start over", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted], turn: [means("revise", { change: "Hacer la descripción más corta" })], revise: [shorter] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [r] = await flow.handleMessage(link, "hazla más corta", { ai, base });
+      expect(r.body).toContain("Listo, la dejé más corta.");
+      expect(r.body).toContain("Pintura interior de la sala con retoque de las áreas afectadas de la pared.");
+      expect(r.body).toContain("*Total: $1,200.00*");
+      // No menu again, no second document, no new reading of a job.
+      expect(r.body).not.toContain("1. Enviar al cliente");
+      expect(ai.jobs.length).toBe(1);
+      const all = await docs();
+      expect(all.length).toBe(1);
+      expect(all[0]).toMatchObject({ status: "draft", total_cents: "120000" });
+      expect(all[0].items[0]).toMatchObject({ detail: "Pintura interior de la sala con retoque de las áreas afectadas de la pared.", unitPriceCents: 120000, source: "said" });
+      // The reviser saw the draft, his own words for it and the change.
+      const asked = String(ai.revisions[0].messages[0].content);
+      expect(asked).toContain("<request>\nHacer la descripción más corta\n</request>");
+      expect(asked).toContain("Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200");
+      // The draft is still the one on the table: "1" sends it.
+      const [sent] = await flow.handleMessage(link, "1", { ai, base });
+      expect(sent.body).toContain("https://wa.me/17035550123");
+    });
+
+    it("changes a price only to what he said, and asks when a new line has no price", async () => {
+      const link = await linkOwner();
+      const cheaper = { ...shorter, summary: "Listo, quedó en $1,000.", items: [{ ...shorter.items[0], unit_price: 1000, price_source: "said" }] };
+      const invented = { ...shorter, items: [{ ...shorter.items[0], unit_price: 1500, price_source: "said" }] };
+      const cleanup = { ...shorter, items: [{ ...shorter.items[0], unit_price: 1000 }, { description: "Limpieza final", detail: "", quantity: 1, unit_price: 0, price_source: "missing" }] };
+      const ai = model({
+        job: [painted],
+        turn: [means("revise", { change: "Cambiar el precio a 1000" }), means("revise", { change: "Hacerla más profesional" }), means("revise", { change: "Agregar la limpieza" })],
+        revise: [cheaper, invented, structuredClone(invented), cleanup],
+      });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [ok] = await flow.handleMessage(link, "mejor ponle 1000", { ai, base });
+      expect(ok.body).toContain("*Total: $1,000.00*");
+      // A model that moves the price on its own is refused twice, and the draft is left alone.
+      const [no] = await flow.handleMessage(link, "hazla más profesional", { ai, base });
+      expect(no.body).toContain("Ese cambio no lo pude hacer desde aquí");
+      expect(no.body).toContain("https://loro.test/documents/");
+      expect((await docs())[0]).toMatchObject({ total_cents: "100000" });
+      const [ask] = await flow.handleMessage(link, "agrégale la limpieza", { ai, base });
+      expect(ask.body).toBe("Para agregar «Limpieza final» me falta el precio. ¿Cuánto le pongo?");
+      expect((await docs())[0].items.length).toBe(1);
+    });
+
+    it("takes 'perfecto, gracias' as approval, not as Send, and sends only on his word", async () => {
+      const link = await linkOwner();
+      const ai = model({
+        job: [painted],
+        turn: [chat("¡Qué bueno! Queda guardada como borrador; cuando quieras se la mando a Ana."), means("send"), means("send")],
+      });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [ack] = await flow.handleMessage(link, "perfecto, gracias", { ai, base });
+      expect(ack.body).toContain("Queda guardada como borrador");
+      expect((await docs())[0].status).toBe("draft");
+      expect((await db`select count(*)::int as n from events where kind = 'sent'`)[0].n).toBe(0);
+      // The reading says "send" but he never said so: Loro asks before anything reaches his client.
+      const [sure] = await flow.handleMessage(link, "dale pues, ya está", { ai, base });
+      expect(sure.body).toBe("¿Se la envío a Ana Ruiz ahora? Responde *sí* y la mando.");
+      const [sent] = await flow.handleMessage(link, "sí", { ai, base });
+      expect(sent.body).toContain("https://wa.me/17035550123");
+      // With his own word for it, no question.
+      await db`update whatsapp_threads set state = state || '{"step":"decide"}'::jsonb || jsonb_build_object('docId', (select id from documents limit 1))`;
+      const [direct] = await flow.handleMessage(link, "mándasela a Ana", { ai, base });
+      expect(direct.body).toContain("https://wa.me/17035550123");
+    });
+
+    it("keeps talking after the job is done, and a comment doesn't lose a question that is open", async () => {
+      const link = await linkOwner();
+      const noClient = { ...painted, customer_name: "" };
+      const ai = model({
+        job: [noClient],
+        turn: [chat("Jaja, de nada. ¿Y para qué cliente es?"), means("answer", { value: "Ana Ruiz" }), chat("¡Bien! Cansado pero contento, como tú después de pintar."), chat("Ahí te miro la próxima.")],
+      });
+      await flow.handleMessage(link, "factura pinté la sala y arreglé la pared 1200", { ai, base });
+      // He was asked who it's for and says something else: Loro answers, and the question stays open.
+      const [aside] = await flow.handleMessage(link, "jaja qué rápido eres", { ai, base });
+      expect(aside.body).toContain("¿Y para qué cliente es?");
+      expect((await docs()).length).toBe(0);
+      const [draft] = await flow.handleMessage(link, "para Ana Ruiz", { ai, base });
+      expect(draft.body).toContain("Factura F-0001 — Ana Ruiz");
+      await flow.handleMessage(link, "1", { ai, base });
+      // The work is done; the conversation goes on, and nothing new is made.
+      const [a] = await flow.handleMessage(link, "¿y tú cómo estás, Loro?", { ai, base });
+      expect(a.body).toContain("Cansado pero contento");
+      const [b] = await flow.handleMessage(link, "jaja nos vemos", { ai, base });
+      expect(b.body).toBe("Ahí te miro la próxima.");
+      expect(ai.jobs.length).toBe(1);
+      expect((await docs()).length).toBe(1);
+    });
+
+    it("doesn't invent an invoice when the writer itself says the words aren't a job", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [{ tool: "not_a_job", reply: "Claro, aquí estoy. Cuéntame cuando tengas un trabajo." }], turn: [means("job")] });
+      const [r] = await flow.handleMessage(link, "oye una pregunta rápida", { ai, base });
+      expect(r.body).toBe("Claro, aquí estoy. Cuéntame cuando tengas un trabajo.");
+      expect((await docs()).length).toBe(0);
+    });
+
+    it("won't change a document that already went to the client", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted], turn: [means("revise", { change: "Hacerla más corta" })] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      await db`update documents set status = 'sent'`;
+      const [r] = await flow.handleMessage(link, "hazla más corta", { ai, base });
+      expect(r.body).toContain("La factura F-0001 ya se envió");
+      expect(ai.revisions.length).toBe(0);
+    });
+
+    it("stays polite and careful when the reading can't be had", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted] });
+      const [thanks] = await flow.handleMessage(link, "gracias", { ai, base });
+      expect(thanks.body).toBe("¡De nada!");
+      const [short] = await flow.handleMessage(link, "ok dale", { ai, base });
+      expect(short.body).toBe("👍");
+      expect(ai.jobs.length).toBe(0);
+      // A real sentence is still work.
+      const [draft] = await flow.handleMessage(link, "pinté la sala de Ana Ruiz y arreglé la pared, son 1200", { ai, base });
+      expect(draft.body).toContain("Factura F-0001 — Ana Ruiz");
+    });
+
+    it("a stray 'sí' or a failed reading never loses the draft he has open", async () => {
+      const link = await linkOwner();
+      // The reading calls "sí" an answer though nothing was asked; then it says "job" for two words the writer can't read.
+      const ai = model({ job: [painted, {}, {}], turn: [means("answer", { value: "sí" }), means("job")] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [a] = await flow.handleMessage(link, "sí", { ai, base });
+      expect(a.body).toBe("👍");
+      const [b] = await flow.handleMessage(link, "eso mismo", { ai, base });
+      expect(b.body).toContain("No te entendí bien");
+      // The draft is still there, and "1" still sends it.
+      expect((await docs()).length).toBe(1);
+      const [sent] = await flow.handleMessage(link, "1", { ai, base });
+      expect(sent.body).toContain("https://wa.me/17035550123");
+    });
+
+    it("doesn't send an older draft while a new job is still being asked about", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted, { ...painted, customer_name: "" }], turn: [means("job"), means("send")] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      const [who] = await flow.handleMessage(link, "también pinté el cuarto de otra clienta, 600", { ai, base });
+      expect(who.body).toContain("¿Para qué cliente es?");
+      const [r] = await flow.handleMessage(link, "mándala", { ai, base });
+      expect(r.body).toBe("No tengo nada pendiente por enviar.");
+      expect((await db`select count(*)::int as n from events where kind = 'sent'`)[0].n).toBe(0);
+    });
+
+    it("says so, instead of going quiet, when the model is down in the middle of a job", async () => {
+      const link = await linkOwner();
+      const ai = model({ turn: [means("job")] });
+      const [r] = await flow.handleMessage(link, "pinté la sala de Ana Ruiz, son 1200", { ai, base });
+      expect(r.body).toBe("Se me cruzaron los cables un momento. Mándamelo otra vez en un ratito, por favor.");
+      // The message is still remembered, so the next reading has it.
+      const [row] = await db`select state from whatsapp_threads`;
+      expect(row.state.log.map((t: { who: string }) => t.who)).toEqual(["owner", "loro"]);
+    });
+
+    it("picks up a conversation saved before Loro kept the draft on the table", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted], turn: [means("revise", { change: "Hacerla más corta" })], revise: [shorter] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      await db`update whatsapp_threads set state = jsonb_build_object('step', 'decide', 'docId', (select id from documents limit 1))`;
+      const [r] = await flow.handleMessage(link, "hazla más corta", { ai, base });
+      expect(r.body).toContain("Listo, la dejé más corta.");
     });
   });
 });

@@ -55,6 +55,7 @@ struct CreateText {
   var confirmPrice: String { w("Confirmo este precio", "I confirm this price") }
   var confirmAll: String { w("Confirma o cambia los precios sugeridos para continuar.", "Confirm or change the suggested prices to continue.") }
   var description: String { w("Descripción", "Description") }
+  var itemDetail: String { w("Detalle del trabajo (opcional)", "Work details (optional)") }
   var quantity: String { w("Cant.", "Qty") }
   var price: String { w("Precio ($)", "Price ($)") }
   var remove: String { w("Quitar", "Remove") }

@@ -87,7 +87,7 @@ async function work(msg: Inbound, base: string): Promise<void> {
   if (msg.channel === "whatsapp") await sql()`update whatsapp_links set last_inbound_at = now() where user_id = ${link.userId}`;
   const heard = await heardFrom(link, msg, reply);
   if (heard === undefined) return;
-  const replies = await handleMessage(link, heard, { base });
+  const replies = await handleMessage(link, heard, { base, voice: isVoiceNote(msg) });
   // He talked to Loro: Loro talks back (a voice note in Loro's voice), after the written answer and
   // the PDF, which keep every number and link.
   const talkBack = msg.channel === "whatsapp" && isVoiceNote(msg) && speechConfigured();

@@ -34,6 +34,14 @@ describe("validateDraft", () => {
     const ok = validateDraft({ ...good, items: [{ description: "Ventanas", quantity: 3, unitPriceCents: 40000, source: "suggested", confirmed: true }] });
     expect(ok.ok).toBe(true);
   });
+  it("keeps the sentences under an item's title, trimmed and within their limit", () => {
+    const r = validateDraft({ ...good, items: [{ description: "Pintura interior", detail: "  Se realizó el servicio de pintura interior.  ", quantity: 1, unitPriceCents: 220000, source: "said" }, { description: "Otra", detail: "x".repeat(900), quantity: 1, unitPriceCents: 100, source: "typed" }, { description: "Sin detalle", quantity: 1, unitPriceCents: 100, source: "typed" }] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.items[0].detail).toBe("Se realizó el servicio de pintura interior.");
+    expect(r.value.items[1].detail!.length).toBe(400);
+    expect("detail" in r.value.items[2]).toBe(false);
+  });
 
   it("needs a way to get paid and the details for it", () => {
     const none = validateDraft({ ...good, paymentMethods: {} });

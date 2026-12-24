@@ -45,35 +45,80 @@ export function questionText(q: FollowUp, index: number, total: number, lang: La
 const kindWord = (kind: DocKind, lang: Lang) =>
   kind === "invoice" ? (lang === "es" ? "Factura" : "Invoice") : lang === "es" ? "Estimado" : "Estimate";
 
+/** One line of the document as a chat shows it: the title, what the work was, and what it costs. */
+function line(i: LineItem & { needsConfirm?: boolean }, lang: Lang, price = true): string {
+  const qty = i.quantity === 1 ? "" : `${i.quantity} × `;
+  const mark = i.needsConfirm ? (lang === "es" ? " (sugerido)" : " (suggested)") : "";
+  const cost = `${qty}${formatMoney(i.unitPriceCents, lang)}${mark}`;
+  // Without a detail it is the short line it always was.
+  if (!i.detail) return price ? `• ${i.description}: ${cost}` : `• ${i.description}`;
+  return [`*${i.description}*`, i.detail, ...(price ? [cost] : [])].join("\n");
+}
+
 function lines(items: (LineItem & { needsConfirm?: boolean })[], lang: Lang): string {
-  return items
-    .map((i) => {
-      const qty = i.quantity === 1 ? "" : `${i.quantity} × `;
-      const mark = i.needsConfirm ? (lang === "es" ? " (sugerido)" : " (suggested)") : "";
-      return `• ${i.description}: ${qty}${formatMoney(i.unitPriceCents, lang)}${mark}`;
-    })
-    .join("\n");
+  return items.map((i) => line(i, lang)).join(items.some((i) => i.detail) ? "\n\n" : "\n");
+}
+
+/** How Loro wrote his work, before there is a document: the wording, and only the prices he said. */
+export function wordingText(items: (LineItem & { needsConfirm?: boolean })[], lang: Lang): string {
+  return items.map((i) => line(i, lang, !i.needsConfirm)).join(items.some((i) => i.detail) ? "\n\n" : "\n");
 }
 
 /** Suggested prices are never used until he says yes or gives the right one. */
 export function pricesText(p: { kind: DocKind; customerName: string; items: (LineItem & { needsConfirm: boolean })[] }, lang: Lang): string {
   const who = p.customerName ? ` — ${p.customerName}` : "";
   const total = formatMoney(totals(p.items, 0).subtotalCents, lang);
+  const gap = p.items.some((i) => i.detail) ? "\n\n" : "\n";
+  const one = p.items.filter((i) => i.needsConfirm).length === 1;
   return lang === "es"
-    ? `${kindWord(p.kind, "es")}${who}\n${lines(p.items, "es")}\nSubtotal: ${total}\n\nNo me dijiste algunos precios, así que te sugerí unos. ¿Están bien? Responde *SÍ* para usarlos, o dime los precios correctos.`
-    : `${kindWord(p.kind, "en")}${who}\n${lines(p.items, "en")}\nSubtotal: ${total}\n\nYou didn't say some prices, so I suggested them. Are they right? Reply *YES* to use them, or tell me the right prices.`;
+    ? `${kindWord(p.kind, "es")}${who}${gap}${lines(p.items, "es")}${gap}Subtotal: ${total}\n\n${one ? "No me dijiste el precio, así que te sugerí uno. ¿Está bien?" : "No me dijiste algunos precios, así que te sugerí unos. ¿Están bien?"} Responde *SÍ* para usar${one ? "lo" : "los"}, o dime cuánto cobras.`
+    : `${kindWord(p.kind, "en")}${who}${gap}${lines(p.items, "en")}${gap}Subtotal: ${total}\n\n${one ? "You didn't say the price, so I suggested one. Is it right?" : "You didn't say some prices, so I suggested them. Are they right?"} Reply *YES* to use ${one ? "it" : "them"}, or tell me what you charge.`;
 }
 
-export function draftText(
-  d: { kind: DocKind; number: string; customerName: string; items: LineItem[]; totalCents: number; taxCents: number; link: string },
-  lang: Lang,
-): string {
-  const tax = d.taxCents ? `\n${lang === "es" ? "Impuesto" : "Tax"}: ${formatMoney(d.taxCents, lang)}` : "";
-  const head = `${kindWord(d.kind, lang)} ${d.number} — ${d.customerName}`;
-  return lang === "es"
-    ? `📝 ${head}\n${lines(d.items, "es")}${tax}\n*Total: ${formatMoney(d.totalCents, "es")}*\n\nLa guardé como borrador. Nada se le envía al cliente hasta que tú digas.\n1. Enviar al cliente\n2. Editar en la app: ${d.link}\n3. Cancelar`
-    : `📝 ${head}\n${lines(d.items, "en")}${tax}\n*Total: ${formatMoney(d.totalCents, "en")}*\n\nSaved as a draft. Nothing goes to the client until you say so.\n1. Send to the client\n2. Edit in the app: ${d.link}\n3. Cancel`;
+type DraftShown = { kind: DocKind; number: string; customerName: string; items: LineItem[]; totalCents: number; taxCents: number };
+
+function draftLines(d: DraftShown, lang: Lang): string {
+  const head = `📝 ${kindWord(d.kind, lang)} ${d.number} — ${d.customerName}`;
+  const sums = [...(d.taxCents ? [`${lang === "es" ? "Impuesto" : "Tax"}: ${formatMoney(d.taxCents, lang)}`] : []), `*Total: ${formatMoney(d.totalCents, lang)}*`].join("\n");
+  // Lines with their sentences get air between them; short lines stay a tight list.
+  const gap = d.items.some((i) => i.detail) ? "\n\n" : "\n";
+  return [head, lines(d.items, lang), sums].join(gap);
 }
+
+export function draftText(d: DraftShown & { link: string }, lang: Lang): string {
+  return lang === "es"
+    ? `${draftLines(d, "es")}\n\nLa guardé como borrador. Nada se le envía al cliente hasta que tú digas.\n1. Enviar al cliente\n2. Editar en la app: ${d.link}\n3. Cancelar\n\nO dime qué le cambio, con tus palabras: «hazla más corta», «ponle 500».`
+    : `${draftLines(d, "en")}\n\nSaved as a draft. Nothing goes to the client until you say so.\n1. Send to the client\n2. Edit in the app: ${d.link}\n3. Cancel\n\nOr tell me what to change, in your own words: "make it shorter", "make it 500".`;
+}
+
+/** After a change he asked for: what changed, and the draft as it reads now. No menu again. */
+export function revisedText(d: DraftShown & { summary: string }, lang: Lang): string {
+  return `${d.summary}\n\n${draftLines(d, lang)}`;
+}
+
+// ---- Words that settle something without a reading ----
+
+const DOC_WORD = /\b(factura|facturas|invoice|estimado|estimate|presupuesto|cotizacion|quote)\b/;
+
+/**
+ * "Factura para Ana, pintar la cocina, 2,200": he named the document and said enough to be a job,
+ * and it isn't a question. Nothing to wonder about, so Loro goes straight to writing it.
+ */
+export function explicitJob(text: string): boolean {
+  const t = norm(text);
+  return DOC_WORD.test(t) && t.split(" ").length >= 4 && !/[?¿]/.test(text);
+}
+
+/** A thank-you and nothing else. */
+export function isThanks(text: string): boolean {
+  return /^(muchas |mil |ok |okay |perfecto |listo |genial )?(gracias|thanks|thank you|thx|ty)( loro| amigo| bro| hermano| man)?( muchas)?$/.test(norm(text));
+}
+
+/** His own word for sending: Loro never sends to a client on a guess. */
+export const asksToSend = (text: string): boolean => /\b(envi\w*|mand\w*|send\w*|share|compart\w*|pasasel\w*|pasal\w*)\b/.test(norm(text));
+
+/** His own word for cancelling a draft. */
+export const asksToCancel = (text: string): boolean => /\b(cancel\w*|borr\w*|elimin\w*|anul\w*|delete|void|descart\w*|discard|quital\w*)\b/.test(norm(text));
 
 export const help = (lang: Lang, business: string): string =>
   lang === "es"

@@ -39,8 +39,10 @@ public struct LineItem: Codable, Equatable, Hashable, Sendable {
   public var unitPriceCents: Int
   public var source: PriceSource
   public var basis: String?
-  public init(description: String, quantity: Double = 1, unitPriceCents: Int, source: PriceSource = .typed, basis: String? = nil) {
-    self.description = description; self.quantity = quantity; self.unitPriceCents = unitPriceCents; self.source = source; self.basis = basis
+  /// The professional sentences under the title (the description). Older documents have none.
+  public var detail: String?
+  public init(description: String, quantity: Double = 1, unitPriceCents: Int, source: PriceSource = .typed, basis: String? = nil, detail: String? = nil) {
+    self.description = description; self.quantity = quantity; self.unitPriceCents = unitPriceCents; self.source = source; self.basis = basis; self.detail = detail
   }
   public var totalCents: Int { Money.lineTotal(quantity: quantity, unitPriceCents: unitPriceCents) }
 }
@@ -348,6 +350,8 @@ public struct DraftItem: Codable, Equatable, Hashable, Sendable {
   public var source: PriceSource
   public var basis: String?
   public var needsConfirm: Bool
+  /// The professional sentences Loro wrote under the title.
+  public var detail: String?
 }
 
 public struct FollowUp: Codable, Equatable, Hashable, Sendable {
@@ -381,8 +385,9 @@ public struct NewDocument: Codable, Equatable, Sendable {
     public var source: PriceSource
     public var basis: String?
     public var confirmed: Bool
-    public init(description: String, quantity: Double, unitPriceCents: Int, source: PriceSource, basis: String? = nil, confirmed: Bool = true) {
-      self.description = description; self.quantity = quantity; self.unitPriceCents = unitPriceCents; self.source = source; self.basis = basis; self.confirmed = confirmed
+    public var detail: String?
+    public init(description: String, quantity: Double, unitPriceCents: Int, source: PriceSource, basis: String? = nil, confirmed: Bool = true, detail: String? = nil) {
+      self.description = description; self.quantity = quantity; self.unitPriceCents = unitPriceCents; self.source = source; self.basis = basis; self.confirmed = confirmed; self.detail = detail
     }
   }
   public struct AI: Codable, Equatable, Sendable {

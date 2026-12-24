@@ -50,7 +50,7 @@ export function DocView({ doc, logoSrc, today }: { doc: Doc; logoSrc: string | n
         <tbody>
           {doc.items.map((i, n) => (
             <tr key={n}>
-              <td>{i.description}</td>
+              <td>{i.detail ? <><strong>{i.description}</strong><div className="muted small item-detail">{i.detail}</div></> : i.description}</td>
               <td className="num">{i.quantity}</td>
               <td className="num hide-sm">{formatMoney(i.unitPriceCents, doc.lang)}</td>
               <td className="num">{formatMoney(lineTotalCents(i), doc.lang)}</td>

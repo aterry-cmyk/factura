@@ -146,14 +146,19 @@ export async function renderPdf(
   right(t.amount, colAmt - 6, y, 9, bold, MUTED);
   y -= 24;
   for (const item of doc.items) {
-    const lines = wrap(item.description, font, 10, descWidth);
-    ensure(lines.length * 13 + 10);
+    // With a detail the description is its title (bold), and the sentences sit under it, smaller.
+    const detail = item.detail?.trim() ?? "";
+    const lines = wrap(item.description, detail ? bold : font, 10, descWidth);
+    const more = detail ? wrap(detail, font, 9, descWidth) : [];
+    const moreTop = lines.length * 13 + (more.length ? 2 : 0);
+    ensure(moreTop + more.length * 12 + 10);
     const top = y;
-    lines.forEach((l, i) => text(l, M + 6, top - i * 13, 10));
+    lines.forEach((l, i) => text(l, M + 6, top - i * 13, 10, detail ? bold : font));
+    more.forEach((l, i) => text(l, M + 6, top - moreTop - i * 12, 9, font, MUTED));
     right(String(item.quantity), colQty, top, 10);
     right(formatMoney(item.unitPriceCents, doc.lang), colPrice, top, 10);
     right(formatMoney(lineTotalCents(item), doc.lang), colAmt - 6, top, 10);
-    y = top - lines.length * 13 - 6;
+    y = top - moreTop - more.length * 12 - 6;
     page.drawLine({ start: { x: M, y: y + 2 }, end: { x: W - M, y: y + 2 }, thickness: 0.5, color: RULE });
     y -= 8;
   }

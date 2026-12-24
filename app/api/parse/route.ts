@@ -31,6 +31,9 @@ export async function POST(req: Request) {
       answers: Array.isArray(body?.answers) ? cleanAnswers(body.answers) : undefined,
     });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    // His words weren't a job at all (a thank-you, a comment): Loro's own answer goes back with the
+    // usual code, so the screen can say that instead of "I couldn't make out the items".
+    if (!result.ok && result.error === "not_a_job") return Response.json({ error: "not_understood", reply: result.reply ?? "" }, { status: 422 });
     if (!result.ok) return fail("not_understood", 422, result.error);
     return Response.json(result.value);
   } catch (err) {

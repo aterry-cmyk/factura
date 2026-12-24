@@ -12,6 +12,7 @@ func createChecks() {
   MainActor.assumeIsolated {
     createRuleChecks()
     createDraftChecks()
+    createDetailChecks()
     // The model talks to the server with async calls: run them here and wait for the end.
     let finished = Flag()
     Task { @MainActor in
@@ -221,7 +222,7 @@ private func createDraftChecks() {
 
   // Loro's summary is built from the lines on screen, tax left out.
   check(
-    d.summary(lang: es) == "Listo. Una factura para María: Pintura de sala y comedor, $450; Materiales, $120, precio sugerido. Total: $570. Revisa los precios sugeridos antes de seguir.",
+    d.summary(lang: es) == "Listo. Una factura para María: Pintura interior de sala y comedor, $450; Materiales, $120, precio sugerido. Total: $570. Revisa los precios sugeridos antes de seguir.",
     "summary of the sample draft")
 
   // Typing a price makes it the person's own.
@@ -263,7 +264,7 @@ private func createDraftChecks() {
   check(body.kind == .invoice && body.lang == es && body.customer.name == "María" && body.business == settings.business, "body: kind, language, client, business")
   check(
     body.items == [
-      NewDocument.Item(description: "Pintura de sala", quantity: 1, unitPriceCents: 45000, source: .said, basis: nil, confirmed: true),
+      NewDocument.Item(description: "Pintura de sala", quantity: 1, unitPriceCents: 45000, source: .said, basis: nil, confirmed: true, detail: Sample.parsed.items[0].detail),
       NewDocument.Item(description: "Materiales", quantity: 1, unitPriceCents: 12000, source: .suggested, basis: "No escuché este precio con claridad; confírmalo.", confirmed: true),
     ], "body: items trimmed, in cents, with source, basis and confirmed")
   check(body.state == "MD" && body.taxEnabled && body.taxRate == 8.875 && body.dueDays == 15, "body: state, tax, due days")
@@ -378,6 +379,34 @@ private func createDraftChecks() {
   check(good.label(lang: es) == "Factura para Juan · $2,200.00", "label, the web's way")
   check(CreateDraft(settings: sampleSettings(), lang: es, kind: .estimate).label(lang: .en) == "Estimate", "label of an empty estimate")
   check(good.hasWork && !hand.hasWork, "an empty hand-typed draft isn't work yet")
+}
+
+/// The professional sentences Loro writes under a line's title go from the server to the saved document.
+@MainActor
+private func createDetailChecks() {
+  let json = """
+  {"kind":"invoice","customerName":"Ana","items":[
+    {"description":"Wall Painting Services","detail":"Provided professional wall painting services, including surface preparation, paint application and finishing work.","quantity":1,"unitPriceCents":20000,"source":"said","needsConfirm":false},
+    {"description":"Materiales","quantity":1,"unitPriceCents":5000,"source":"said","needsConfirm":false}
+  ],"notes":"","questions":[],"model":"m","promptVersion":"v"}
+  """
+  guard let p = try? JSONDecoder().decode(ParsedRequest.self, from: Data(json.utf8)) else { return check(false, "a parsed request with a line detail decodes") }
+  check(p.items[0].detail?.hasPrefix("Provided professional wall painting") == true, "the detail Loro wrote is read from the server")
+  check(p.items[1].detail == nil, "a line without a detail still decodes")
+  let line = CreateDraft.Line(p.items[0])
+  check(line.detail == p.items[0].detail, "the review line carries the detail")
+  check(CreateDraft.Line(p.items[1]).detail.isEmpty, "a line without one starts empty")
+  var draft = CreateDraft(settings: Sample.settings, lang: .es)
+  draft.lines = [line, CreateDraft.Line(p.items[1]), CreateDraft.Line(description: "Extra", price: "10", detail: "   ")]
+  let doc = draft.newDocument()
+  check(doc.items[0].detail == p.items[0].detail, "the saved document keeps the detail")
+  check(doc.items[1].detail == nil && doc.items[2].detail == nil, "no detail, or only spaces, sends none")
+  let sent = String(data: (try? JSONEncoder().encode(doc.items[1])) ?? Data(), encoding: .utf8) ?? ""
+  check(!sent.contains("detail"), "a line without a detail doesn't send the field")
+  let saved = "{\"description\":\"Wall Painting Services\",\"detail\":\"Painted the wall.\",\"quantity\":1,\"unitPriceCents\":20000,\"source\":\"said\"}"
+  check((try? JSONDecoder().decode(LineItem.self, from: Data(saved.utf8)))?.detail == "Painted the wall.", "a saved document's line shows its detail")
+  let old = "{\"description\":\"Pintar\",\"quantity\":1,\"unitPriceCents\":20000,\"source\":\"said\"}"
+  check((try? JSONDecoder().decode(LineItem.self, from: Data(old.utf8)))?.detail == nil, "an older document's line has none")
 }
 
 /// A reply from /api/parse, built from JSON the way the server sends it.

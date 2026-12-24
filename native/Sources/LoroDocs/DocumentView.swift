@@ -448,8 +448,12 @@ struct DocPaper: View {
         if index > 0 { Rectangle().fill(Palette.line.opacity(0.5)).frame(height: 1) }
         // The description gets the whole width; the sum sits under it, beside how it was worked out.
         VStack(alignment: .leading, spacing: 2) {
-          Text(item.description).loroText(.body).fixedSize(horizontal: false, vertical: true)
+          Text(item.description).loroText(item.detail?.isEmpty == false ? .bodyStrong : .body).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+          if let detail = item.detail, !detail.isEmpty {
+            Text(detail).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
           HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
             Text(DocsLogic.quantityLine(quantity: item.quantity, unitPriceCents: item.unitPriceCents, lang: lang))
               .loroText(.caption, color: Palette.muted).lineLimit(1).minimumScaleFactor(0.7)

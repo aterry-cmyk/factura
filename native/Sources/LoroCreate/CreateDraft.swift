@@ -18,15 +18,17 @@ public struct CreateDraft: Equatable, Sendable {
     /// Why Loro suggested this price. Only on suggested lines.
     public var basis: String?
     public var confirmed: Bool
+    /// The professional sentences under the title; "" when there are none.
+    public var detail: String
 
-    public init(description: String = "", quantity: String = "1", price: String = "", source: PriceSource = .typed, basis: String? = nil, confirmed: Bool = true, id: UUID = UUID()) {
-      self.id = id; self.description = description; self.quantity = quantity; self.price = price; self.source = source; self.basis = basis; self.confirmed = confirmed
+    public init(description: String = "", quantity: String = "1", price: String = "", source: PriceSource = .typed, basis: String? = nil, confirmed: Bool = true, id: UUID = UUID(), detail: String = "") {
+      self.id = id; self.description = description; self.quantity = quantity; self.price = price; self.source = source; self.basis = basis; self.confirmed = confirmed; self.detail = detail
     }
     /// A line Loro wrote: a fresh suggestion still has to be confirmed.
     public init(_ item: DraftItem) {
       self.init(
         description: item.description, quantity: CreateRules.numberText(item.quantity), price: CreateRules.priceText(item.unitPriceCents),
-        source: item.source, basis: item.basis, confirmed: item.source != .suggested)
+        source: item.source, basis: item.basis, confirmed: item.source != .suggested, detail: item.detail ?? "")
     }
 
     /// The quantity as a number; nil when it isn't one.
@@ -170,7 +172,8 @@ public struct CreateDraft: Equatable, Sendable {
       items: lines.map {
         NewDocument.Item(
           description: CreateRules.trimmed($0.description), quantity: $0.quantityValue ?? 0, unitPriceCents: $0.cents ?? 0,
-          source: $0.source, basis: $0.basis, confirmed: $0.confirmed)
+          source: $0.source, basis: $0.basis, confirmed: $0.confirmed,
+          detail: CreateRules.trimmed($0.detail).isEmpty ? nil : String(CreateRules.trimmed($0.detail).prefix(400)))
       },
       state: state,
       taxEnabled: taxEnabled,

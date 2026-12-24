@@ -10,7 +10,10 @@ export type DocStatus = "draft" | "sent" | "paid" | "void" | "accepted";
 export type PriceSource = "said" | "catalog" | "suggested" | "typed";
 
 export interface LineItem {
+  /** The service named the way a contractor's office writes it: "Interior Wall Painting". */
   description: string;
+  /** One or two sentences under the title, in professional wording, saying what the work was. */
+  detail?: string;
   quantity: number;
   unitPriceCents: number;
   source: PriceSource;

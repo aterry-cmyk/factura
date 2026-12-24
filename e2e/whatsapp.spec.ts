@@ -171,3 +171,69 @@ test("link a WhatsApp, make an invoice by voice note, and send it", async ({ pag
   const fwd = await nextReply(request, ME, before, /Juan \(F-0002\) respondió/);
   expect(fwd.body).toContain("¿Puedo pagar el viernes?");
 });
+
+// The same number keeps talking: thanks, a job in his own words, "make it shorter", approval and
+// small talk. Nothing is made out of courtesy, and the draft keeps its professional wording.
+test("talks like a person: thanks, a job in his words, a shorter version, and small talk", async ({ page, request }) => {
+  const count = async () => {
+    const s = db();
+    const [{ n }] = await s`select count(*)::int as n from documents`;
+    await s.end();
+    return n as number;
+  };
+  const docsBefore = await count();
+  await signIn(page);
+
+  // "Gracias" is answered, and is not a job.
+  let before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("Muchas gracias Loro"));
+  const welcome = await nextReply(request, ME, before, /De nada/);
+  expect(welcome.body).toBe("¡De nada!");
+  expect(await count()).toBe(docsBefore);
+
+  // Work told plainly, with no client and no price: he sees how it reads, and is asked only for those two.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("pinté la sala y arreglé unos huecos en la pared"));
+  const wording = await nextReply(request, ME, before, /Así la redacté/);
+  expect(wording.body).toContain("*Pintura interior de sala y retoque de pared*");
+  expect(wording.body).toContain("seguido de la aplicación profesional de pintura");
+  expect(wording.body).toContain("¿Para qué cliente es? ¿Y cuánto le cobras?");
+  expect(wording.body).not.toContain("$900");
+  expect(await count()).toBe(docsBefore);
+
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("es para Juan, 1200"));
+  const draft = await nextReply(request, ME, before, /Factura F-\d{4} — Juan/);
+  expect(draft.body).toContain("*Pintura interior de sala y retoque de pared*");
+  expect(draft.body).toContain("*Total: $1,200.00*");
+  expect(await count()).toBe(docsBefore + 1);
+
+  // "Hazla más corta": the same draft, reworded, same price, no menu again.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("hazla más corta"));
+  const shorter = await nextReply(request, ME, before, /Listo, la dejé más corta/);
+  expect(shorter.body).toContain("Pintura interior de la sala con retoque de pared.");
+  expect(shorter.body).toContain("*Total: $1,200.00*");
+  expect(shorter.body).not.toContain("1. Enviar al cliente");
+  expect(await count()).toBe(docsBefore + 1);
+
+  // Approval is not Send: it stays a draft.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("perfecto, gracias"));
+  await nextReply(request, ME, before, /De nada/);
+  // Small talk afterwards makes nothing.
+  before = (await sentTo(request, ME)).length;
+  await inbound(request, ME, text("qué calor hace hoy"));
+  await nextReply(request, ME, before, /aquí andamos/);
+  expect(await count()).toBe(docsBefore + 1);
+  const s = db();
+  const [doc] = await s`select id, status, items from documents order by created_at desc limit 1`;
+  await s.end();
+  expect(doc.status).toBe("draft");
+  expect(doc.items[0]).toMatchObject({ description: "Pintura interior de sala y retoque de pared", detail: "Pintura interior de la sala con retoque de pared.", unitPriceCents: 120000 });
+
+  // The document shows the title with its sentences under it.
+  await page.goto(`/documents/${doc.id}`);
+  await expect(page.getByText("Pintura interior de sala y retoque de pared").first()).toBeVisible();
+  await expect(page.getByText("Pintura interior de la sala con retoque de pared.").first()).toBeVisible();
+});

@@ -66,6 +66,8 @@ export function validateBusiness(raw: unknown, errors: string[]): Business {
 const SOURCES: PriceSource[] = ["said", "catalog", "suggested", "typed"];
 export const MAX_ITEMS = 50;
 export const MAX_PRICE_CENTS = 100_000_000; // $1,000,000 per unit
+/** The sentences under an item's title: room for two full ones, not a paragraph. */
+export const MAX_DETAIL_CHARS = 400;
 
 export function validateItems(raw: unknown, errors: string[]): LineItem[] {
   const list = Array.isArray(raw) ? raw : [];
@@ -85,6 +87,8 @@ export function validateItems(raw: unknown, errors: string[]): LineItem[] {
     if (source === "suggested" && r.confirmed !== true)
       errors.push(`items.${i}: Confirm the suggested price for "${description}".`);
     const item: LineItem = { description, quantity, unitPriceCents, source };
+    const detail = str(r.detail, MAX_DETAIL_CHARS);
+    if (detail) item.detail = detail;
     const basis = str(r.basis, 200);
     if (source === "suggested" && basis) item.basis = basis;
     return item;
