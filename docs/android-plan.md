@@ -83,7 +83,8 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 **Built and checked on GitHub** (branch `android-native`; nothing is on `main`):
 
 - The project compiles on GitHub Actions; **212 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
-- An Android emulator on the runner photographs **29 screens** on a current phone, 7 in the phone's dark mode and all 29 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
+- An Android emulator on the runner photographs **28 screens** on a current phone, 7 in the phone's dark mode and all 28 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
+- The **signed release build** (shrunk, signed with the existing key) installs and starts on the emulator and reaches the sign-in door by asking the live server who is here.
 - About 20,400 lines of Kotlin in `android/app/src/main` and 4,700 lines of tests.
 
 | Area | State |
