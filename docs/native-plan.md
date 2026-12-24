@@ -52,9 +52,23 @@ Still to do, each needing real (billed) requests to measure: lower `LORO_PARSE_E
 
 His pictures are cut out of the existing ones (`native/Sources/LoroKit/Resources/Media`). One new picture was made from the original with his beak open (`loro-habla.png`, 1 Higgsfield credit): it lines up with the original, so his beak opens and closes with his own voice. A "listening" pose (wing to the ear) was also made but is not used: his crest and stance differ slightly from the original; it is in the scratch folder for Alvaro to judge.
 
+## Since the first plan (Dec 23–24)
+
+Shipped to TestFlight (builds 5–9): the fix for the blank cover after tapping the microphone, the opening story, several trades at setup, earcons, Loro's voice and wording by country (`LoroVoice/Persona.swift`, the same table as `lib/persona.ts`), Mis precios (`LoroDocs/MyPricesView`, the setup's prices step, "Guardar como mi precio"), and each invoice line's professional title + detail (`LineItem.detail`, shown in the review and on the document).
+
+Built, not yet on a phone (Dec 24):
+- **New sign-up / sign-in**: Apple (iPhone only), phone with a code by text, or email. Contract and design: `loro-signin-contract.md` in the shared notes folder. Server: `lib/phone-auth.ts`, `lib/apple-auth.ts`, `app/api/auth/*`, `signUp` with a proof instead of a password; migration `20261224180000_phone_apple_signin.sql` (NOT applied to production until Alvaro says yes). The TestFlight workflow switches "Sign in with Apple" on for `com.loroai.app` through App Store Connect before exporting.
+- **Mascot pictures**: the pale smudge under his feet (the floor shadow photographed on white) is now a real soft shadow in the four cutouts, here and in `public/brand/`.
+- **Opening story clips**: call, type and cash are HEVC with transparency (`intro-*.mov`, made from the original `.mp4` by cutting the white background out of every frame) with transparent `.png` first frames; they sit on a sun-coloured tile. The flying clip is a whole scene and stays `.mp4`. Not seen playing on a phone yet: the transparency was checked with Apple's decoder on the Mac only.
+
+Loro on WhatsApp (server only, live since Dec 24): he reads what a message means before treating it as a job, remembers the last messages, and changes a draft on request. Notes: `loro-conversation-and-invoice-wording.md` in the shared notes folder.
+
+The native Android app is being built in `android/` by its own session (`docs/android-plan.md`).
+
 ## Next steps
 
 1. Alvaro: deploy the web app (server additions), push to GitHub.
 2. Run "iPhone app (SwiftUI)" → `check`; fix whatever the first iPhone compile reports; look at the Simulator pictures.
 3. `testflight`, then a pass on a real phone: keyboard, sheets, date wheel, PhotosPicker, microphone and speech permissions, voice end to end, push.
 4. Voice speed measurements; photo/plans; resume; then rebuild the web-page sections natively, Proyectos first.
+5. The voice screen still answers "No te entendí" to a thank-you: `/api/parse` now returns `{ error: "not_understood", reply }` when the words weren't a job, and the app should say `reply` instead.

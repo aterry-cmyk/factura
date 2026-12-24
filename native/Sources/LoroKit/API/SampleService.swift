@@ -7,7 +7,15 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public var failWith: APIError?
   /// Seconds each call takes, to see loading states.
   public var delay: Double
-  public init(delay: Double = 0, failWith: APIError? = nil) { self.delay = delay; self.failWith = failWith }
+  /// What a typed code leads to. Nil: a new number (the sign-up questions go on).
+  public var phoneCheck: PhoneCheck?
+  /// What the last calls were sent, so checks can see that a screen sends the right thing.
+  public private(set) var lastSignup: SignupBody?
+  public private(set) var lastLoginProof: String?
+  public private(set) var lastCode: [String] = []
+  public private(set) var lastApple: [String] = []
+  public private(set) var codesAsked = 0
+  public init(delay: Double = 0, failWith: APIError? = nil, phoneCheck: PhoneCheck? = nil) { self.delay = delay; self.failWith = failWith; self.phoneCheck = phoneCheck }
 
   private func step() async throws {
     if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
@@ -15,8 +23,30 @@ public final class SampleService: LoroService, @unchecked Sendable {
   }
 
   public func login(email: String, password: String) async throws { try await step() }
+  public func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent {
+    codesAsked += 1
+    try await step()
+    return PhoneCodeSent(phone: "+1" + (Phone.digits(phone) ?? ""), resendIn: 30)
+  }
+  /// Any code passes except six zeros, so the "wrong code" screen can be reached by hand.
+  public func checkPhoneCode(phone: String, code: String) async throws -> PhoneCheck {
+    lastCode = [phone, code]
+    try await step()
+    if code == "000000" { throw APIError(code: "code_wrong", status: 400) }
+    return phoneCheck ?? .new(proof: "sample-phone-proof", phone: phone)
+  }
+  public func appleSignIn(identityToken: String, nonce: String, name: String?) async throws -> AppleCheck {
+    lastApple = [identityToken, nonce, name ?? ""]
+    try await step()
+    return .new(proof: "sample-apple-proof", email: "jose@privaterelay.appleid.com", name: name ?? "")
+  }
+  @discardableResult public func login(email: String, password: String, phoneProof: String?) async throws -> Bool {
+    lastLoginProof = phoneProof
+    try await step()
+    return phoneProof != nil
+  }
   public func logout() async throws {}
-  public func signup(_ body: SignupBody) async throws { try await step() }
+  public func signup(_ body: SignupBody) async throws { lastSignup = body; try await step() }
   public func forgot(email: String, lang: Lang) async throws { try await step() }
   public func me() async throws -> Me { try await step(); return Sample.me }
   public func setup(_ body: SetupBody) async throws { try await step() }

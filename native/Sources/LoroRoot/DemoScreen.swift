@@ -18,8 +18,13 @@ struct DemoScreen: View {
     switch name {
     case "intro":
       IntroStoryView(lang: .es, onDone: {})
-    case "welcome":
-      WelcomeView(lang: .constant(.es), start: {}, signIn: {})
+    // The first screen, signed out. ("welcome" is its old name; the pictures workflow may still ask for it.)
+    case "door", "welcome":
+      DoorView(lang: .constant(.es), service: service, onPhone: {}, onEmail: {}, onApple: { _ in })
+    case "phone":
+      PhoneSignInFlow(model: PhoneSignInModel(service: service, lang: .es, number: "(703) 555-0123"), onResult: { _ in }, onBack: {}, onEmail: {})
+    case "code":
+      PhoneSignInFlow(model: PhoneSignInModel(service: service, lang: .es, number: "(703) 555-0123", stage: .code, sentTo: "+17035550123"), onResult: { _ in }, onBack: {}, onEmail: {})
     case "signin":
       SignInView(service: service, lang: .es, onSignedIn: {}, onForgot: { _ in }, onCreateAccount: {}, onBack: {})
     case "signup-name":

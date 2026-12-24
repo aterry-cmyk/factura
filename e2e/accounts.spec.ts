@@ -271,6 +271,7 @@ test("the admin sees her account, moves her to Pro, pauses her, and makes a rese
 
 test("wrong passwords are refused and the forgot-password page explains what to do", async ({ page }) => {
   await page.goto("/login");
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
   await page.getByLabel("Tu email").fill(OWNER.email);
   await page.getByLabel("Contraseña", { exact: true }).fill("Equivocada1");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
@@ -288,7 +289,9 @@ test("the original owner claims the data from before accounts with the old passw
   await sql`insert into settings (account_id, business_name, onboarded) values (${a.id}, 'Negocio de antes', true)`;
   await sql.end();
 
+  // The banner sits with the email sign-in, behind the front door.
   await page.goto("/login");
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
   await page.getByRole("link", { name: "Recupera tu cuenta" }).click();
   await page.getByLabel("La contraseña que usabas antes").fill("no-es");
   await page.getByLabel("Tu nombre").fill("Dueño Original");
@@ -307,12 +310,14 @@ test("the original owner claims the data from before accounts with the old passw
   await page.context().clearCookies();
   expect((await page.goto("/claim"))?.status()).toBe(404);
   await page.goto("/login");
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
+  await expect(page.getByLabel("Tu email")).toBeVisible();
   await expect(page.getByRole("link", { name: "Recupera tu cuenta" })).toHaveCount(0);
 });
 
 test("the new screens fit a phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  for (const path of ["/login", "/signup", "/forgot"]) {
+  for (const path of ["/login", "/login?via=phone", "/login?via=email", "/signup", "/forgot"]) {
     await page.goto(path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(375);
   }

@@ -76,7 +76,65 @@ let sampleLogo: Data? = {
   return ctx.makeImage().flatMap { LogoFile.encode($0, as: .png) }
 }()
 
+/// A fixed "now" for the code screen, so its countdown reads the same every run.
+let codeNow = Date(timeIntervalSince1970: 1_798_000_000)
+
+/// The first screen, holding still.
+@MainActor func door(_ lang: Lang = .es, apple: Bool = true, busy: Bool = false, error: String? = nil) -> DoorView {
+  DoorView(lang: .constant(lang), service: SampleService(), frozenAt: Shots.t, showsApple: apple, appleBusy: busy, errorCode: error, onPhone: {}, onEmail: {}, onApple: { _ in })
+}
+
+/// "Continue with phone" on its number screen.
+@MainActor func phone(_ number: String = "", lang: Lang = .es, busy: Bool = false, error: String? = nil, wait: Int? = nil) -> PhoneSignInFlow {
+  PhoneSignInFlow(
+    model: PhoneSignInModel(service: SampleService(), lang: lang, number: number, busy: busy, errorCode: error, waitSeconds: wait, now: { codeNow }),
+    frozenAt: Shots.t, onResult: { _ in }, onBack: {}, onEmail: {})
+}
+
+/// The six boxes in a given state: `typed` digits in, `refused` the server's code for a refusal,
+/// `sentAgo` seconds since the text went out (30 or more: another can be asked for).
+@MainActor func code(typed: String = "", refused: String? = nil, checking: Bool = false, sentAgo: Double = 7, lang: Lang = .es) -> PhoneSignInFlow {
+  var entry = CodeEntry(sentAt: codeNow.addingTimeInterval(-sentAgo))
+  if let refused { entry.refuse(refused) }
+  _ = entry.type(checking ? "042917" : typed)
+  return PhoneSignInFlow(
+    model: PhoneSignInModel(service: SampleService(delay: 30), lang: lang, number: "(703) 555-0123", stage: .code, sentTo: "+17035550123", code: entry, now: { codeNow }),
+    frozenAt: Shots.t, onResult: { _ in }, onBack: {}, onEmail: {})
+}
+
 @MainActor let gallery: [Shot] = [
+  // The first screen and the phone door
+  Shot("00a-door", dark: true) { door() },
+  Shot("00b-door-en") { door(.en) },
+  Shot("00c-door-no-apple") { door(apple: false) },
+  Shot("00d-door-apple-error") { door(error: "apple_unavailable") },
+  Shot("00e-door-apple-busy") { door(busy: true) },
+  Shot("00f-phone", dark: true) { phone() },
+  Shot("00g-phone-filled") { phone("(703) 555-0123") },
+  Shot("00h-phone-sending-en") { phone("(703) 555-0123", lang: .en, busy: true) },
+  Shot("00i-phone-no-texts") { phone("(703) 555-0123", error: "sms_setup") },
+  Shot("00j-code", dark: true) { code() },
+  Shot("00k-code-typing") { code(typed: "042") },
+  Shot("00l-code-wrong", dark: true) { code(refused: "code_wrong") },
+  Shot("00m-code-expired-en") { code(refused: "code_expired", sentAgo: 45, lang: .en) },
+  Shot("00n-code-resend-ready") { code(sentAgo: 45) },
+  Shot("00o-code-checking") { code(checking: true) },
+  Shot("00p-signin-link", dark: true) {
+    SignInView(service: SampleService(), lang: .es, link: PhoneLink(proof: "sample", hint: "j•••@gmail.com"), frozenAt: Shots.t, onSignedIn: {}, onForgot: { _ in }, onCreateAccount: {}, onBack: {})
+  },
+  Shot("00q-signin-link-en") {
+    SignInView(service: SampleService(), lang: .en, link: PhoneLink(proof: "sample", hint: "j•••@gmail.com"), email: "jose@gmail.com", password: "pintura2026", frozenAt: Shots.t, onSignedIn: {}, onForgot: { _ in }, onCreateAccount: {}, onBack: {})
+  },
+  Shot("00r-signup-after-phone", dark: true) {
+    SignupFlow(model: SignupModel(service: SampleService(), lang: .es, method: .phone(proof: "sample", phone: "+17035550123"), today: today), frozenAt: Shots.t, onDone: {}, onBack: {}, onSignIn: {})
+  },
+  Shot("00s-signup-after-apple") {
+    SignupFlow(model: SignupModel(service: SampleService(), lang: .es, method: .apple(proof: "sample", email: "jose@privaterelay.appleid.com", name: "José Hernández"), today: today), frozenAt: Shots.t, onDone: {}, onBack: {}, onSignIn: {})
+  },
+  Shot("00t-signup-proof-expired") {
+    SignupFlow(model: SignupModel(service: SampleService(), lang: .es, method: .phone(proof: "sample", phone: "+17035550123"), step: .whatsapp, answers: filled, errorCode: "proof_expired", today: today), frozenAt: Shots.t, onDone: {}, onBack: {}, onSignIn: {})
+  },
+
   // Coming back
   Shot("01-signin", dark: true) {
     SignInView(service: SampleService(), lang: .es, frozenAt: Shots.t, onSignedIn: {}, onForgot: { _ in }, onCreateAccount: {}, onBack: {})

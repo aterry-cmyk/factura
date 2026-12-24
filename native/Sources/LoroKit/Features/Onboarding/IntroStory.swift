@@ -11,12 +11,14 @@ public enum IntroStory {
     get { UserDefaults.standard.bool(forKey: key) }
     set { UserDefaults.standard.set(newValue, forKey: key) }
   }
-  struct Scene { let clip: String; let es: String; let en: String }
+  /// `cut`: the clip has no background of its own (Loro cut out, see-through around him), so it
+  /// sits on a tile in the brand's sun colour. The flying scene is a whole picture and fills its tile.
+  struct Scene { let clip: String; let cut: Bool; let es: String; let en: String }
   static let scenes = [
-    Scene(clip: "intro-call", es: "Tu cliente llama. Loro toma el trabajo.", en: "Your client calls. Loro takes the job."),
-    Scene(clip: "intro-type", es: "Loro escribe la factura por ti.", en: "Loro writes the invoice for you."),
-    Scene(clip: "intro-fly", es: "Y vuela a entregarla.", en: "And flies it over."),
-    Scene(clip: "intro-cash", es: "¡Cobrado!", en: "Paid!"),
+    Scene(clip: "intro-call", cut: true, es: "Tu cliente llama. Loro toma el trabajo.", en: "Your client calls. Loro takes the job."),
+    Scene(clip: "intro-type", cut: true, es: "Loro escribe la factura por ti.", en: "Loro writes the invoice for you."),
+    Scene(clip: "intro-fly", cut: false, es: "Y vuela a entregarla.", en: "And flies it over."),
+    Scene(clip: "intro-cash", cut: true, es: "¡Cobrado!", en: "Paid!"),
   ]
 }
 
@@ -48,7 +50,7 @@ public struct IntroStoryView: View {
           }
           .padding(.horizontal, Space.md)
           Spacer(minLength: Space.sm)
-          IntroClip(name: scene.clip, play: !frozen, onEnd: next)
+          IntroClip(name: scene.clip, cut: scene.cut, play: !frozen, onEnd: next)
             .id(scene.clip)
             .frame(maxWidth: compact ? 230 : 320)
             .aspectRatio(1, contentMode: .fit)
@@ -111,20 +113,29 @@ public struct IntroStoryView: View {
 }
 
 /// One clip, playing once without sound over its own first frame (so there is never a black box).
+/// A cut-out clip is drawn on the sun-coloured tile; nothing white is ever behind Loro.
 struct IntroClip: View {
   let name: String
+  let cut: Bool
   let play: Bool
   let onEnd: () -> Void
   @State private var player: AVPlayer?
 
   var body: some View {
     ZStack {
-      Color.white
+      if cut {
+        Palette.sun
+        // The same soft light as behind Loro's badge, so the tile isn't a flat block.
+        GeometryReader { geo in
+          RadialGradient(colors: [Color.white.opacity(0.45), .clear], center: UnitPoint(x: 0.3, y: 0.2), startRadius: 0, endRadius: geo.size.width * 0.8)
+        }
+      }
       BundleImage(name).image.resizable().scaledToFill()
       if let player { PlayerSurface(player: player) }
     }
     .onAppear {
-      guard play, player == nil, let url = Bundle.module.url(forResource: name, withExtension: "mp4") else { return }
+      // Cut-out clips are HEVC with transparency (.mov); the whole-picture one is a plain .mp4.
+      guard play, player == nil, let url = Bundle.module.url(forResource: name, withExtension: cut ? "mov" : "mp4") else { return }
       let p = AVPlayer(url: url)
       p.isMuted = true
       p.actionAtItemEnd = .pause
@@ -140,6 +151,9 @@ struct IntroClip: View {
   }
 }
 
+/// Asks the player for frames that keep their transparency (without this a see-through clip plays on black).
+let seeThroughFrames: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+
 #if os(iOS)
 final class PlayerUIView: UIView {
   override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -151,6 +165,8 @@ struct PlayerSurface: UIViewRepresentable {
   func makeUIView(context: Context) -> PlayerUIView {
     let view = PlayerUIView()
     view.backgroundColor = .clear
+    view.isOpaque = false
+    view.playerLayer.pixelBufferAttributes = seeThroughFrames
     view.playerLayer.player = player
     view.playerLayer.videoGravity = .resizeAspectFill
     return view
@@ -165,6 +181,7 @@ struct PlayerSurface: NSViewRepresentable {
   func makeNSView(context: Context) -> NSView {
     let view = NSView()
     let layer = AVPlayerLayer(player: player)
+    layer.pixelBufferAttributes = seeThroughFrames
     layer.videoGravity = .resizeAspectFill
     view.layer = layer
     view.wantsLayer = true

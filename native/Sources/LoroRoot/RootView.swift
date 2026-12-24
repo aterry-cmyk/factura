@@ -124,10 +124,22 @@ struct Offline: View {
   }
 }
 
-/// Welcome, sign in, forgot password, sign up.
+/// Signed out: the opening story the first time, then the door (Apple, phone, email) and whatever
+/// each way in leads to: the code, the email sign-in, a new password, the sign-up questions.
 struct SignedOutView: View {
   let app: AppModel
-  enum Place: Hashable { case intro, welcome, signIn, forgot(String), signUp }
+  enum Place: Hashable {
+    case intro
+    /// The first screen: the collage and the three ways in.
+    case door
+    /// The number, then the code.
+    case phone
+    /// Email and password. With a `PhoneLink`, signing in also connects the number just proved.
+    case signIn(PhoneLink?)
+    case forgot(String, PhoneLink?)
+    /// The questions: all of them by email, fewer after a phone code or Apple.
+    case signUp(SignupMethod)
+  }
   @State private var place: Place
   @State private var forward = true
 
@@ -139,30 +151,52 @@ struct SignedOutView: View {
     #else
     let calm = false
     #endif
-    _place = State(initialValue: IntroStory.seen || calm ? .welcome : .intro)
+    _place = State(initialValue: IntroStory.seen || calm ? .door : .intro)
   }
 
   var body: some View {
     ZStack {
       switch place {
       case .intro:
-        IntroStoryView(lang: app.lang) { go(.welcome) }
+        IntroStoryView(lang: app.lang) { go(.door) }
           .transition(.opacity)
-      case .welcome:
-        WelcomeView(lang: Binding(get: { app.lang }, set: { app.lang = $0 }), start: { go(.signUp) }, signIn: { go(.signIn) })
+      case .door:
+        DoorView(
+          lang: Binding(get: { app.lang }, set: { app.lang = $0 }), service: app.service,
+          onPhone: { go(.phone) }, onEmail: { go(.signIn(nil)) },
+          onApple: { follow(DoorNext(apple: $0)) })
           .transition(forward ? .stepBack : .step)
-      case .signIn:
-        SignInView(app: app, onSignedIn: { Task { await app.refresh() } }, onForgot: { go(.forgot($0)) }, onCreateAccount: { go(.signUp) }, onBack: { go(.welcome, back: true) })
+      case .phone:
+        PhoneSignInFlow(
+          service: app.service, lang: app.lang,
+          onResult: { follow(DoorNext(phone: $0)) },
+          onBack: { go(.door, back: true) }, onEmail: { go(.signIn(nil)) })
           .transition(forward ? .step : .stepBack)
-      case .forgot(let email):
-        ForgotPasswordView(app: app, email: email, onBack: { go(.signIn, back: true) })
+      case .signIn(let link):
+        SignInView(app: app, link: link, onSignedIn: signedIn, onForgot: { go(.forgot($0, link)) }, onCreateAccount: { go(.signUp(.email)) }, onBack: { go(.door, back: true) })
+          .transition(forward ? .step : .stepBack)
+      case .forgot(let email, let link):
+        ForgotPasswordView(app: app, email: email, onBack: { go(.signIn(link), back: true) })
           .transition(.step)
-      case .signUp:
-        SignupFlow(service: app.service, lang: app.lang, onDone: { Task { await app.refresh() } }, onBack: { go(.welcome, back: true) }, onSignIn: { go(.signIn) })
+      case .signUp(let method):
+        SignupFlow(service: app.service, lang: app.lang, method: method, onDone: signedIn, onBack: { go(.door, back: true) }, onSignIn: { go(.signIn(nil)) })
           .transition(forward ? .step : .stepBack)
       }
     }
     .motion(Motion.move, value: place)
+  }
+
+  /// Goes where the server's answer to a phone code or to Apple leads.
+  private func follow(_ next: DoorNext) {
+    switch next {
+    case .signedIn: signedIn()
+    case .signUp(let method): go(.signUp(method))
+    case .connect(let link): go(.signIn(link))
+    }
+  }
+
+  private func signedIn() {
+    Task { await app.refresh() }
   }
 
   private func go(_ to: Place, back: Bool = false) {

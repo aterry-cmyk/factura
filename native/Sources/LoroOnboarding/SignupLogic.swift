@@ -9,6 +9,25 @@ public enum SignupStep: Int, CaseIterable, Hashable, Sendable {
   case name, birthday, company, phone, account, plan, whatsapp
 }
 
+/// How the person came in, which decides the questions that are left and what proves who they are.
+public enum SignupMethod: Hashable, Sendable {
+  /// Email and a password: every question.
+  case email
+  /// A cell number proved with a texted code: the cell isn't asked again, and there's no email or password.
+  case phone(proof: String, phone: String)
+  /// Apple vouched for them: no email or password; the cell is still asked. `name` is Apple's, when it gave one.
+  case apple(proof: String, email: String, name: String)
+
+  /// The questions this way of coming in still has to ask, in order.
+  public var steps: [SignupStep] {
+    switch self {
+    case .email: SignupStep.allCases
+    case .phone: [.name, .birthday, .company, .plan, .whatsapp]
+    case .apple: [.name, .birthday, .company, .phone, .plan, .whatsapp]
+    }
+  }
+}
+
 /// Which field on a step an error belongs under.
 public enum SignupField: Hashable, Sendable {
   case name, birthday, company, phone, email, password, plan
@@ -134,19 +153,37 @@ public enum Signup {
     }
   }
 
-  /// What goes to POST /api/signup, built the way the web wizard builds it.
-  public static func body(_ a: SignupAnswers, lang: Lang, whatsapp: Bool) -> SignupBody {
-    SignupBody(
+  /// What goes to POST /api/signup, built the way the web wizard builds it. With a proof there is
+  /// no password and no typed email; a proved number is the cell, so the typed one isn't used.
+  public static func body(_ a: SignupAnswers, lang: Lang, whatsapp: Bool, method: SignupMethod = .email) -> SignupBody {
+    var email = a.email.trimmingCharacters(in: .whitespaces)
+    var password: String? = a.password
+    var phone = a.phone.trimmingCharacters(in: .whitespaces)
+    var phoneProof: String?, appleProof: String?
+    switch method {
+    case .email: break
+    case .phone(let proof, let proven): email = ""; password = nil; phone = proven; phoneProof = proof
+    // The server reads the email out of Apple's proof; nothing typed is sent in its place.
+    case .apple(let proof, _, _): email = ""; password = nil; appleProof = proof
+    }
+    return SignupBody(
       name: a.name.trimmingCharacters(in: .whitespaces),
-      email: a.email.trimmingCharacters(in: .whitespaces),
-      password: a.password,
+      email: email,
+      password: password,
       lang: lang,
       profile: .init(
         birthday: (a.birthday ?? "").isEmpty ? nil : a.birthday,
-        phone: a.phone.trimmingCharacters(in: .whitespaces),
+        phone: phone,
         company: a.company.trimmingCharacters(in: .whitespaces),
         plan: a.plan,
-        whatsapp: whatsapp))
+        whatsapp: whatsapp),
+      phoneProof: phoneProof, appleProof: appleProof)
+  }
+
+  /// The proof can't be used any more (it lasts 45 minutes), or the number or Apple account got an
+  /// account meanwhile: the only way on is back to the first screen.
+  public static func mustStartOver(_ code: String?) -> Bool {
+    code == "proof_expired" || code == "phone_taken" || code == "apple_taken"
   }
 
   /// "(703) 555-0123" as the digits arrive; anything that isn't a US number is left as typed.

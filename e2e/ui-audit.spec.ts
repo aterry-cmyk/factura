@@ -116,11 +116,12 @@ test("audit every screen at four iPhone sizes", async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: UA, locale: "es-US", baseURL: "http://127.0.0.1:3100" });
     const page = await ctx.newPage();
     await skipIntro(page);
-    for (const [name, url] of [["login", "/login"], ["signup", "/signup"], ["forgot", "/forgot"]] as const) {
+    for (const [name, url] of [["login", "/login"], ["login-phone", "/login?via=phone"], ["login-email", "/login?via=email"], ["signup", "/signup"], ["forgot", "/forgot"]] as const) {
       await page.goto(url);
       await shoot(page, name, s.tag);
     }
-    await page.goto("/signup");
+    // The email sign-up questions (the door's "Continuar con correo").
+    await page.goto("/signup?via=email");
     await page.getByTestId("lang-es").click().catch(() => {});
     await shoot(page, "signup-name", s.tag);
     await page.getByLabel("Tu nombre").fill("José Hernández").catch(() => {});

@@ -59,6 +59,7 @@ test("a new business gets a welcome email, and the Loro team a heads-up", async 
   const page = await ctx.newPage();
   await skipIntro(page);
   await page.goto("/signup");
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
   await wizardSignup(page, { name: "Lucía Paredes", phone: "(571) 555-0177", company: "Paredes Painting", email: "lucia@example.com", password: "Prueba2026x", plan: "invoicing", whatsapp: false });
   await expect(page).toHaveURL(/\/welcome$/);
   await expect.poll(async () => (await emailsTo("lucia@example.com")).length).toBe(1);

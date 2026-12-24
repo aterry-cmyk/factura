@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { PasswordField } from "@/components/AuthForms";
 import { authText, errorText } from "@/lib/auth-text";
@@ -9,6 +10,10 @@ import type { Lang } from "@/lib/types";
 // Sign-up, one question per screen: language first (everything after follows it), then name,
 // birthday (optional), business, cell, email and password, the plan and WhatsApp. Someone joining a
 // team skips the business and the plan. Nothing is saved until the last step.
+//
+// Someone who came in with their phone (a texted code, components/PhoneSignIn.tsx) already picked a
+// language at the door and proved their cell, and has no password to choose: they get only the
+// name, birthday, business, plan and WhatsApp, and the sign-up is finished with their proof.
 
 type Step = "lang" | "name" | "birthday" | "company" | "phone" | "account" | "plan" | "whatsapp";
 
@@ -18,11 +23,23 @@ const PERKS: Record<SignupPlan, { es: string[]; en: string[] }> = {
   crm: { es: ["Todo lo de Invoicing", "Proyectos, órdenes de cambio y gastos", "Hasta 10 usuarios"], en: ["Everything in Invoicing", "Projects, change orders and costs", "Up to 10 users"] },
 };
 
-export function SignupWizard({ initialLang, invite, invitedEmail, team }: { initialLang: Lang; invite?: string; invitedEmail?: string; team?: string }) {
+export function SignupWizard({
+  initialLang, invite, invitedEmail, team, phone, doorHref,
+}: {
+  initialLang: Lang; invite?: string; invitedEmail?: string; team?: string;
+  /** A phone sign-up: the server's proof that he holds the number, and where to prove it again if it runs out. */
+  phone?: { proof: string; again: string };
+  /** The front door he came from, for "Back" on the first question. */
+  doorHref?: string;
+}) {
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = authText(lang);
   const es = lang === "es";
-  const steps: Step[] = team ? ["lang", "name", "birthday", "phone", "account", "whatsapp"] : ["lang", "name", "birthday", "company", "phone", "account", "plan", "whatsapp"];
+  const steps: Step[] = phone
+    ? ["name", "birthday", "company", "plan", "whatsapp"]
+    : team ? ["lang", "name", "birthday", "phone", "account", "whatsapp"] : ["lang", "name", "birthday", "company", "phone", "account", "plan", "whatsapp"];
+  // The phone and the code were his first two screens: the count and the bar carry on from them.
+  const before = phone ? 2 : 0;
   const [at, setAt] = useState(0);
   const [v, setV] = useState({ name: "", birthday: "", company: "", phone: "", email: invitedEmail ?? "", password: "", plan: "invoicing" as SignupPlan, whatsapp: false });
   const [error, setError] = useState<string | null>(null);
@@ -47,10 +64,9 @@ export function SignupWizard({ initialLang, invite, invitedEmail, team }: { init
   async function finish(whatsapp: boolean) {
     setBusy(true);
     setError(null);
-    const body = {
-      name: v.name, email: v.email, password: v.password, invite, lang,
-      profile: { birthday: v.birthday || null, phone: v.phone, company: v.company, plan: team ? "free" : v.plan, whatsapp },
-    };
+    const profile = { birthday: v.birthday || null, phone: v.phone, company: v.company, plan: team ? "free" : v.plan, whatsapp };
+    // With a proven phone there is no email or password to send: the proof stands in for them.
+    const body = phone ? { name: v.name, email: "", lang, profile, phoneProof: phone.proof } : { name: v.name, email: v.email, password: v.password, invite, lang, profile };
     const res = await fetch("/api/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     if (res?.ok) {
       window.location.href = "/welcome";
@@ -89,14 +105,15 @@ export function SignupWizard({ initialLang, invite, invitedEmail, team }: { init
   return (
     <div className="wz" data-testid="signup-wizard" data-step={step}>
       <div className="wz-top">
-        {at > 0 ? <button type="button" className="wz-back" onClick={back}>← {es ? "Atrás" : "Back"}</button> : <span />}
-        <span className="muted small">{at + 1} / {steps.length}</span>
+        {at > 0 ? <button type="button" className="wz-back" onClick={back}>← {es ? "Atrás" : "Back"}</button>
+          : doorHref ? <Link className="wz-back" href={doorHref}>← {es ? "Atrás" : "Back"}</Link> : <span />}
+        <span className="muted small">{before + at + 1} / {before + steps.length}</span>
       </div>
-      <div className="wz-bar" aria-hidden="true"><i style={{ width: `${((at + 1) / steps.length) * 100}%` }} /></div>
+      <div className="wz-bar" aria-hidden="true"><i style={{ width: `${((before + at + 1) / (before + steps.length)) * 100}%` }} /></div>
       {team && <p className="note">{es ? "Te unes al equipo de" : "You're joining the team at"} <strong>{team}</strong></p>}
 
       {step === "lang" && (
-        <div className="stack">
+        <div className="stack auth-step">
           {head("¿En qué idioma? · Which language?")}
           {([["es", "🇲🇽", "Español"], ["en", "🇺🇸", "English"]] as const).map(([l, flag, label]) => (
             <button key={l} type="button" className="wz-opt" aria-pressed={lang === l} onClick={() => { setLang(l); next(); }} data-testid={`lang-${l}`}>
@@ -107,7 +124,8 @@ export function SignupWizard({ initialLang, invite, invitedEmail, team }: { init
       )}
 
       {step !== "lang" && step !== "plan" && step !== "whatsapp" && (
-        <form className="stack" onSubmit={go} noValidate>
+        // A new form for each question, so each one slides in and its field takes the cursor.
+        <form className="stack auth-step" key={step} onSubmit={go} noValidate>
           {step === "name" && (
             <>
               {head(es ? "¿Cómo te llamas?" : "What's your name?", es ? "Así te saluda Loro." : "So Loro can greet you.")}
@@ -150,7 +168,7 @@ export function SignupWizard({ initialLang, invite, invitedEmail, team }: { init
       )}
 
       {step === "plan" && (
-        <div className="stack">
+        <div className="stack auth-step">
           {head(es ? "Escoge tu plan" : "Choose your plan", es ? "Puedes cambiarlo cuando quieras." : "You can change it any time.")}
           {SIGNUP_PLANS.map((p) => (
             <button key={p} type="button" className="wz-opt wz-plan" aria-pressed={v.plan === p} onClick={() => set("plan", p)} data-testid={`plan-${p}`}>
@@ -170,12 +188,13 @@ export function SignupWizard({ initialLang, invite, invitedEmail, team }: { init
       )}
 
       {step === "whatsapp" && (
-        <div className="stack wz-center">
+        <div className="stack wz-center auth-step">
           <span className="wz-wa" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="40" height="40" fill="#fff"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2s-1 .2-3.3-.7c-2.8-1.1-4.5-3.9-4.6-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .6l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z" /></svg>
           </span>
           {head(es ? "¿Loro por WhatsApp?" : "Loro on WhatsApp?", es ? "Mándale una nota de voz a Loro y te devuelve la factura lista. Nada le llega a tu cliente sin que digas «Enviar». Lo conectas después en Ajustes." : "Send Loro a voice note and get the invoice back, ready. Nothing reaches your client until you say \"Send\". You connect it afterwards in Settings.")}
           {error !== null && <p className="note bad" role="alert">{errorText(t, error || undefined)}</p>}
+          {phone && (error === "proof_expired" || error === "phone_taken") && <Link className="btn block" href={phone.again}>{t.confirmPhoneAgain}</Link>}
           <button type="button" className="btn primary block" onClick={() => finish(true)} disabled={busy} aria-busy={busy || undefined} data-testid="wz-whatsapp-yes">{busy ? t.creating : es ? "Sí, quiero Loro en WhatsApp" : "Yes, I want Loro on WhatsApp"}</button>
           <button type="button" className="btn block" onClick={() => finish(false)} disabled={busy} data-testid="wz-whatsapp-no">{es ? "Ahora no" : "Not now"}</button>
         </div>

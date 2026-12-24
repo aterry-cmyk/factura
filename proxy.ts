@@ -6,6 +6,8 @@ import { looksLikeToken, SESSION_COOKIE } from "@/lib/auth";
 const PUBLIC = [
   /^\/(login|signup|claim|reset|forgot|privacy|support)$/,
   /^\/api\/(login|signup|claim|reset|forgot)$/,
+  // Signing in with a phone code or with Apple.
+  /^\/api\/auth\/(phone\/start|phone\/verify|apple)$/,
   /^\/api\/demo\/start$/,
   /^\/i\//,
   /^\/p\//,

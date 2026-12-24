@@ -31,7 +31,7 @@ export async function lookupSession(token: string | undefined): Promise<Ctx | nu
   if (!looksLikeToken(token)) return null;
   const id = tokenId(token);
   const [r] = await sql()`
-    select s.id as sid, s.last_seen_at, u.id as uid, u.email, u.name, u.is_admin, u.tour_done_at, u.whatsapp_wanted, a.id as aid, a.name as aname,
+    select s.id as sid, s.last_seen_at, u.id as uid, coalesce(u.email, '') as email, u.name, u.is_admin, u.tour_done_at, u.whatsapp_wanted, a.id as aid, a.name as aname,
            a.plan, a.status, a.trial_ends_at, m.role
     from sessions s
     join users u on u.id = s.user_id

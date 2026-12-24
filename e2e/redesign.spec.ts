@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { db, resetDb, signIn, wizardSignup } from "./helpers";
 
-// The new Loro (Dec 22): the opening story, the step-by-step sign-up with a plan, Loro's first-time
+// The new Loro (Dec 22): the front door, the step-by-step sign-up with a plan, Loro's first-time
 // guide, the four icons at the bottom and the ☰ menu (like Claude's app), and estimates in Proyectos.
 test.describe.configure({ mode: "serial" });
 
-test("a new contractor sees the story, signs up step by step on the free plan and meets Loro's guide", async ({ browser }) => {
+test("a new contractor sees the front door, signs up step by step on the free plan and meets Loro's guide", async ({ browser }) => {
   await resetDb();
   const sql = db();
   await sql`update platform set signups_open = true`;
@@ -13,15 +13,17 @@ test("a new contractor sees the story, signs up step by step on the free plan an
   // A brand-new phone: nothing seen yet.
   const ctx = await browser.newContext({ baseURL: "http://127.0.0.1:3100", locale: "es-US", storageState: { cookies: [], origins: [] } });
   const page = await ctx.newPage();
+  // The door replaced the opening story (Dec 24): the collage, the headline and the two ways in.
   await page.goto("/login");
-  const intro = page.getByTestId("intro");
-  await expect(intro).toBeVisible();
-  await expect(intro).toContainText("Tu cliente llama");
-  await intro.getByRole("button", { name: "Siguiente" }).click();
-  await expect(intro).toContainText("Loro escribe la factura");
-  await intro.getByRole("button", { name: "Saltar" }).click();
-  await page.getByTestId("intro-signup").click();
-  await expect(page).toHaveURL(/\/signup/);
+  await expect(page.getByTestId("intro")).toHaveCount(0);
+  await expect(page.getByTestId("auth-collage")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tú hablas, Loro factura." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continuar con teléfono" })).toBeVisible();
+  // No Apple button on the website: that one is in the iPhone app.
+  await expect(page.getByText(/Apple/)).toHaveCount(0);
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
+  await page.getByRole("link", { name: "Crear cuenta" }).click();
+  await expect(page).toHaveURL(/\/signup\?via=email/);
 
   await wizardSignup(page, { name: "Mario Vega", birthday: "1988-03-14", company: "Vega Drywall", phone: "(571) 555-0190", email: "mario@example.com", password: "Prueba2026x", plan: "free", whatsapp: true });
   await expect(page).toHaveURL(/\/welcome$/);
@@ -34,7 +36,6 @@ test("a new contractor sees the story, signs up step by step on the free plan an
   await s2.end();
   expect(r).toMatchObject({ plan: "free", requested_plan: null, name: "Vega Drywall", phone: "+15715550190", birthday: "1988-03-14", whatsapp_wanted: true });
 
-  // The story doesn't play again on this phone.
   await page.goto("/");
   const tour = page.getByTestId("loro-tour");
   await expect(tour).toBeVisible();
@@ -120,7 +121,7 @@ test("estimates wait in Proyectos until they become a project", async ({ page })
 
 test("the new screens fit a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/login", "/signup"]) {
+  for (const path of ["/login", "/login?via=phone", "/login?via=email", "/signup"]) {
     await page.goto(path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
   }

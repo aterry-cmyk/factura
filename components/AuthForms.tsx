@@ -42,7 +42,11 @@ function ErrorNote({ t, code }: { t: AuthText; code: string | null }) {
   return code === null ? null : <p className="note bad" role="alert">{errorText(t, code || undefined)}</p>;
 }
 
-export function LoginForm({ t, lang }: { t: AuthText; lang: Lang }) {
+/**
+ * Email and password. With `phoneProof` (he just proved a number that an account has on file), the
+ * same sign-in also connects that number, so next time the phone alone signs him in.
+ */
+export function LoginForm({ t, lang, phoneProof }: { t: AuthText; lang: Lang; phoneProof?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +57,7 @@ export function LoginForm({ t, lang }: { t: AuthText; lang: Lang }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await post("/api/login", { email, password });
+    const r = await post("/api/login", phoneProof ? { email, password, phoneProof } : { email, password });
     if (r.ok) {
       window.location.href = "/";
       return;

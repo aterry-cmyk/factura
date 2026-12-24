@@ -3,9 +3,26 @@ import SwiftUI
 
 // Coming back: email and password, with the way to a new password and to a new account.
 
+/// A number proved with a code that an account has on file but never proved: signing in once with
+/// that account's email connects the number, so from then on the phone alone signs in.
+public struct PhoneLink: Hashable, Sendable {
+  public let proof: String
+  /// "j•••@gmail.com": enough to recognise the account, not enough to give it away.
+  public let hint: String
+  public init(proof: String, hint: String) { self.proof = proof; self.hint = hint }
+
+  /// The sentence above the form.
+  public func sentence(_ w: Words) -> String {
+    let which = hint.isEmpty ? "" : " (\(hint))"
+    return w("Ya tienes una cuenta con este número. Entra una vez con tu correo\(which) y conectamos tu teléfono.", "You already have an account with this number. Sign in once with your email\(which) and we'll connect your phone.")
+  }
+}
+
 public struct SignInView: View {
   let service: LoroService
   let lang: Lang
+  /// Set when he got here from a phone code: the sign-in also connects that number.
+  let link: PhoneLink?
   let frozenAt: Double?
   let onSignedIn: () -> Void
   let onForgot: (String) -> Void
@@ -18,8 +35,8 @@ public struct SignInView: View {
 
   /// `onSignedIn` runs once the server has accepted the password: the caller refreshes the app
   /// (`await app.refresh()`). `onForgot` gets the email typed so far.
-  public init(service: LoroService, lang: Lang, email: String = "", password: String = "", errorCode: String? = nil, busy: Bool = false, frozenAt: Double? = nil, onSignedIn: @escaping () -> Void, onForgot: @escaping (String) -> Void, onCreateAccount: @escaping () -> Void, onBack: @escaping () -> Void) {
-    self.service = service; self.lang = lang; self.frozenAt = frozenAt
+  public init(service: LoroService, lang: Lang, link: PhoneLink? = nil, email: String = "", password: String = "", errorCode: String? = nil, busy: Bool = false, frozenAt: Double? = nil, onSignedIn: @escaping () -> Void, onForgot: @escaping (String) -> Void, onCreateAccount: @escaping () -> Void, onBack: @escaping () -> Void) {
+    self.service = service; self.lang = lang; self.link = link; self.frozenAt = frozenAt
     self.onSignedIn = onSignedIn; self.onForgot = onForgot; self.onCreateAccount = onCreateAccount; self.onBack = onBack
     self._email = State(initialValue: email); self._password = State(initialValue: password)
     self._errorCode = State(initialValue: errorCode); self._busy = State(initialValue: busy)
@@ -27,8 +44,8 @@ public struct SignInView: View {
 
   /// The same screen from the app's shared state.
   @MainActor
-  public init(app: AppModel, frozenAt: Double? = nil, onSignedIn: @escaping () -> Void, onForgot: @escaping (String) -> Void, onCreateAccount: @escaping () -> Void, onBack: @escaping () -> Void) {
-    self.init(service: app.service, lang: app.lang, frozenAt: frozenAt, onSignedIn: onSignedIn, onForgot: onForgot, onCreateAccount: onCreateAccount, onBack: onBack)
+  public init(app: AppModel, link: PhoneLink? = nil, frozenAt: Double? = nil, onSignedIn: @escaping () -> Void, onForgot: @escaping (String) -> Void, onCreateAccount: @escaping () -> Void, onBack: @escaping () -> Void) {
+    self.init(service: app.service, lang: app.lang, link: link, frozenAt: frozenAt, onSignedIn: onSignedIn, onForgot: onForgot, onCreateAccount: onCreateAccount, onBack: onBack)
   }
 
   private var ready: Bool { !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty }
@@ -41,7 +58,12 @@ public struct SignInView: View {
         BackBar(label: w("Atrás", "Back"), action: onBack)
         ScrollView {
           VStack(alignment: .leading, spacing: Space.lg) {
-            AuthHeader(mood: mood, title: w("¡Hola de nuevo!", "Welcome back!"), text: w("Entra para hacer tus facturas con la voz.", "Sign in to make your invoices by voice."), keepsText: false, frozenAt: frozenAt)
+            if let link {
+              // The sentence is the reason he's on this screen, so it stays on a short phone too.
+              AuthHeader(mood: mood, title: w("¡Hola de nuevo!", "Welcome back!"), text: link.sentence(w), keepsText: true, frozenAt: frozenAt)
+            } else {
+              AuthHeader(mood: mood, title: w("¡Hola de nuevo!", "Welcome back!"), text: w("Entra para hacer tus facturas con la voz.", "Sign in to make your invoices by voice."), keepsText: false, frozenAt: frozenAt)
+            }
             VStack(alignment: .leading, spacing: Space.md) {
               LoroField(w("Tu email", "Your email"), text: $email, placeholder: w("tu@correo.com", "you@email.com"), kind: .email)
               LoroField(w("Contraseña", "Password"), text: $password, kind: .password, onSubmit: signIn)
@@ -51,14 +73,17 @@ public struct SignInView: View {
             VStack(spacing: Space.xxs) {
               Button(w("¿Olvidaste tu contraseña?", "Forgot your password?")) { onForgot(email.trimmingCharacters(in: .whitespaces)) }
                 .buttonStyle(.loro(.quiet, size: .compact, fill: false))
-              ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.xs) {
-                  Text(w("¿Todavía no tienes cuenta?", "Don't have an account yet?")).loroText(.support, color: Palette.muted).lineLimit(1).fixedSize()
-                  createButton(w)
-                }
-                VStack(spacing: 0) {
-                  Text(w("¿Todavía no tienes cuenta?", "Don't have an account yet?")).loroText(.support, color: Palette.muted)
-                  createButton(w)
+              // Someone connecting a number already has an account: no "create one" here.
+              if link == nil {
+                ViewThatFits(in: .horizontal) {
+                  HStack(spacing: Space.xs) {
+                    Text(w("¿Todavía no tienes cuenta?", "Don't have an account yet?")).loroText(.support, color: Palette.muted).lineLimit(1).fixedSize()
+                    createButton(w)
+                  }
+                  VStack(spacing: 0) {
+                    Text(w("¿Todavía no tienes cuenta?", "Don't have an account yet?")).loroText(.support, color: Palette.muted)
+                    createButton(w)
+                  }
                 }
               }
             }
@@ -94,7 +119,12 @@ public struct SignInView: View {
     errorCode = nil
     Task {
       do {
-        try await service.login(email: email, password: password)
+        // With a proved number the same sign-in also connects it; without one, nothing changes.
+        if let link {
+          try await service.login(email: email, password: password, phoneProof: link.proof)
+        } else {
+          try await service.login(email: email, password: password)
+        }
         busy = false
         Haptic.success()
         onSignedIn()

@@ -2,7 +2,8 @@ import LoroKit
 import SwiftUI
 
 // Making an account, one question per screen: name, birthday, business, cell, email and password,
-// plan, WhatsApp. The language was chosen on the welcome screen. Nothing is saved until the end.
+// plan, WhatsApp. Someone who came in with a phone code or with Apple skips what that already
+// answered (`SignupMethod`). The language was chosen on the first screen. Nothing is saved until the end.
 
 public struct SignupFlow: View {
   @State private var model: SignupModel
@@ -23,9 +24,10 @@ public struct SignupFlow: View {
     self.frozenAt = frozenAt; self.onDone = onDone; self.onBack = onBack; self.onSignIn = onSignIn; self.onWaitlist = onWaitlist
   }
 
+  /// `method` says how they came in: `.email` asks everything; a phone or Apple proof asks less.
   @MainActor
-  public init(service: LoroService, lang: Lang, onDone: @escaping () -> Void, onBack: @escaping () -> Void, onSignIn: @escaping () -> Void, onWaitlist: (() -> Void)? = nil) {
-    self.init(model: SignupModel(service: service, lang: lang), onDone: onDone, onBack: onBack, onSignIn: onSignIn, onWaitlist: onWaitlist)
+  public init(service: LoroService, lang: Lang, method: SignupMethod = .email, onDone: @escaping () -> Void, onBack: @escaping () -> Void, onSignIn: @escaping () -> Void, onWaitlist: (() -> Void)? = nil) {
+    self.init(model: SignupModel(service: service, lang: lang, method: method), onDone: onDone, onBack: onBack, onSignIn: onSignIn, onWaitlist: onWaitlist)
   }
 
   public var body: some View {
@@ -56,7 +58,7 @@ public struct SignupFlow: View {
             if !model.back() { onBack() }
           })
           StepStage(step: model.step, index: \.rawValue) { step in
-            SignupPage(model: model, step: step, frozenAt: frozenAt, finish: finish, onSignIn: onSignIn)
+            SignupPage(model: model, step: step, frozenAt: frozenAt, finish: finish, onSignIn: onSignIn, onStartOver: onBack)
           }
         }
       }
@@ -78,6 +80,8 @@ struct SignupPage: View {
   let frozenAt: Double?
   let finish: (Bool) -> Void
   let onSignIn: () -> Void
+  /// Back to the first screen, when the proof they came in with can't be used any more.
+  let onStartOver: () -> Void
 
   var body: some View {
     let w = model.words
@@ -175,7 +179,13 @@ struct SignupPage: View {
   }
 
   @ViewBuilder private var note: some View {
-    if step == model.step, let text = model.note { ErrorNote(text) }
+    if step == model.step, let text = model.note {
+      ErrorNote(text)
+      if model.mustStartOver {
+        LoroButton(model.words("Volver al inicio", "Back to the start"), kind: .quiet, size: .regular, action: onStartOver)
+          .transition(.rise)
+      }
+    }
   }
 
   private func go() { model.next() }

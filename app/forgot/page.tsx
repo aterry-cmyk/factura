@@ -13,10 +13,10 @@ export default async function ForgotPage({ searchParams }: { searchParams: Promi
   const lang = langParam((await searchParams).lang);
   const t = authText(lang);
   return (
-    <AuthShell lang={lang} path="/forgot" art="escribe">
+    <AuthShell lang={lang} path="/forgot">
       <h1>{t.forgotTitle}</h1>
       {emailConfigured() ? <ForgotForm t={t} lang={lang} /> : <p className="lede">{t.forgotText}</p>}
-      <Link className="btn block" href={lang === "en" ? "/login?lang=en" : "/login"}>{t.backToLogin}</Link>
+      <Link className="btn block" href={lang === "en" ? "/login?via=email&lang=en" : "/login?via=email"}>{t.backToLogin}</Link>
     </AuthShell>
   );
 }

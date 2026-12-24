@@ -9,7 +9,9 @@ public struct APIError: Error, Equatable, Sendable {
   public var status: Int
   /// Field-by-field problems on a 400 ("field: English message").
   public var errors: [String]
-  public init(code: String, status: Int = 0, errors: [String] = []) { self.code = code; self.status = status; self.errors = errors }
+  /// Seconds to wait before asking again, when the server says so (429 "wait" on a phone code).
+  public var wait: Int?
+  public init(code: String, status: Int = 0, errors: [String] = [], wait: Int? = nil) { self.code = code; self.status = status; self.errors = errors; self.wait = wait }
 
   public var signedOut: Bool { status == 401 && code == "signed_out" }
   /// A plan limit: the app explains it rather than calling it an error.
@@ -27,6 +29,16 @@ public protocol LoroService: Sendable {
   func signup(_ body: SignupBody) async throws
   func forgot(email: String, lang: Lang) async throws
   func me() async throws -> Me
+  // Signing in with a phone code or with Apple (the same door signs in or starts a sign-up)
+  /// Texts a 6-digit code to a US or Canadian cell. Answers the same whether or not it has an account.
+  func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent
+  /// The code he typed: signed in, a new number (go on with the questions), or a number an account
+  /// has on file but never proved (sign in once with the email, sending the proof).
+  func checkPhoneCode(phone: String, code: String) async throws -> PhoneCheck
+  /// Apple's signed token plus the RAW nonce the app made (Apple was given its SHA-256).
+  func appleSignIn(identityToken: String, nonce: String, name: String?) async throws -> AppleCheck
+  /// Email and password, connecting a number proved a moment ago. True when it was connected.
+  @discardableResult func login(email: String, password: String, phoneProof: String?) async throws -> Bool
   // Setup
   func setup(_ body: SetupBody) async throws
   func uploadLogo(_ data: Data, mime: String) async throws
@@ -65,8 +77,12 @@ public protocol LoroService: Sendable {
   var web: WebSession? { get }
 }
 
-// A stand-in that doesn't do price lists says so, rather than each one having to.
+// A stand-in that doesn't do price lists or the phone and Apple doors says so, rather than each one having to.
 public extension LoroService {
+  func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent { throw APIError(code: "setup", status: 501) }
+  func checkPhoneCode(phone: String, code: String) async throws -> PhoneCheck { throw APIError(code: "setup", status: 501) }
+  func appleSignIn(identityToken: String, nonce: String, name: String?) async throws -> AppleCheck { throw APIError(code: "setup", status: 501) }
+  @discardableResult func login(email: String, password: String, phoneProof: String?) async throws -> Bool { throw APIError(code: "setup", status: 501) }
   func myPrices() async throws -> MyPrices { throw APIError(code: "setup", status: 501) }
   func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] { throw APIError(code: "setup", status: 501) }
   func deleteMyPrice(_ id: String) async throws { throw APIError(code: "setup", status: 501) }
@@ -78,6 +94,52 @@ public struct WebSession: Sendable {
   public let base: URL
   public let cookies: [HTTPCookie]
   public init(base: URL, cookies: [HTTPCookie]) { self.base = base; self.cookies = cookies }
+}
+
+/// A code is on its way: the number as the server keeps it, and how long until another can be asked for.
+public struct PhoneCodeSent: Codable, Equatable, Sendable {
+  public var phone: String
+  public var resendIn: Int
+  public init(phone: String, resendIn: Int = 30) { self.phone = phone; self.resendIn = resendIn }
+}
+
+/// What a correct code leads to (POST /api/auth/phone/verify).
+public enum PhoneCheck: Hashable, Sendable, Decodable {
+  /// The number already signs someone in: the session cookie came with the answer.
+  case signedIn
+  /// Nobody has this number: the sign-up questions go on, and finish with `proof` (good for 45 minutes).
+  case new(proof: String, phone: String)
+  /// An account has this number on file but never proved it: its owner signs in once with the email
+  /// (`hint` is "j•••@gmail.com") and sends `proof`, which connects the number.
+  case link(proof: String, phone: String, hint: String)
+
+  private enum Keys: String, CodingKey { case status, proof, phone, hint }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    switch try c.decode(String.self, forKey: .status) {
+    case "signed_in": self = .signedIn
+    case "new": self = .new(proof: try c.decode(String.self, forKey: .proof), phone: try c.decode(String.self, forKey: .phone))
+    case "link": self = .link(proof: try c.decode(String.self, forKey: .proof), phone: try c.decode(String.self, forKey: .phone), hint: try c.decodeIfPresent(String.self, forKey: .hint) ?? "")
+    default: throw DecodingError.dataCorruptedError(forKey: .status, in: c, debugDescription: "unknown status")
+    }
+  }
+}
+
+/// What Apple's token leads to (POST /api/auth/apple).
+public enum AppleCheck: Hashable, Sendable, Decodable {
+  case signedIn
+  /// A new person: the questions go on (name filled in when Apple gave one) and finish with `proof`.
+  case new(proof: String, email: String, name: String)
+
+  private enum Keys: String, CodingKey { case status, proof, email, name }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    switch try c.decode(String.self, forKey: .status) {
+    case "signed_in": self = .signedIn
+    case "new": self = .new(proof: try c.decode(String.self, forKey: .proof), email: try c.decodeIfPresent(String.self, forKey: .email) ?? "", name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+    default: throw DecodingError.dataCorruptedError(forKey: .status, in: c, debugDescription: "unknown status")
+    }
+  }
 }
 
 public struct SignupBody: Codable, Equatable, Sendable {
@@ -92,12 +154,18 @@ public struct SignupBody: Codable, Equatable, Sendable {
     }
   }
   public var name: String
+  /// "" when he came in by phone or Apple and gave none (the server takes Apple's own).
   public var email: String
-  public var password: String
+  /// Nil with a proof: there is no password to choose, and none is sent.
+  public var password: String?
   public var lang: Lang
   public var profile: Profile
-  public init(name: String, email: String, password: String, lang: Lang, profile: Profile) {
+  /// Instead of a password: the number he proved with a code, or the Apple person Apple vouched for.
+  public var phoneProof: String?
+  public var appleProof: String?
+  public init(name: String, email: String, password: String?, lang: Lang, profile: Profile, phoneProof: String? = nil, appleProof: String? = nil) {
     self.name = name; self.email = email; self.password = password; self.lang = lang; self.profile = profile
+    self.phoneProof = phoneProof; self.appleProof = appleProof
   }
 }
 
@@ -187,7 +255,7 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
 
   private struct Empty: Encodable {}
   private struct OK: Decodable {}
-  private struct Failure: Decodable { var error: String?; var errors: [String]? }
+  private struct Failure: Decodable { var error: String?; var errors: [String]?; var wait: Int? }
 
   private func request(_ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil, contentType: String? = "application/json") -> URLRequest {
     var r = URLRequest(url: url(path, query: query))
@@ -210,7 +278,7 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
     guard let http = response as? HTTPURLResponse else { throw APIError(code: "bad_reply") }
     guard (200..<300).contains(http.statusCode) else {
       let f = try? JSONDecoder().decode(Failure.self, from: data)
-      throw APIError(code: f?.error ?? "failed", status: http.statusCode, errors: f?.errors ?? [])
+      throw APIError(code: f?.error ?? "failed", status: http.statusCode, errors: f?.errors ?? [], wait: f?.wait)
     }
     return data
   }
@@ -243,6 +311,24 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
 
   public func login(email: String, password: String) async throws {
     try await post("api/login", ["email": email.trimmingCharacters(in: .whitespaces).lowercased(), "password": password])
+  }
+  // The session cookie arrives with a "signed_in" answer, the same way it does after a password.
+  private struct PhoneStartBody: Encodable { var phone: String; var lang: Lang }
+  public func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent {
+    try await send("POST", "api/auth/phone/start", PhoneStartBody(phone: phone, lang: lang))
+  }
+  public func checkPhoneCode(phone: String, code: String) async throws -> PhoneCheck {
+    try await send("POST", "api/auth/phone/verify", ["phone": phone, "code": code])
+  }
+  private struct AppleBody: Encodable { var identityToken: String; var nonce: String; var name: String? }
+  public func appleSignIn(identityToken: String, nonce: String, name: String?) async throws -> AppleCheck {
+    try await send("POST", "api/auth/apple", AppleBody(identityToken: identityToken, nonce: nonce, name: name))
+  }
+  private struct LoginBody: Encodable { var email: String; var password: String; var phoneProof: String? }
+  private struct LoginReply: Decodable { var phoneConnected: Bool? }
+  @discardableResult public func login(email: String, password: String, phoneProof: String?) async throws -> Bool {
+    let r: LoginReply = try await send("POST", "api/login", LoginBody(email: email.trimmingCharacters(in: .whitespaces).lowercased(), password: password, phoneProof: phoneProof))
+    return r.phoneConnected ?? false
   }
   public func logout() async throws { try await post("api/logout", Empty()) }
   public func signup(_ body: SignupBody) async throws { try await post("api/signup", body) }

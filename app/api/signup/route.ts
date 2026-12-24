@@ -14,9 +14,10 @@ export async function POST(req: Request) {
       name: body?.name, email: body?.email, password: body?.password, invite: body?.invite,
       lang: body?.lang === "en" ? "en" : "es", ip: clientIp(req),
       profile: body?.profile && typeof body.profile === "object" ? (body.profile as Record<string, unknown>) : undefined,
+      phoneProof: body?.phoneProof, appleProof: body?.appleProof,
     });
     if (!r.ok) {
-      const status = r.error === "email_taken" ? 409 : r.error === "invite_needed" ? 403 : r.error === "too_many" ? 429 : 400;
+      const status = r.error === "email_taken" || r.error === "phone_taken" || r.error === "apple_taken" ? 409 : r.error === "invite_needed" ? 403 : r.error === "too_many" ? 429 : r.error === "proof_expired" ? 410 : 400;
       return fail(r.error, status);
     }
     // A welcome email, and a heads-up to the Loro team: after the answer, so sign-up never waits on it.

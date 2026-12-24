@@ -44,8 +44,12 @@ targets:
         NSPhotoLibraryUsageDescription: "Para elegir fotos de tus notas, recibos y obras, y tu logo. / To choose photos of your notes, receipts and jobs, and your logo."
     entitlements:
       path: App/Loro.entitlements
+      # XcodeGen writes the entitlements file from this list each time it runs, so a capability
+      # must be here as well as in the file. Sign in with Apple also has to be switched on for the
+      # App ID (com.loroai.app) in Apple's developer portal, or signing fails.
       properties:
         aps-environment: production
+        com.apple.developer.applesignin: [Default]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.loroai.app

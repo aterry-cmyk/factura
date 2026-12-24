@@ -10,6 +10,12 @@ public extension Words {
     return message(for: e.code)
   }
 
+  /// The server's "wait" with its seconds: "Espera 23 segundos para pedir otro código."
+  func waitForCode(_ seconds: Int) -> String {
+    let n = max(1, seconds)
+    return self(n == 1 ? "Espera 1 segundo para pedir otro código." : "Espera \(n) segundos para pedir otro código.", n == 1 ? "Wait 1 second to ask for another code." : "Wait \(n) seconds to ask for another code.")
+  }
+
   var generic: String { self("Algo falló de nuestro lado. Intenta otra vez en un momento.", "Something failed on our side. Try again in a moment.") }
 
   func message(for code: String) -> String {
@@ -29,6 +35,19 @@ public extension Words {
     case "phone_invalid": self("Escribe tu celular de 10 dígitos.", "Enter your 10-digit cell number.")
     case "company_missing": self("Escribe el nombre de tu negocio.", "Enter your business name.")
     case "plan_invalid": self("Escoge un plan.", "Choose a plan.")
+    // The phone and Apple doors
+    case "wait": self("Acabamos de mandarte un código. Espera un momento antes de pedir otro.", "We just sent you a code. Wait a moment before asking for another.")
+    case "too_many_codes": self("Demasiados intentos con este número. Espera una hora, o entra con tu correo.", "Too many tries with this number. Wait an hour, or sign in with your email.")
+    case "sms_setup": self("Los mensajes de texto todavía no están conectados. Entra con tu correo.", "Text messages aren't connected yet. Sign in with your email.")
+    case "sms_failed": self("No pudimos mandar el mensaje. Revisa el número e intenta otra vez.", "We couldn't send the text. Check the number and try again.")
+    case "demo": self("En la demo no se mandan códigos. Entra con tu correo.", "The demo doesn't send codes. Sign in with your email.")
+    case "code_wrong": self("Ese código no es. Revísalo e intenta otra vez.", "That code isn't right. Check it and try again.")
+    case "code_expired": self("Ese código ya no sirve. Pide uno nuevo.", "That code no longer works. Ask for a new one.")
+    case "apple_invalid", "apple_expired": self("No pudimos confirmar tu cuenta de Apple. Intenta otra vez.", "We couldn't confirm your Apple account. Try again.")
+    case "apple_unavailable": self("Apple no responde ahora. Intenta en un momento, o sigue con tu teléfono.", "Apple isn't answering right now. Try in a moment, or continue with your phone.")
+    case "phone_taken": self("Ya hay una cuenta con este número. Vuelve al inicio y entra con tu teléfono.", "There's already an account with this number. Go back to the start and sign in with your phone.")
+    case "apple_taken": self("Ya hay una cuenta con este Apple. Vuelve al inicio y entra con Apple.", "There's already an account with this Apple account. Go back to the start and sign in with Apple.")
+    case "proof_expired": self("Pasó mucho tiempo. Vuelve al inicio y confirma otra vez; tus respuestas no se mandaron.", "Too much time went by. Go back to the start and confirm again; your answers weren't sent.")
     case "email_setup": self("El correo todavía no está conectado.", "Email isn't connected yet.")
     // Plan limits
     case "suspended": self("Tu cuenta está pausada. Puedes ver y descargar tus facturas, pero no crear nuevas.", "Your account is paused. You can see and download your invoices, but not make new ones.")

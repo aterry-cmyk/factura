@@ -107,7 +107,7 @@ export async function getAccount(id: string): Promise<AccountDetail | null> {
   const [a] = await sql()`select a.*, coalesce(nullif(s.business_name, ''), nullif(a.name, ''), '') as display_name
     from accounts a left join settings s on s.account_id = a.id where a.id = ${id}`;
   if (!a) return null;
-  const people = await sql()`select u.id, u.email, u.name, u.is_admin, u.last_login_at, m.role
+  const people = await sql()`select u.id, coalesce(u.email, '') as email, u.name, u.is_admin, u.last_login_at, m.role
     from memberships m join users u on u.id = m.user_id where m.account_id = ${id} order by m.created_at`;
   const usage = await sql()`
     select to_char(date_trunc('month', created_at at time zone 'UTC'), 'YYYY-MM') as month, kind,
@@ -188,6 +188,6 @@ export async function updateAccount(id: string, c: AccountChange): Promise<boole
 
 export async function userInAnyAccount(userId: string): Promise<{ email: string } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return null;
-  const [u] = await sql()`select email from users where id = ${userId}`;
+  const [u] = await sql()`select coalesce(email, '') as email from users where id = ${userId}`;
   return u ? { email: String(u.email) } : null;
 }

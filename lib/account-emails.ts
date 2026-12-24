@@ -61,7 +61,7 @@ export async function sendResetEmail(emailRaw: unknown, base: string, ip: string
 /** A new business signed up: a welcome to them, and a heads-up to the Loro team. Never throws. */
 export async function sendWelcome(userId: string, accountId: string, base: string): Promise<void> {
   try {
-    const [r] = await sql()`select u.email, u.name, u.phone, u.whatsapp_wanted, m.role, a.name as business, a.plan, a.requested_plan, s.lang
+    const [r] = await sql()`select coalesce(u.email, '') as email, u.name, u.phone, u.whatsapp_wanted, m.role, a.name as business, a.plan, a.requested_plan, s.lang
       from users u join memberships m on m.user_id = u.id and m.account_id = ${accountId}
       join accounts a on a.id = m.account_id left join settings s on s.account_id = a.id where u.id = ${userId}`;
     if (!r) return;
@@ -69,7 +69,8 @@ export async function sendWelcome(userId: string, accountId: string, base: strin
     const first = String(r.name ?? "").split(" ")[0];
     const home = base.replace(/\/$/, "");
     const wa = whatsappConfigured() && r.whatsapp_wanted ? loroNumber() : "";
-    if (emailConfigured()) {
+    // Someone who signed up with only a phone number has no email to welcome.
+    if (emailConfigured() && r.email) {
       const lines = es
         ? [`¡Hola${first ? ` ${first}` : ""}! Bienvenido a Loro AI.`, "Dime el trabajo con tu voz y te hago la factura o el estimado. Nada le llega a tu cliente hasta que tú digas «Enviar».",
            "Para empezar: termina tus datos del negocio (2 minutos) y haz tu primera factura."]
@@ -88,8 +89,8 @@ export async function sendWelcome(userId: string, accountId: string, base: strin
     if (r.role !== "owner") return;
     const plan = r.requested_plan ? `${r.plan} → pidió ${r.requested_plan}` : String(r.plan);
     const title = `🎉 Nueva cuenta: ${r.business || r.name}`;
-    const body = `${r.name} · ${r.email}${r.phone ? ` · ${r.phone}` : ""} · plan ${plan}`;
-    const admins = await sql()`select id, email from users where is_admin`;
+    const body = `${[r.name, r.email, r.phone].filter(Boolean).join(" · ")} · plan ${plan}`;
+    const admins = await sql()`select id, email from users where is_admin and email is not null`;
     const ids = admins.map((a) => String(a.id));
     const jobs: Promise<unknown>[] = [];
     if (ids.length && pushConfigured()) {

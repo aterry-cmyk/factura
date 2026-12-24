@@ -1,10 +1,11 @@
 import { signIn } from "@/lib/accounts";
 import { sessionCookie } from "@/lib/auth";
 import { clientIp, fail, readJson } from "@/lib/http";
+import { connectPhone } from "@/lib/phone-auth";
 import { startSession } from "@/lib/session";
 
 export async function POST(req: Request) {
-  const body = (await readJson(req)) as { email?: unknown; password?: unknown } | null;
+  const body = (await readJson(req)) as { email?: unknown; password?: unknown; phoneProof?: unknown } | null;
   try {
     const r = await signIn(body?.email, body?.password, clientIp(req));
     if (!r.ok) {
@@ -12,7 +13,9 @@ export async function POST(req: Request) {
       await new Promise((ok) => setTimeout(ok, 400));
       return fail(r.error, r.error === "too_many" ? 429 : 401);
     }
-    const res = Response.json({ ok: true });
+    // He proved a phone number a moment ago and this account is his: from now on the number signs him in.
+    const phoneConnected = body?.phoneProof ? await connectPhone(r.userId, body.phoneProof) : false;
+    const res = Response.json(body?.phoneProof ? { ok: true, phoneConnected } : { ok: true });
     res.headers.append("Set-Cookie", sessionCookie(await startSession(r.userId, r.accountId)));
     return res;
   } catch (err) {

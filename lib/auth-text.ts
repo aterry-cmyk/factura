@@ -53,6 +53,33 @@ const es = {
   save: "Guardar",
   english: "English",
   spanish: "Español",
+  // The front door: phone or email.
+  doorLine1: "Tú hablas,",
+  doorLine2: "Loro factura.",
+  withPhone: "Continuar con teléfono",
+  withEmail: "Continuar con correo",
+  legalBefore: "Al continuar aceptas nuestra",
+  legalLink: "política de privacidad",
+  back: "Atrás",
+  phoneTitle: "¿Cuál es tu celular?",
+  phoneHelp: "Te mandamos un código por mensaje de texto.",
+  phoneLabel: "Celular",
+  sendCode: "Enviar código",
+  sendingCode: "Enviando…",
+  codeTitle: "Escribe el código",
+  codeSentTo: "Lo enviamos al",
+  codeLabel: "Código de 6 dígitos",
+  checkingCode: "Revisando…",
+  resend: "Reenviar código",
+  resendIn: "Reenviar código en",
+  resent: "Listo, te mandamos un código nuevo.",
+  changeNumber: "Cambiar número",
+  linkTitle: "Conecta tu teléfono",
+  linkBefore: "Este número ya está en una cuenta de Loro",
+  linkAfter: "Entra una vez con tu email y tu contraseña y, desde ahora, entras con tu teléfono.",
+  noAccountForPhone: "Todavía no hay una cuenta con este número.",
+  useEmailInstead: "Entrar con mi correo",
+  confirmPhoneAgain: "Confirmar mi número otra vez",
   errors: {
     wrong_login: "El email o la contraseña no coinciden.",
     too_many: "Demasiados intentos. Espera 15 minutos y vuelve a intentar.",
@@ -70,6 +97,15 @@ const es = {
     company_missing: "Escribe el nombre de tu negocio.",
     plan_invalid: "Escoge un plan.",
     nothing_to_claim: "No hay ninguna cuenta para recuperar.",
+    code_wrong: "Ese código no es. Revísalo e intenta otra vez.",
+    code_expired: "Ese código ya no sirve. Pide uno nuevo.",
+    wait: "Espera unos segundos para pedir otro código.",
+    codes_too_many: "Demasiados intentos. Espera un rato y vuelve a intentar.",
+    sms_setup: "Entrar con teléfono todavía no está conectado. Entra con tu correo.",
+    sms_failed: "No pudimos mandarte el mensaje. Revisa el número e intenta otra vez.",
+    demo: "En la demo no se mandan mensajes de texto.",
+    phone_taken: "Ya hay una cuenta con ese número. Entra con tu teléfono.",
+    proof_expired: "Pasó mucho tiempo. Confirma tu número otra vez.",
     generic: "Algo falló de nuestro lado. Intenta otra vez en un momento.",
   } as Record<string, string>,
 };
@@ -124,6 +160,32 @@ const en: AuthText = {
   save: "Save",
   english: "English",
   spanish: "Español",
+  doorLine1: "You talk,",
+  doorLine2: "Loro invoices.",
+  withPhone: "Continue with phone",
+  withEmail: "Continue with email",
+  legalBefore: "By continuing you agree to our",
+  legalLink: "privacy policy",
+  back: "Back",
+  phoneTitle: "What's your cell number?",
+  phoneHelp: "We'll text you a code.",
+  phoneLabel: "Cell",
+  sendCode: "Send code",
+  sendingCode: "Sending…",
+  codeTitle: "Enter the code",
+  codeSentTo: "We sent it to",
+  codeLabel: "6-digit code",
+  checkingCode: "Checking…",
+  resend: "Resend code",
+  resendIn: "Resend code in",
+  resent: "Done, we sent you a new code.",
+  changeNumber: "Change number",
+  linkTitle: "Connect your phone",
+  linkBefore: "This number is already on a Loro account",
+  linkAfter: "Sign in once with your email and password and, from now on, you sign in with your phone.",
+  noAccountForPhone: "There's no account with this number yet.",
+  useEmailInstead: "Sign in with my email",
+  confirmPhoneAgain: "Confirm my number again",
   errors: {
     wrong_login: "That email and password don't match.",
     too_many: "Too many tries. Wait 15 minutes and try again.",
@@ -141,6 +203,15 @@ const en: AuthText = {
     company_missing: "Enter your business name.",
     plan_invalid: "Choose a plan.",
     nothing_to_claim: "There's no account to recover.",
+    code_wrong: "That's not the code. Check it and try again.",
+    code_expired: "That code no longer works. Ask for a new one.",
+    wait: "Wait a few seconds before asking for another code.",
+    codes_too_many: "Too many tries. Wait a while and try again.",
+    sms_setup: "Signing in with a phone isn't connected yet. Sign in with your email.",
+    sms_failed: "We couldn't text you. Check the number and try again.",
+    demo: "The demo doesn't send text messages.",
+    phone_taken: "There's already an account with that number. Sign in with your phone.",
+    proof_expired: "Too much time went by. Confirm your number again.",
     generic: "Something failed on our side. Try again in a moment.",
   },
 };
@@ -148,3 +219,15 @@ const en: AuthText = {
 export const authText = (lang: Lang): AuthText => (lang === "en" ? en : es);
 export const langParam = (v: string | string[] | undefined): Lang => (v === "en" ? "en" : "es");
 export const errorText = (t: AuthText, code: string | undefined): string => t.errors[code ?? ""] ?? t.errors.generic;
+
+/** "(703) 555-0123" as it is typed. The punctuation only appears once a digit follows it, so Backspace always removes a digit. */
+export const prettyPhone = (digits: string): string =>
+  digits.length <= 3 ? (digits ? `(${digits}` : "")
+    : digits.length <= 6 ? `(${digits.slice(0, 3)}) ${digits.slice(3)}`
+    : `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
+
+/** The ten digits of a US or Canada number from whatever was typed, pasted or autofilled ("+1 703…" loses its country code). */
+export function tenDigits(raw: string): string {
+  const d = raw.replace(/\D/g, "");
+  return (d.length > 10 && d.startsWith("1") ? d.slice(1) : d).slice(0, 10);
+}

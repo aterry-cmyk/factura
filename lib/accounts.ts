@@ -2,7 +2,9 @@ import {
   cleanName, dummyHash, hashPassword, looksLikeToken, newToken, normalEmail, ownerPasswordMatches,
   passwordProblem, tokenId, verifyPassword,
 } from "./auth";
+import { readAppleProof } from "./apple-auth";
 import { sql } from "./db";
+import { readPhoneProof } from "./phone-auth";
 import { DEMO_AI_PER_DAY, DEMO_AI_PER_VISITOR, isDemo } from "./demo";
 import { blockFor, monthRange, NO_USAGE, type Block, type MonthUsage } from "./plans";
 import { teamInvite } from "./team";
@@ -16,7 +18,7 @@ import type { Lang } from "./types";
 export type AuthError =
   | "invalid_email" | "password_short" | "password_weak" | "password_long" | "name_missing"
   | "wrong_login" | "too_many" | "email_taken" | "invite_needed" | "link_invalid" | "wrong_password"
-  | "nothing_to_claim";
+  | "nothing_to_claim" | "phone_taken" | "apple_taken" | "proof_expired";
 
 const ATTEMPT_WINDOW = "15 minutes";
 const MAX_LOGIN_FAILS = 8;
@@ -87,56 +89,76 @@ export async function signUp(input: {
   name: unknown; email: unknown; password: unknown; invite?: unknown; lang?: Lang; ip: string;
   /** The step-by-step sign-up's other answers (birthday, cell, business, plan, WhatsApp). */
   profile?: Record<string, unknown>;
+  /** Instead of a password: the number he proved with a code, or the Apple person Apple vouched for. */
+  phoneProof?: unknown; appleProof?: unknown;
 }): Promise<{ ok: true; userId: string; accountId: string } | { ok: false; error: AuthError | SignupProblem }> {
-  const email = normalEmail(input.email);
-  if (!email) return { ok: false, error: "invalid_email" };
+  // A proof that was sent but can't be read has expired: he proves it again, nothing is guessed.
+  const provenPhone = input.phoneProof ? readPhoneProof(input.phoneProof) : null;
+  const apple = input.appleProof ? readAppleProof(input.appleProof) : null;
+  if ((input.phoneProof && !provenPhone) || (input.appleProof && !apple)) return { ok: false, error: "proof_expired" };
+  const byProof = Boolean(provenPhone || apple);
+  // With a proven phone or Apple, the email is optional and there is no password to choose.
+  const typedEmail = typeof input.email === "string" && input.email.trim() ? normalEmail(input.email) : null;
+  if (typeof input.email === "string" && input.email.trim() && !typedEmail) return { ok: false, error: "invalid_email" };
+  const email = typedEmail ?? apple?.email ?? null;
+  if (!email && !byProof) return { ok: false, error: "invalid_email" };
   const name = cleanName(input.name);
   if (!name) return { ok: false, error: "name_missing" };
-  const problem = passwordProblem(input.password);
-  if (problem) return { ok: false, error: problem };
+  if (!byProof) {
+    const problem = passwordProblem(input.password);
+    if (problem) return { ok: false, error: problem };
+  }
   // A team link joins the inviter's account as a member; it never makes a new business.
   const team = await teamInvite(input.invite);
   if (team && team.email !== email) return { ok: false, error: "invite_needed" };
   const invited = team ? null : await inviteEmail(input.invite);
-  if (!team && invited !== email && !(await signupsOpen())) return { ok: false, error: "invite_needed" };
+  // An invitation counts only when it was made for the email he gave (no email, no match).
+  if (!team && !(invited && invited === email) && !(await signupsOpen())) return { ok: false, error: "invite_needed" };
   // Someone joining a team doesn't name a business or pick a plan; a new business does both.
   let profile: SignupProfile | null = null;
   if (input.profile) {
-    const p = readSignupProfile(input.profile, { needsCompany: !team });
+    // The number he proved is his cell: it isn't asked for again.
+    const p = readSignupProfile(provenPhone ? { ...input.profile, phone: provenPhone } : input.profile, { needsCompany: !team });
     if (!p.ok) return { ok: false, error: p.error };
     profile = p.value;
   }
   if ((await attempts(`signup:${input.ip}`, "1 hour")) >= MAX_SIGNUPS_PER_IP) return { ok: false, error: "too_many" };
   await noteAttempt(`signup:${input.ip}`);
-  const hash = await hashPassword(input.password as string);
+  // No password was chosen: a random one nobody knows, so the email-and-password door stays shut.
+  const hash = await hashPassword(byProof ? newToken() : (input.password as string));
+  const phone = provenPhone ?? profile?.phone ?? "";
+  const verifiedAt = provenPhone ? new Date() : null;
+  const sub = apple?.sub ?? null;
   try {
     if (team) {
       return await sql().begin(async (tx) => {
-        const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted)
-          values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${profile?.phone ?? ""}, ${profile?.whatsapp ?? false}) returning id`;
+        const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted, phone_verified_at, apple_sub)
+          values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${phone}, ${profile?.whatsapp ?? false}, ${verifiedAt}, ${sub}) returning id`;
         await tx`insert into memberships (account_id, user_id, role) values (${team.accountId}, ${u.id}, 'member')`;
         await tx`update auth_tokens set used_at = now() where id = ${tokenId(input.invite as string)}`;
         return { ok: true as const, userId: String(u.id), accountId: team.accountId };
       });
     }
     return await sql().begin(async (tx) => {
-      const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted)
-        values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${profile?.phone ?? ""}, ${profile?.whatsapp ?? false}) returning id`;
+      const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted, phone_verified_at, apple_sub)
+        values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${phone}, ${profile?.whatsapp ?? false}, ${verifiedAt}, ${sub}) returning id`;
       // Free starts free. A paid plan starts on the trial and is switched on by the Loro team
       // (cards aren't connected yet); what they asked for is kept for the admin console.
       const plan = profile?.plan === "free" ? "free" : "trial";
       const requested = profile && profile.plan !== "free" ? profile.plan : null;
       const [a] = await tx`insert into accounts (name, billing_email, plan, requested_plan)
-        values (${profile?.company ?? ""}, ${email}, ${plan}, ${requested}) returning id`;
+        values (${profile?.company ?? ""}, ${email ?? ""}, ${plan}, ${requested}) returning id`;
       await tx`insert into memberships (account_id, user_id, role) values (${a.id}, ${u.id}, 'owner')`;
       await tx`insert into settings (account_id, owner_name, email, lang, business_name, phone)
-        values (${a.id}, ${name}, ${email}, ${input.lang ?? "es"}, ${profile?.company ?? ""}, ${profile?.phone ?? ""})`;
+        values (${a.id}, ${name}, ${email ?? ""}, ${input.lang ?? "es"}, ${profile?.company ?? ""}, ${phone})`;
       if (invited) await tx`update auth_tokens set used_at = now() where id = ${tokenId(input.invite as string)}`;
       return { ok: true as const, userId: String(u.id), accountId: String(a.id) };
     });
   } catch (err) {
     if (err && typeof err === "object" && "code" in err && (err as { code: string }).code === "23505") {
-      return { ok: false, error: "email_taken" };
+      // Which of the three ways to sign in is already someone's.
+      const index = String((err as { constraint_name?: string }).constraint_name ?? "");
+      return { ok: false, error: index.includes("phone") ? "phone_taken" : index.includes("apple") ? "apple_taken" : "email_taken" };
     }
     throw err;
   }

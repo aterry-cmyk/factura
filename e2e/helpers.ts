@@ -18,7 +18,7 @@ export async function resetDb(opts: { onboarded?: boolean; admin?: boolean; sett
   // The schema re-adds older usage checks before the newest one: clear kinds they don't know first.
   await sql.unsafe(`do $$ begin if to_regclass('usage_events') is not null then delete from usage_events where kind in ('whatsapp','transcribe_seconds'); end if; if to_regclass('accounts') is not null then delete from accounts where plan = 'free'; end if; end $$`);
   await sql.unsafe(readFileSync("db/schema.sql", "utf8"));
-  await sql`truncate price_items, price_lookups, project_costs, project_budgets, workers, project_events, project_photos, checklist_items, milestones, projects, events, documents, customers, usage_events, sessions, auth_tokens, auth_attempts, memberships, users, accounts, waitlist, stripe_events, whatsapp_inbound restart identity cascade`;
+  await sql`truncate price_items, price_lookups, project_costs, project_budgets, workers, project_events, project_photos, checklist_items, milestones, projects, events, documents, customers, usage_events, sessions, auth_tokens, auth_attempts, phone_codes, memberships, users, accounts, waitlist, stripe_events, whatsapp_inbound restart identity cascade`;
   await sql`delete from settings`;
   await sql`update platform set signups_open = false`;
   const [a] = await sql`insert into accounts (name, plan) values ('', 'comped') returning id`;
@@ -40,16 +40,21 @@ export async function skipIntro(page: Page) {
   });
 }
 
+/** Signs in with email and password: the front door, "Continuar con correo", then the form. */
 export async function signIn(page: Page, who: { email: string; password: string } = OWNER) {
   await skipIntro(page);
   await page.goto("/login");
+  await page.getByRole("link", { name: "Continuar con correo" }).click();
   await page.getByLabel("Tu email").fill(who.email);
   await page.getByLabel("Contraseña", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 
-/** Goes through the step-by-step sign-up in Spanish. A team invite skips the business and the plan. */
+/**
+ * Goes through the step-by-step email sign-up in Spanish. A team invite skips the business and the
+ * plan. Without an invitation, /signup opens on the front door: tap "Continuar con correo" first.
+ */
 export async function wizardSignup(
   page: Page,
   v: { name: string; phone: string; company?: string; email?: string; password: string; plan?: "free" | "invoicing" | "crm"; birthday?: string; whatsapp?: boolean },

@@ -1,19 +1,22 @@
 import Link from "next/link";
+import { AuthCollage } from "@/components/AuthCollage";
 import type { Lang } from "@/lib/types";
 
 /**
- * The frame for every screen before sign-in: the form on the left, Loro on a yellow panel on the
- * right (on top, smaller, on phones). The language switch keeps the rest of the address.
+ * The frame for every screen before sign-in. On a computer: the form on the left and the moving
+ * collage on the right. On a phone: the front door (`door`) has the collage on top and the
+ * headline and buttons under it; every other screen is just its form, so the keyboard has room.
+ * The language switch keeps the rest of the address.
  */
 export function AuthShell({
-  lang, path, query = {}, children, art = "hola",
+  lang, path, query = {}, children, door = false,
 }: {
-  lang: Lang; path: string; query?: Record<string, string>; children: React.ReactNode; art?: "hola" | "escribe";
+  lang: Lang; path: string; query?: Record<string, string>; children: React.ReactNode; door?: boolean;
 }) {
   const other = lang === "es" ? "en" : "es";
   const params = new URLSearchParams({ ...query, ...(other === "en" ? { lang: "en" } : {}) }).toString();
   return (
-    <main className="auth">
+    <main className={`auth${door ? " is-door" : ""}`}>
       <section className="auth-form">
         <div className="auth-top">
           <Link href={lang === "en" ? "/login?lang=en" : "/login"} className="brand" aria-label="Loro AI">
@@ -25,11 +28,8 @@ export function AuthShell({
         </div>
         <div className="auth-body">{children}</div>
       </section>
-      <aside className="auth-art" aria-hidden="true">
-        <div className="auth-blob">
-          <video src={`/brand/loro-${art}.mp4`} poster={`/brand/loro-${art}.jpg`} autoPlay muted loop playsInline />
-        </div>
-        <p className="auth-bubble">{art === "hola" ? (lang === "es" ? "¡Hola!" : "Hi!") : lang === "es" ? "¡Anotado!" : "Got it!"}</p>
+      <aside className="auth-art">
+        <AuthCollage lang={lang} />
       </aside>
     </main>
   );

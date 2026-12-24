@@ -8,6 +8,8 @@ import Observation
 public final class SignupModel {
   public let service: LoroService
   public let lang: Lang
+  /// How they came in: by email (every question), or with a phone or Apple proof (fewer).
+  public let method: SignupMethod
   public var answers: SignupAnswers {
     didSet { if answers != oldValue { errorCode = nil } }
   }
@@ -21,14 +23,21 @@ public final class SignupModel {
   public var today: Date
 
   /// Starts at any step with any answers, so each screen can be drawn and checked on its own.
-  public init(service: LoroService, lang: Lang, step: SignupStep = .name, answers: SignupAnswers = SignupAnswers(), errorCode: String? = nil, busy: Bool = false, inviteOnly: Bool = false, today: Date = Date()) {
-    self.service = service; self.lang = lang; self.step = step; self.answers = answers; self.errorCode = errorCode; self.busy = busy; self.inviteOnly = inviteOnly; self.today = today
+  public init(service: LoroService, lang: Lang, method: SignupMethod = .email, step: SignupStep = .name, answers: SignupAnswers = SignupAnswers(), errorCode: String? = nil, busy: Bool = false, inviteOnly: Bool = false, today: Date = Date()) {
+    var answers = answers
+    // Apple gives the name once, the first time: it saves typing it, and can still be changed.
+    if case .apple(_, _, let name) = method, answers.name.trimmingCharacters(in: .whitespaces).isEmpty { answers.name = name }
+    self.service = service; self.lang = lang; self.method = method; self.answers = answers; self.errorCode = errorCode; self.busy = busy; self.inviteOnly = inviteOnly; self.today = today
+    // A step this way of coming in doesn't ask is never shown.
+    self.step = method.steps.contains(step) ? step : .name
   }
 
   public var words: Words { Words(lang) }
-  /// 1…7, for the progress bar.
-  public var number: Int { step.rawValue + 1 }
-  public var total: Int { SignupStep.allCases.count }
+  /// The questions still to ask, in order: seven by email, fewer with a proof.
+  public var steps: [SignupStep] { method.steps }
+  /// 1…total, for the progress bar.
+  public var number: Int { (steps.firstIndex(of: step) ?? 0) + 1 }
+  public var total: Int { steps.count }
 
   /// False only while the step's one required answer is still blank.
   public var hasAnswer: Bool { Signup.hasAnswer(step, answers) }
@@ -45,6 +54,8 @@ public final class SignupModel {
   }
   /// The account already exists: the screen offers the way to sign in.
   public var emailTaken: Bool { errorCode == "email_taken" }
+  /// The proof ran out, or the number or Apple account got an account meanwhile: back to the first screen.
+  public var mustStartOver: Bool { Signup.mustStartOver(errorCode) }
 
   /// How Loro looks on a step: it follows what is being asked, and what just happened.
   public func mood(for step: SignupStep) -> LoroMood {
@@ -73,8 +84,8 @@ public final class SignupModel {
       return false
     }
     errorCode = nil
-    guard let after = SignupStep(rawValue: step.rawValue + 1) else { return false }
-    step = after
+    guard let at = steps.firstIndex(of: step), at + 1 < steps.count else { return false }
+    step = steps[at + 1]
     Haptic.select()
     return true
   }
@@ -84,8 +95,8 @@ public final class SignupModel {
   public func back() -> Bool {
     guard !busy else { return true }
     errorCode = nil
-    guard let before = SignupStep(rawValue: step.rawValue - 1) else { return false }
-    step = before
+    guard let at = steps.firstIndex(of: step), at > 0 else { return false }
+    step = steps[at - 1]
     return true
   }
 
@@ -93,7 +104,7 @@ public final class SignupModel {
   public func finish(whatsapp: Bool) async -> Bool {
     guard !busy else { return false }
     // The same checks as each step, so a bad answer never costs a round trip.
-    for s in SignupStep.allCases {
+    for s in steps {
       if let code = Signup.problem(s, answers, today: today) {
         fail(code)
         return false
@@ -103,7 +114,7 @@ public final class SignupModel {
     errorCode = nil
     defer { busy = false }
     do {
-      try await service.signup(Signup.body(answers, lang: lang, whatsapp: whatsapp))
+      try await service.signup(Signup.body(answers, lang: lang, whatsapp: whatsapp, method: method))
       Haptic.success()
       return true
     } catch let e as APIError where e.code == "invite_needed" {
@@ -117,7 +128,8 @@ public final class SignupModel {
 
   /// Shows an error on the step that owns it.
   func fail(_ code: String) {
-    if let owner = Signup.step(forError: code) { step = owner }
+    // Only to a step this sign-up has: a proved phone has no cell or email step to go back to.
+    if let owner = Signup.step(forError: code), steps.contains(owner) { step = owner }
     errorCode = code
     Haptic.error()
   }

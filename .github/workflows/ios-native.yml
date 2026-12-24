@@ -94,6 +94,50 @@ jobs:
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s' "${{ secrets.ASC_KEY_P8 }}" > ~/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+      # "Continue with Apple" only works if the app's identifier has Sign in with Apple switched on at
+      # Apple. This asks Apple and switches it on when it isn't (the same key that uploads the build).
+      # If the key isn't allowed to, the step says so and the build goes on; the export then names the problem.
+      - name: Sign in with Apple is switched on for the app
+        if: inputs.goal == 'testflight'
+        continue-on-error: true
+        working-directory: .
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          ruby <<'RUBY'
+          require "openssl"; require "json"; require "net/http"; require "base64"
+          key_id = ENV.fetch("ASC_KEY_ID"); issuer = ENV.fetch("ASC_ISSUER_ID")
+          key = OpenSSL::PKey.read(File.read(File.expand_path("~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8")))
+          b64 = ->(s) { Base64.urlsafe_encode64(s, padding: false) }
+          head = b64.(JSON.generate({ alg: "ES256", kid: key_id, typ: "JWT" }))
+          body = b64.(JSON.generate({ iss: issuer, iat: Time.now.to_i, exp: Time.now.to_i + 600, aud: "appstoreconnect-v1" }))
+          der = key.sign(OpenSSL::Digest.new("SHA256"), "#{head}.#{body}")
+          # Apple wants the two numbers of the signature side by side, 32 bytes each.
+          r, s = OpenSSL::ASN1.decode(der).value.map { |n| n.value.to_s(2).rjust(32, "\x00".b) }
+          token = "#{head}.#{body}.#{b64.(r + s)}"
+          call = lambda do |method, path, payload = nil|
+            uri = URI("https://api.appstoreconnect.apple.com#{path}")
+            req = (method == :post ? Net::HTTP::Post : Net::HTTP::Get).new(uri)
+            req["Authorization"] = "Bearer #{token}"
+            if payload then req["Content-Type"] = "application/json"; req.body = JSON.generate(payload) end
+            res = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |h| h.request(req) }
+            [res.code.to_i, (JSON.parse(res.body) rescue {})]
+          end
+          code, found = call.(:get, "/v1/bundleIds?filter%5Bidentifier%5D=com.loroai.app&include=bundleIdCapabilities&limit=10")
+          app = (found["data"] || []).find { |b| b.dig("attributes", "identifier") == "com.loroai.app" }
+          abort "Apple didn't return the app's identifier (HTTP #{code}): #{found["errors"]&.first&.dig("detail")}" unless app
+          on = (found["included"] || []).any? { |c| c["type"] == "bundleIdCapabilities" && c.dig("attributes", "capabilityType") == "APPLE_ID_AUTH" }
+          if on
+            puts "Sign in with Apple is already on for com.loroai.app."
+          else
+            code, made = call.(:post, "/v1/bundleIdCapabilities", { data: { type: "bundleIdCapabilities",
+              attributes: { capabilityType: "APPLE_ID_AUTH", settings: [{ key: "APPLE_ID_AUTH_APP_CONSENT", options: [{ key: "PRIMARY_APP_CONSENT" }] }] },
+              relationships: { bundleId: { data: { type: "bundleIds", id: app["id"] } } } } })
+            abort "Apple refused to switch it on (HTTP #{code}): #{made["errors"]&.first&.dig("detail")}" unless code == 201
+            puts "Switched Sign in with Apple on for com.loroai.app."
+          end
+          RUBY
       # Built unsigned, then signed for the App Store in the export below by Apple's cloud signing:
       # signing the archive itself would need a development profile, which needs registered iPhones.
       - name: Archive
