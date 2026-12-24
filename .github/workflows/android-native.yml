@@ -3,7 +3,7 @@
 # Run it from GitHub → Actions → "Android app (Compose)" → Run workflow.
 #   check    compiles, runs the unit tests, and saves pictures of the main screens taken on a real
 #            Android emulator (download them from the run's "loro-android-screens" artifact)
-#   release  all of the above, then builds the signed app bundle (.aab for Google Play) and an .apk
+#   release  all of the above, plus the signed app bundle (.aab for Google Play) and an .apk
 #            that installs straight on a phone ("loro-android-<n>" artifact)
 # Secrets for `release` are the same ones the current app (mobile/) already uses:
 #   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
@@ -64,6 +64,29 @@ jobs:
                       print(f"FAILED {c.get('classname')}.{c.get('name')}: {(bad.get('message') or '')[:300]}")
           print(f"{total} tests, {failed} failed")
           PY
+      # The signed build, for Google Play and for installing on a phone. Build numbers start at 2000
+      # so they are always above the ones the current app (mobile/) has used. It is made before the
+      # pictures so the emulator can also start it once: proof that the shrunk, signed app really opens.
+      - name: Signed app bundle
+        id: release
+        continue-on-error: true
+        if: (github.event_name == 'workflow_dispatch' && inputs.goal == 'release') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::The signing secrets are missing (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)"; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/upload.jks
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain bundleRelease assembleRelease \
+            -PversionCode=$((2000 + ${{ github.run_number }})) \
+            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/upload.jks \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD" 2>&1 | grep -E "^e: |FAILED|BUILD|What went wrong|^> |Missing class|ERROR" | tail -150 || FAILED=1
+          rm -f $RUNNER_TEMP/upload.jks
+          [ -z "${FAILED:-}" ]
       # GitHub's Linux machines can run the Android emulator at full speed once this is switched on.
       - name: Let the emulator use the machine's virtualization
         if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures
@@ -84,7 +107,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           working-directory: android
-          script: bash scripts/shots.sh app/build/outputs/apk/debug/app-debug.apk ${{ runner.temp }}/screens
+          script: bash scripts/shots.sh app/build/outputs/apk/debug/app-debug.apk ${{ runner.temp }}/screens app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -110,26 +133,13 @@ jobs:
         run: |
           echo "::error::The emulator pictures failed (a screen crashed, or the emulator did not start)"
           exit 1
-      # The signed build, for Google Play and for installing on a phone. Build numbers start at 2000
-      # so they are always above the ones the current app (mobile/) has used.
-      - name: Signed app bundle
-        if: github.event_name == 'workflow_dispatch' && inputs.goal == 'release'
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: Signed bundle was built
+        if: steps.release.outcome == 'failure'
         run: |
-          [ -n "$KEYSTORE_B64" ] || { echo "::error::The signing secrets are missing (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)"; exit 1; }
-          printf '%s' "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/upload.jks
-          ./gradlew --no-daemon --console=plain bundleRelease assembleRelease \
-            -PversionCode=$((2000 + ${{ github.run_number }})) \
-            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/upload.jks \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD" | grep -E "^e: |FAILED|BUILD|What went wrong|^> " | tail -100
-          rm -f $RUNNER_TEMP/upload.jks
+          echo "::error::The signed release build failed (see the Signed app bundle step)"
+          exit 1
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.goal == 'release'
+        if: steps.release.outcome == 'success'
         with:
           name: loro-android-${{ github.run_number }}
           # The .aab goes to Google Play; the .apk installs straight on an Android phone for testing.

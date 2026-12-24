@@ -224,7 +224,8 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
     }
     }
 
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    // Each thing on top paints the page colour edge to edge, then keeps its content clear of the bars.
+    Box(Modifier.fillMaxSize()) {
       // What is pushed on top of the tabs.
       AnimatedContent(
         targetState = path.lastOrNull()?.let { path.size to it },
@@ -232,7 +233,7 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
         label = "route",
       ) { top ->
         if (top != null) {
-          Box(Modifier.fillMaxSize().background(Palette.page)) {
+          Box(Modifier.fillMaxSize().background(Palette.page).windowInsetsPadding(WindowInsets.safeDrawing)) {
             when (val route = top.second) {
               is Route.Document -> {
                 val model = remember(route.id) { DocumentModel(id = route.id, service = app.service, lang = lang, explain = explain) }
@@ -270,7 +271,7 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
         // Keeps drawing the last thing while the cover slides away.
         var last by remember { mutableStateOf(making) }
         if (making != null) last = making
-        Box(Modifier.fillMaxSize().background(Palette.page)) {
+        Box(Modifier.fillMaxSize().background(Palette.page).windowInsetsPadding(WindowInsets.safeDrawing)) {
           AnimatedContent(targetState = last, transitionSpec = { Motion.step(true) }, contentKey = { it is Making.Voice }, label = "making") { m ->
             when (m) {
               is Making.Voice -> VoiceView(

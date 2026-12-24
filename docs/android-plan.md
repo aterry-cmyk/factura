@@ -78,6 +78,38 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 2. To put it on phones through Google Play: upload the `.aab` from the run's artifact in the Play Console (one sign-in to Google Play Console), as with the current app.
 3. Later, for push: a Firebase project (one Google sign-in) — and the server work in section 6.
 
-## 8. Status
+## 8. Status (Dec 24, 2026)
 
-See the end of this file (kept up to date as the work lands).
+**Built and checked on GitHub** (branch `android-native`; nothing is on `main`):
+
+- The project compiles on GitHub Actions; **212 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
+- An Android emulator on the runner photographs **29 screens** on a current phone, 7 in the phone's dark mode and all 29 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
+- About 20,400 lines of Kotlin in `android/app/src/main` and 4,700 lines of tests.
+
+| Area | State |
+|---|---|
+| Door with the moving collage, phone number, 6-digit code, "link" case, email sign-in, forgot password | Built. Never run against the live server (the new sign-in routes were not deployed when this was written). |
+| Sign-up questions (email and phone variants), plans, WhatsApp | Built |
+| Business setup: business + several trades, registered, contact, state/tax, how you get paid, voice, **prices**, logo, help offers, done | Built |
+| Home | Built |
+| Talking with Loro: the voice screen, the engine (Android speech recognition, `/api/speak`, the phone's own voice as fallback, earcons, audio focus), the conversation joined to create, the country persona | Built. The screen is photographed in every state; **the microphone, the recognizer and the sound have never run on a real phone.** |
+| Create: thinking, questions, review with each line's title and detail, terms, save, "save as my price" | Built |
+| Facturas / Estimados, a document (send, share, PDF, paid, accept, convert, void), clients, chat, More, Mis precios | Built |
+| Web pages inside the app (Proyectos, client page, Estimador, Equipo, Cobros en línea, WhatsApp, Ajustes, Voz de Loro, Mi cuenta, Admin, Ayuda) | Built (`WebPage`: signed in with the same session, file picking for uploads, outside links open outside). Not exercised against the live site from Android. |
+| Links `loroai://open/<path>` | Built |
+| Push notifications | **Not connected** (section 6) |
+| The opening story (videos) | Not on Android |
+| Pull to refresh | A refresh button instead |
+
+**What could not be tested here, and needs a real Android phone:** signing in against the live server; the keyboard and autofill of the texted code; the microphone permission, Android's speech recognition in Spanish (it varies by phone maker), the end of a spoken turn, Loro's voice and cutting in; the earcons; haptics; opening and sharing a PDF; the embedded web pages (cookies, uploads); the back gesture everywhere; frame rate of the collage and the mascot on a cheap phone; TalkBack.
+
+**Known limits**
+- Amounts are 32-bit cents in the models (up to $21,474,836.47 per total); the create rules hold at that ceiling rather than wrap.
+- `Sizes.tap` is 48dp; a few iPhone-tight rows are a little taller here.
+- Some icons are the nearest Material icon to the iPhone's symbol (listed in the helpers' notes: Zelle, Venmo, check, WhatsApp).
+- The phone-door error sentences live in `onboarding/PhoneSignInLogic.kt` (`DoorWords`), mirroring the iPhone wording; `data/ErrorWords.kt` has the general ones.
+
+**Next steps**
+1. Alvaro: bring `android-native` into `main` when he wants it there (one command, in the hand-over).
+2. Run "Android app (Compose)" with `goal: release` → install the `.apk` from the artifact on a real Android phone → the pass listed above.
+3. Push for Android (Firebase + server), then replace `mobile/android` in the Play Console with this app's `.aab`.

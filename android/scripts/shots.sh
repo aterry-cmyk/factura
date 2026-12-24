@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Takes pictures of the main screens on the emulator GitHub starts: the debug app is opened once
 # per screen with sample data (`LoroScreen`), and the screen is saved as a PNG.
-# Usage: shots.sh <apk> <output folder>
+# Usage: shots.sh <debug apk> <output folder> [signed release apk]
 set -u
 APK="$1"
 OUT="$2"
@@ -45,6 +45,21 @@ adb shell wm density 320
 shoot small $SCREENS
 adb shell wm size reset
 adb shell wm density reset
+
+# The signed, shrunk app (when this run built one): it must start and reach its first screen by
+# asking the real server who is here. It is a different signature, so the test build goes first.
+REL="${3:-}"
+if [ -n "$REL" ] && [ -f "$REL" ]; then
+  adb uninstall $PKG >/dev/null 2>&1 || true
+  if adb install "$REL"; then
+    adb shell am start -W -n $PKG/.MainActivity >/dev/null 2>&1
+    sleep 20
+    adb exec-out screencap -p > "$OUT/release--start.png"
+    if ! adb shell pidof $PKG >/dev/null; then echo "release--start" >> "$OUT/CRASHED.txt"; fi
+  else
+    echo "release--install" >> "$OUT/CRASHED.txt"
+  fi
+fi
 
 adb logcat -d -s AndroidRuntime:E > "$OUT/crashes.log" 2>/dev/null || true
 ls "$OUT" | wc -l
