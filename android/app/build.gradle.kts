@@ -9,7 +9,10 @@ val loroVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrN
 
 android {
   namespace = "com.loroai.app"
-  compileSdk = 37
+  // 37.1: the Compose libraries need at least this.
+  compileSdk {
+    version = release(37) { minorApiLevel = 1 }
+  }
 
   defaultConfig {
     // The same app as the one in mobile/android, so this arrives as an update to it.

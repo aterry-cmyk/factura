@@ -22,7 +22,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -202,7 +201,6 @@ fun Mascot(mood: LoroMood = LoroMood.Idle, size: Dp = 160.dp, modifier: Modifier
         contentDescription = null,
         modifier = Modifier.size(size),
         contentScale = ContentScale.Fit,
-        filterQuality = FilterQuality.High,
       )
       if (mood.pose == R.drawable.loro_hola && !m.beakOpen && m.blink > 0.02) {
         // A blink: his own green closing over the eye for an instant.
