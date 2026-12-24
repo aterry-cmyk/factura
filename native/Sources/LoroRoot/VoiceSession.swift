@@ -27,6 +27,9 @@ final class VoiceSession {
   private(set) var transcript = ""
   var kind: DocKind?
 
+  /// The last things said by both, so Loro's next answer follows from the conversation.
+  private var log: [SpokenTurn] = []
+  private let service: LoroService
   private var questions: [FollowUp] = []
   private var answers: [Answer] = []
   private var asking: Int?
@@ -34,6 +37,7 @@ final class VoiceSession {
 
   init(service: LoroService, settings: LoroKit.Settings, lang: Lang) {
     self.lang = lang
+    self.service = service
     persona = Persona(settings: settings)
     nextAck = persona.ack()
     engine = VoiceEngine(service: service, lang: lang)
@@ -88,6 +92,7 @@ final class VoiceSession {
     close()
     transcript = ""
     reply = ""
+    log = []
     questions = []
     answers = []
     asking = nil
@@ -100,27 +105,75 @@ final class VoiceSession {
       await answered(i, text)
       return
     }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      await speakThenListen(CreateRules.tooLittleSpoken("", lang: lang))
+      return
+    }
     let all = [transcript, text].filter { !$0.isEmpty }.joined(separator: " ")
+    // When his words sound like a job, Loro says "on it" at once and the invoice is worked out
+    // while he is saying it. For anything else he just answers: nobody says "on it" to a thank-you.
+    var saying: Task<Void, Never>?
+    if CreateRules.likelyJob(text) {
+      let ack = nextAck
+      reply = ack
+      phase = .speaking
+      saying = Task { await engine.say(ack) }
+      // A different line is ready for the next time, so he doesn't repeat himself.
+      nextAck = persona.acks.filter { $0 != ack }.randomElement() ?? ack
+      engine.prepare([nextAck])
+    } else {
+      phase = .thinking
+    }
+    let heard = SpokenTurn(who: "owner", text: text)
+    let turn: VoiceReply
+    do {
+      turn = try await service.voiceTurn(said: text, transcript: all, log: log)
+    } catch let e as APIError where e.notSetUp || e.status == 404 {
+      // A server from before the conversation: his words are read as a job, the way it always was.
+      await saying?.value
+      guard !Task.isCancelled else { return }
+      await understandAsJob(all)
+      return
+    } catch {
+      await saying?.value
+      guard !Task.isCancelled else { return }
+      let e = (error as? APIError) ?? APIError(code: "failed")
+      phase = .error(Words(lang).message(for: e.code))
+      reply = ""
+      await engine.say(persona.flavor(CreateRules.voiceFailure(lang: lang)))
+      return
+    }
+    await saying?.value
+    guard !Task.isCancelled else { return }
+    remember(heard)
+    switch turn {
+    case .talk(let say):
+      // Talk doesn't become part of the job he may be describing.
+      remember(SpokenTurn(who: "loro", text: say))
+      await speakThenListen(say.isEmpty ? CreateRules.voiceFailure(lang: lang) : say)
+    case .job(let parsed):
+      transcript = all
+      if phase == .speaking { phase = .thinking }
+      await handle(create.take(parsed, transcript: all, chosenKind: kind))
+    }
+  }
+
+  /// The way it worked before the server could tell talk from work: everything is a job.
+  private func understandAsJob(_ all: String) async {
     transcript = all
     guard !CreateRules.tooLittle(all, spoken: true) else {
       await speakThenListen(CreateRules.tooLittleSpoken(all, lang: lang))
       return
     }
-    // He answers at once; the invoice is worked out while he's saying it.
-    let ack = nextAck
-    reply = ack
-    phase = .speaking
-    let saying = Task { await engine.say(ack) }
-    // A different line is ready for the next time, so he doesn't repeat himself.
-    nextAck = persona.acks.first { $0 != ack } ?? ack
-    if let other = persona.acks.filter({ $0 != ack }).randomElement() { nextAck = other }
-    engine.prepare([nextAck])
-    let work = Task { await create.understand(all, chosenKind: kind, spoken: true) }
-    await saying.value
-    if !Task.isCancelled, phase == .speaking { phase = .thinking }
-    let outcome = await work.value
+    phase = .thinking
+    let outcome = await create.understand(all, chosenKind: kind, spoken: true)
     guard !Task.isCancelled else { return }
     await handle(outcome)
+  }
+
+  private func remember(_ turn: SpokenTurn) {
+    log.append(turn)
+    if log.count > 8 { log.removeFirst(log.count - 8) }
   }
 
   private func handle(_ outcome: CreateModel.Outcome) async {
@@ -141,6 +194,7 @@ final class VoiceSession {
       await ask(0)
     case .ready(let summary):
       let said = persona.flavor(summary)
+      remember(SpokenTurn(who: "loro", text: said))
       reply = said
       phase = .done
       onReady?(create, outcome)
@@ -158,7 +212,9 @@ final class VoiceSession {
       return
     }
     asking = i
-    await speakThenListen(CreateRules.spokenQuestion(questions[i].question, index: i, conversation: true, lang: lang))
+    // The first question in Loro's own words when the server wrote them; the plain question otherwise.
+    let lead = i == 0 ? (create.spokenLead ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    await speakThenListen(lead.isEmpty ? CreateRules.spokenQuestion(questions[i].question, index: i, conversation: true, lang: lang) : lead)
   }
 
   private func answered(_ i: Int, _ text: String) async {

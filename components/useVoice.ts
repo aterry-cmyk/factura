@@ -214,7 +214,10 @@ export function useVoice(locale: string, enabled: boolean, cloud = false, voiceK
  * to the next so it never sounds choppy. The first piece is kept short so the voice starts at once.
  */
 export function speakPieces(text: string): string[] {
-  const sentences = text.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
+  const flat = text.replace(/\s+/g, " ").trim();
+  // Something short is said in one breath: cut in pieces, each sentence starts cold and it sounds read.
+  if (flat && flat.length <= 170) return [flat];
+  const sentences = flat.match(/[^.!?…]+[.!?…]+["»”)]*\s*|[^.!?…]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
   const out: string[] = [];
   for (const s of sentences) {
     const last = out[out.length - 1];

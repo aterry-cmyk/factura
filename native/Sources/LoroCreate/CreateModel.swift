@@ -81,6 +81,8 @@ public final class CreateModel {
   public private(set) var priceSaves: [UUID: PriceSave] = [:]
 
   private var firstPass: ParsedRequest?
+  /// Loro's own lead-in to his first question ("Va, una cosita: ¿cuántas ventanas fueron?"), when the server wrote one.
+  public private(set) var spokenLead: String?
   private var lookup: Task<Void, Never>?
 
   public init(service: LoroService, settings: Settings, lang: Lang) {
@@ -110,7 +112,7 @@ public final class CreateModel {
     self.chosenKind = chosenKind
     self.spoken = spoken
     notice = ""; questionError = nil; lastError = nil; saveErrors = []
-    firstPass = nil; questions = []
+    firstPass = nil; questions = []; spokenLead = nil
     draft.transcript = words
 
     if CreateRules.tooLittle(words, spoken: spoken) {
@@ -136,6 +138,27 @@ public final class CreateModel {
     if !parsed.questions.isEmpty {
       firstPass = parsed
       questions = parsed.questions
+      phase = .questions
+      return .questions(parsed.questions)
+    }
+    return show(parsed)
+  }
+
+  /// The voice conversation already has Loro's reading of what was said (it came with the turn):
+  /// take it as the first pass, exactly as `understand` would after asking for it.
+  @discardableResult
+  public func take(_ parsed: ParsedRequest, transcript: String, chosenKind: DocKind?) -> Outcome {
+    self.chosenKind = chosenKind
+    spoken = true
+    notice = ""; questionError = nil; lastError = nil; saveErrors = []
+    // A lead-in belongs to one set of questions: an old one is never said before a later question.
+    firstPass = nil; questions = []; spokenLead = nil
+    draft.transcript = CreateRules.trimmed(transcript)
+    if !parsed.questions.isEmpty {
+      firstPass = parsed
+      questions = parsed.questions
+      // How Loro leads into his first question, in his own words.
+      spokenLead = parsed.say
       phase = .questions
       return .questions(parsed.questions)
     }
@@ -170,7 +193,9 @@ public final class CreateModel {
 
   private func show(_ parsed: ParsedRequest) -> Outcome {
     draft.apply(parsed, chosenKind: chosenKind)
-    summary = draft.summary(lang: lang)
+    // Loro's own words about the draft when the server sent them; the plain summary otherwise.
+    let said = CreateRules.trimmed(parsed.say ?? "")
+    summary = said.isEmpty ? draft.summary(lang: lang) : said
     phase = .review
     if !parsed.customerName.isEmpty {
       let name = parsed.customerName

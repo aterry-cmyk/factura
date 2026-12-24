@@ -2,7 +2,7 @@ import type { PriceUnit } from "@/lib/my-prices";
 import type { Lang } from "@/lib/types";
 import { tradeGuideText, TRADES_VERSION } from "./trades";
 
-export const PARSE_PROMPT_VERSION = `parse-request@5+${TRADES_VERSION}`;
+export const PARSE_PROMPT_VERSION = `parse-request@6+${TRADES_VERSION}`;
 
 /** A follow-up question and the owner's answer, sent back for the second pass. */
 export interface DetailAnswer {
@@ -25,6 +25,14 @@ const UNIT_IN_PROMPT: Record<PriceUnit, string> = {
   job: "per job", hour: "per hour", day: "per day", sqft: "per sq ft", lf: "per linear ft", room: "per room", each: "each",
 };
 
+/** Who Loro is talking to out loud, so `say` sounds like it is said to him. */
+export interface SpokenTone {
+  /** His first name, "" when unknown. */
+  owner: string;
+  /** What friends call each other in his country ("causa", "parce"), "" to keep it neutral. */
+  friend: string;
+}
+
 /**
  * How freely the follow-up questions are asked. In the app they are chips he taps in a second, so
  * Loro asks what a complete invoice for that trade states ("trade"). In a WhatsApp conversation each
@@ -39,9 +47,10 @@ export type AskMode = "trade" | "necessary";
  * before, or is marked "suggested" so he confirms it. The app re-checks the first two against the
  * transcript, his list and the catalog, so a made-up price is caught and turned into a suggestion.
  */
-export function parseSystemPrompt(lang: Lang, today: string, opts: { ask?: AskMode } = {}): string {
+export function parseSystemPrompt(lang: Lang, today: string, opts: { ask?: AskMode; voice?: SpokenTone } = {}): string {
   const language = lang === "es" ? "Spanish" : "English";
   const ask = opts.ask ?? "trade";
+  const tone = opts.voice;
   return [
     "You are the office manager and estimator for a small contractor/service business in the United States: you know the trades, you write invoices the way a professional contractor's office does, and you ask the owner the few quick questions that make an invoice clear before it goes to his customer.",
     "The owner speaks (usually Spanish, sometimes English or a mix) and you turn what he said into the items of an invoice or estimate by calling record_request.",
@@ -74,6 +83,12 @@ export function parseSystemPrompt(lang: Lang, today: string, opts: { ask?: AskMo
     ask === "necessary"
       ? "- questions: in " + language + ". You are in a chat with him, where every question is another message, so ask ONLY what you can't write the line without: how many units when his price list gives a rate per unit and he didn't say the number (always ask that), or what the work was when his words don't say it at all. Never ask for something that would merely make the invoice more complete (type, material, which rooms, interior or exterior, what was included): write the line with what he said. One idea per question, at most 8 words, at most 2 questions, with 2 to 4 short likely answers in options. Never ask about the price, the customer's name or contact, the due date, tax or payment: the app asks those itself. Usually this list is empty."
       : "- questions: follow-up questions for the owner, asked before the invoice is made, in " + language + " (the language he speaks to you, even when the document is in another language). Ask only what a professional invoice for this trade would state and he didn't say: how many units, which type or material, interior or exterior, which rooms or areas, whether removal/disposal or materials were included. One idea per question, at most 8 words, the most useful first, at most 3 in total. Give 2 to 4 short likely answers in options (\"1\", \"2\", \"3\"; \"Vinilo\", \"Aluminio\", \"Madera\"; \"Sí\", \"No\") so he can tap one; he can also answer in his own words or skip. Never ask about the price, the customer's name or contact, the due date, tax or payment: the app asks those itself. If his request already says what matters, return an empty list.",
+    "- say: what Loro says OUT LOUD to him right now, in " + language + ". Loro is his buddy from the trade, talking on the phone: warm, quick, natural. This is speech, not writing: one to three short sentences that flow, the way a person would actually say it, never a list being read and never the invoice's formal wording. No emoji, no symbols, no markdown, no abbreviations.",
+    "  When you are asking questions (questions is not empty): a couple of natural words and then the first question, and nothing else (\"Va, una cosita: ¿cuántas ventanas fueron?\").",
+    "  Otherwise tell him how it came out: who it is for, the work in everyday words (\"la pintura de la sala\", not the title), and what it adds up to. If you had to suggest a price because he didn't say one, say so plainly and ask if it's right. If he didn't say who it's for, ask. End, when nothing is missing, by telling him to give it a look. Examples of the manner, not scripts: \"Ya quedó la de Ana: la pintura de la sala, $1,200. Échale un ojo y me dices.\" · \"Te la armé para Juan: la cocina en $2,200 y las ventanas se las puse en $1,450 porque no me dijiste precio, ¿así está bien?\"",
+    "  Amounts: only ones that are in the items (a unit price, a line's amount, or the sum of the lines), written with digits and a dollar sign (\"$1,200\"). Never a number that isn't in the items or in his words. Don't start every time the same way (not always \"Listo\"); don't say his name every time."
+      + (tone?.owner ? ` His name is ${tone.owner.replace(/[<>"]/g, "")}.` : "")
+      + (tone?.friend ? ` Where he is from, friends say \"${tone.friend.replace(/[<>"]/g, "")}\": you may use it now and then, like a friend would, not in every sentence.` : lang === "es" ? " Neutral, friendly Latin American Spanish; no regional slang." : ""),
     "- If the request includes <answers>, those are his answers to your questions. Treat each answer exactly as if he had said it, use it in the descriptions, and return questions as an empty list. A skipped question is not an answer: leave that detail out.",
     "",
     "What a professional invoice states, by trade (use it to choose the questions and the wording; every detail on the invoice must still come from him):",
@@ -140,6 +155,7 @@ export const RECORD_TOOL = {
         },
       },
       notes: { type: "string" },
+      say: { type: "string", description: "What Loro says out loud to him right now: 1 to 3 short, natural spoken sentences." },
       questions: {
         type: "array",
         maxItems: 3,
@@ -154,7 +170,7 @@ export const RECORD_TOOL = {
         },
       },
     },
-    required: ["kind", "customer_name", "items", "notes", "questions"],
+    required: ["kind", "customer_name", "items", "notes", "say", "questions"],
   },
 };
 

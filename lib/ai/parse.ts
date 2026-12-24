@@ -12,6 +12,7 @@ import {
   parseUserMessage,
   type CatalogEntry,
   type PriceListEntry,
+  type SpokenTone,
 } from "./prompts/parse-request";
 
 export interface AiClient {
@@ -35,6 +36,12 @@ export interface ParsedRequest {
   notes: string;
   /** Follow-up questions to ask before the invoice is made, each with tap-able answers. */
   questions: FollowUp[];
+  /**
+   * What Loro says out loud about this draft, in his own words (the model's, checked: every amount
+   * in it is one of the draft's). Missing when the model's line didn't pass: the app then says its
+   * own plain summary instead.
+   */
+  say?: string;
   model: string;
   promptVersion: string;
 }
@@ -263,6 +270,26 @@ export function checkParsed(
   };
 }
 
+/**
+ * Loro's spoken line is the model's own wording, so this is the line it can't cross: every amount
+ * he says out loud must be one of the draft's (a unit price, a line's amount, the sum of the lines)
+ * or a number the owner said. A line with any other number is thrown away, not corrected: the app
+ * says its plain summary instead, built from the items.
+ */
+export function checkSay(say: string, items: Pick<LineItem, "quantity" | "unitPriceCents">[], heard: string): string {
+  const line = say.replace(/[*_#`]/g, "").replace(/\p{Extended_Pictographic}\uFE0F?/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (!line) return "";
+  const allowed = amountsHeard(heard);
+  let sum = 0;
+  for (const i of items) {
+    const lineCents = Math.round(i.quantity * i.unitPriceCents);
+    sum += lineCents;
+    for (const c of [i.unitPriceCents, lineCents, Math.round(i.quantity * 100), sum]) allowed.add(c);
+  }
+  for (const cents of amountsHeard(line)) if (!allowed.has(cents)) return "";
+  return line;
+}
+
 export const MAX_ATTEMPTS = 2;
 
 /** One call with the record_request tool; one retry with the exact problems; then a clear failure. */
@@ -277,6 +304,8 @@ export async function parseRequest(opts: {
   answers?: DetailAnswer[];
   /** How freely to ask follow-up questions (see AskMode). The app's default is "trade". */
   ask?: AskMode;
+  /** Who Loro is talking to, for the line he says out loud. */
+  voice?: SpokenTone;
   client?: AiClient;
 }): Promise<ParseResult> {
   const transcript = opts.transcript.trim().slice(0, 5000);
@@ -298,7 +327,7 @@ export async function parseRequest(opts: {
       model: MODEL,
       // The model thinks before answering, and that counts toward this limit.
       max_tokens: 8000,
-      system: parseSystemPrompt(opts.lang, opts.today, { ask: opts.ask }),
+      system: parseSystemPrompt(opts.lang, opts.today, { ask: opts.ask, voice: opts.voice }),
       messages,
       tools: [RECORD_TOOL, NOT_A_JOB_TOOL],
       // Forcing the tool is refused by current models; the prompt asks for it and the loop retries.
@@ -316,7 +345,11 @@ export async function parseRequest(opts: {
     if (checked.value) {
       // He's been asked once; the second pass never asks again, whatever the model returned.
       const questions = opts.answers ? [] : checked.value.questions;
-      return { ok: true, value: { ...checked.value, questions, model: MODEL, promptVersion: PARSE_PROMPT_VERSION }, usage };
+      // His spoken line is kept only when every amount in it is the draft's. When he was told not
+      // to ask again but the line is a question, it is dropped too.
+      const said = asString((call!.input as { say?: unknown })?.say, 600);
+      const say = said && !(opts.answers && checked.value.questions.length) ? checkSay(said, checked.value.items, heard) : "";
+      return { ok: true, value: { ...checked.value, questions, ...(say ? { say } : {}), model: MODEL, promptVersion: PARSE_PROMPT_VERSION }, usage };
     }
     lastProblems = checked.problems;
     if (call) {

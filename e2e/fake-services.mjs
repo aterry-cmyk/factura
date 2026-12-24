@@ -58,6 +58,8 @@ function answerFor(text) {
     kind: isEstimate ? "estimate" : "invoice",
     customer_name: /juan/i.test(who) ? "Juan" : /ana/i.test(who) ? "Ana" : "",
     items: items.map((i) => ({ detail: "", ...i })),
+    // Loro's own spoken words, only for the job the conversation tests tell (others keep the plain summary).
+    ...(/sala/i.test(request) && !items.some((i) => i.price_source === "suggested") ? { say: `Ya quedó la de ${/juan/i.test(who) ? "Juan" : /ana/i.test(who) ? "Ana" : "tu cliente"}: la pintura de la sala. Échale un ojo.` } : {}),
     notes: "",
     questions,
   };

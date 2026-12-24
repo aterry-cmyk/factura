@@ -106,9 +106,9 @@ test("the summary is read in Loro's voice, the way they talk in his country; if 
   await page.getByLabel("O escríbelo aquí").fill("Factura para Juan, pintar la cocina 2200");
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
-  await expect.poll(async () => (await played(page)).length).toBe(2);
-  // The two pieces are asked for at once, so either may reach the voice service first.
-  const said = (await openaiCalls(page)).slice(-2).find((c) => c.input.includes("Una factura para Juan"))!;
+  // Something this short is said in one breath: one piece.
+  await expect.poll(async () => (await played(page)).length).toBe(1);
+  const said = (await openaiCalls(page)).slice(-1).find((c) => c.input.includes("Una factura para Juan"))!;
   expect(said.voice).toBe("cedar");
   expect(said.instructions).toContain("alguien de México");
   expect(said.input).toContain("Una factura para Juan: Pintar la cocina, $2,200");

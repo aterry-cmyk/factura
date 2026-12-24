@@ -368,6 +368,38 @@ public struct ParsedRequest: Codable, Equatable, Sendable {
   public var questions: [FollowUp]
   public var model: String
   public var promptVersion: String
+  /// What Loro says out loud about this draft, in his own words (the server checked every amount
+  /// in it). Missing from older servers, or when the line didn't pass: the app says its plain summary.
+  public var say: String?
+}
+
+/// One thing said in the voice conversation, kept so Loro's next answer follows from it.
+public struct SpokenTurn: Codable, Equatable, Hashable, Sendable {
+  /// "owner" or "loro".
+  public var who: String
+  public var text: String
+  public init(who: String, text: String) { self.who = who; self.text = text }
+}
+
+/// What came back for one turn of talking to Loro (POST /api/voice/turn).
+public enum VoiceReply: Equatable, Sendable {
+  /// It was talk (thanks, a question, something he didn't catch): Loro says this and keeps listening.
+  case talk(say: String)
+  /// It was work: the draft, or the questions before it, with Loro's words in `say`.
+  case job(ParsedRequest)
+}
+
+extension VoiceReply: Decodable {
+  private enum Keys: String, CodingKey { case intent, say, parsed }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    if try c.decode(String.self, forKey: .intent) == "job" {
+      self = .job(try c.decode(ParsedRequest.self, forKey: .parsed))
+    } else {
+      // "chat" and "again" are both something to say and then listen.
+      self = .talk(say: try c.decodeIfPresent(String.self, forKey: .say) ?? "")
+    }
+  }
 }
 
 public struct Answer: Codable, Equatable, Sendable {

@@ -112,17 +112,16 @@ test("the summary is read in the natural voice with the amounts on screen; liste
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
 
-  // Said sentence by sentence (the first one starts while the rest is made): two pieces here.
-  await expect.poll(async () => (await played(page)).length).toBe(2);
+  // Something this short is said in one breath, so it doesn't sound read: one piece.
+  await expect.poll(async () => (await played(page)).length).toBe(1);
   const calls = (await azureCalls(page)).slice(before);
-  expect(calls).toHaveLength(2);
-  // The two pieces are asked for at once, so either may reach Azure first.
+  expect(calls).toHaveLength(1);
   for (const c of calls) expect(c.body).toContain("name='es-US-AlonsoNeural'");
   expect(calls.some((c) => c.body.includes("Una factura para Juan: Pintar la cocina, $2,200"))).toBe(true);
 
   await page.getByTestId("listen-again").click();
-  await expect.poll(async () => (await played(page)).length).toBe(4);
-  expect((await azureCalls(page)).length).toBe(before + 2);
+  await expect.poll(async () => (await played(page)).length).toBe(2);
+  expect((await azureCalls(page)).length).toBe(before + 1);
 
   await page.getByRole("button", { name: "Siguiente" }).click();
   await expect.poll(async () => (await azureCalls(page)).at(-1)!.body).toContain("¿A quién se la mandamos?");

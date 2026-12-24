@@ -16,6 +16,7 @@ import { catalog, createDocument, findCustomers, getDocument, getSettings, recor
 import type { Doc, Lang, Settings } from "../types";
 import { validateDraft } from "../validate";
 import { speaksLocal } from "../voice";
+import { toneFor } from "../voice-turn";
 import type { WaLink } from "./links";
 import { pdfLink } from "./pdf-link";
 import { answerFor, asksToCancel, asksToSend, contactIn, draftText, explicitJob, help, isThanks, pricesText, questionText, readChoice, revisedText, shareText, waMeLink, wordingText } from "./text";
@@ -413,6 +414,7 @@ async function understand(c: Conv, transcript: string, answers: DetailAnswer[] |
     answers,
     // In a chat every question is another message: only the ones the line can't be written without.
     ask: "necessary",
+    voice: toneFor(c.settings, link.name || c.settings.ownerName),
     client: deps.ai,
   });
   await recordUsage(link.accountId, "ai_request", 1, result.usage);
@@ -497,7 +499,11 @@ async function makeDraft(c: Conv, p: ParsedRequest, transcript: string, accepted
       ),
       mediaUrl: pdfLink(base, doc),
       fileName: `${doc.number}.pdf`,
-      say: spokenDraft({ kind: doc.kind, number: doc.number, customerName: doc.customer.name, totalCents: doc.totalCents }, lang),
+      // His own words about the draft when the writer gave them (and nothing changed since: no
+      // tax added, no suggested price just accepted); the plain line otherwise.
+      say: p.say && !acceptedSuggested && doc.taxCents === 0
+        ? `${p.say} ${es(lang) ? "Ahí te mandé el PDF. Cuando quieras se la envío." : "I sent you the PDF. Say the word and I'll send it."}`
+        : spokenDraft({ kind: doc.kind, number: doc.number, customerName: doc.customer.name, totalCents: doc.totalCents }, lang),
     },
   ];
 }

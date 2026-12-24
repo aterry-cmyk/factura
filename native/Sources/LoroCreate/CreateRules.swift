@@ -85,6 +85,17 @@ public enum CreateRules {
     Words(lang)("No te entendí. Dímelo otra vez con cada cosa y su precio.", "I didn't get that. Say it again with each thing and its price.")
   }
 
+  /// Words that are very likely a job (an amount, the word invoice or estimate, or a long sentence).
+  /// The voice conversation uses it for one thing: whether Loro says "on it" right away. What the
+  /// words mean is the server's reading (lib/voice-turn.ts `likelyJob`).
+  public static func likelyJob(_ said: String) -> Bool {
+    let t = said.lowercased()
+    if t.contains(where: \.isNumber) { return true }
+    let words = t.split(whereSeparator: { !$0.isLetter }).map(String.init)
+    let docWords: Set<String> = ["factura", "invoice", "estimado", "estimate", "presupuesto", "cotización", "cotizacion", "quote"]
+    return words.contains(where: docWords.contains) || words.count >= 8
+  }
+
   /// How Loro asks a follow-up question out loud. In the voice conversation the first one starts
   /// with "Bien."; on the typed screen it starts with the screen's title.
   public static func spokenQuestion(_ question: String, index: Int, conversation: Bool, lang: Lang) -> String {
@@ -184,6 +195,8 @@ public enum CreateRules {
         if !s.isEmpty { sentences.append(s) }
       }
     }
+    // Something short is said in one breath: cut in pieces, each sentence starts cold and it sounds read.
+    if flat.utf16.count <= 170, !flat.isEmpty { return [flat] }
     var out: [String] = []
     for s in sentences {
       if let last = out.last, last.utf16.count < 25 || (out.count > 1 && last.utf16.count + s.utf16.count < 160) {

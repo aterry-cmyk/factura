@@ -32,13 +32,24 @@ export function chatText(text: string): string {
     .slice(0, 900);
 }
 
+/** What can be said out loud: no marks, no emoji, one flowing line. */
+export function spokenText(text: string): string {
+  return text
+    .replace(/[*_#`~]/g, "")
+    .replace(/\p{Extended_Pictographic}\uFE0F?/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+}
+
 /** The model's reading, kept only when it is usable: a known intent, and words when it is chat. */
-export function checkTurn(input: unknown, c: Pick<TurnContext, "waiting" | "draft" | "message">): { problems: string[]; value?: TurnReading } {
+export function checkTurn(input: unknown, c: Pick<TurnContext, "waiting" | "draft" | "message" | "channel">): { problems: string[]; value?: TurnReading } {
   const r = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const problems: string[] = [];
   let intent = (INTENTS as readonly string[]).includes(String(r.intent)) ? (r.intent as Intent) : null;
   if (!intent) problems.push(`intent must be one of: ${INTENTS.join(", ")}.`);
-  const reply = chatText(str(r.reply, 1200));
+  // Out loud there is no bold and no emoji: only words.
+  const reply = c.channel === "call" ? spokenText(str(r.reply, 1200)) : chatText(str(r.reply, 1200));
   const change = str(r.change, 400);
   const value = str(r.value, 300);
   if (intent === "chat" && !reply) problems.push("reply is empty: for chat, say something back.");
@@ -47,6 +58,8 @@ export function checkTurn(input: unknown, c: Pick<TurnContext, "waiting" | "draf
   if (intent === "answer" && !c.waiting) intent = !reply && c.message.trim().split(/\s+/).length >= 4 ? "job" : "chat";
   // There is no draft to change, send or cancel. With words, Loro says so; without, it is a new job.
   if (intent === "revise" && !c.draft) intent = reply ? "chat" : "job";
+  // In a call there is no draft to change, send or cancel: his words are work or they are talk.
+  if (c.channel === "call" && intent && intent !== "job" && intent !== "chat") intent = reply ? "chat" : "job";
   if (problems.length || !intent) return { problems };
   return { problems, value: { intent, reply, change, value } };
 }
@@ -74,7 +87,7 @@ export async function readTurn(c: TurnContext, client: AiClient = anthropicClien
     if (!call) {
       // He answered in plain words without the tool: those words are a conversational reply.
       const text = chatText(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n"));
-      if (text) return { ok: true, turn: { intent: "chat", reply: text, change: "", value: "" }, usage };
+      if (text) return { ok: true, turn: { intent: "chat", reply: c.channel === "call" ? spokenText(text) : text, change: "", value: "" }, usage };
       problems = ["You didn't call read_turn."];
       messages.push({ role: "assistant", content: res.content.length ? res.content : "(no answer)" });
       messages.push({ role: "user", content: "Answer with the read_turn tool." });

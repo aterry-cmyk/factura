@@ -32,6 +32,8 @@ interface Parsed {
   items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string; needsConfirm: boolean }[];
   notes: string;
   questions: { question: string; options: string[] }[];
+  /** What Loro says out loud about the draft, in his own words (the server checked its amounts). */
+  say?: string;
   model: string;
   promptVersion: string;
 }
@@ -418,7 +420,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     setNotes(p.notes);
     setAiMeta({ model: p.model, promptVersion: p.promptVersion });
     if (p.customerName) lookupCustomer(p.customerName);
-    const said = flavor(spokenSummary({
+    // Loro's own words when the server wrote them; the plain summary otherwise.
+    const said = p.say?.trim() || flavor(spokenSummary({
       lang,
       kind: k,
       customerName: p.customerName,

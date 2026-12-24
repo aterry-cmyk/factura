@@ -38,9 +38,15 @@ func voiceChecks() {
   check(Earcon.tone(rising: false) != up, "opening and closing sound different")
   check(VoicePieces.split("") == [], "pieces: nothing")
   check(VoicePieces.split("Hola.") == ["Hola."], "pieces: one short sentence stays whole")
-  let p = VoicePieces.split("Listo. Una factura para María: pintura de sala, $450. Total: $450. Revisa los precios sugeridos antes de seguir.")
+  // Something short is one breath, so it doesn't sound read.
+  let short = "Listo. Una factura para María: pintura de sala, $450. Total: $450. Revisa los precios sugeridos antes de seguir."
+  check(VoicePieces.split(short) == [short], "pieces: a short reply is said in one breath")
+  check(VoicePieces.split("Ya quedó.\n\n  Échale   un ojo.") == ["Ya quedó. Échale un ojo."], "pieces: white space is flattened")
+  // A long one is cut so he can start on it quickly.
+  let long = "Listo. Una factura para María Fernanda Rodríguez: pintura interior de sala y comedor, $450, y los materiales, $120. El total son $570 con todo incluido. Revisa los precios sugeridos antes de seguir, y si algo no cuadra me dices y lo cambiamos."
+  let p = VoicePieces.split(long)
   check(p.count >= 2, "pieces: a long reply is cut")
   check((p.first?.count ?? 0) >= 25, "pieces: the first piece isn't a stub")
-  check(p.joined(separator: " ") == "Listo. Una factura para María: pintura de sala, $450. Total: $450. Revisa los precios sugeridos antes de seguir.", "pieces: nothing lost")
+  check(p.joined(separator: " ") == long, "pieces: nothing lost")
   check(VoicePieces.split("El total es $1,350.50 y vence el 4.").count == 1, "pieces: a decimal point doesn't end a sentence")
 }

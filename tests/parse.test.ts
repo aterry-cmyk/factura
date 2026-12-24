@@ -81,7 +81,7 @@ describe("parseRequest", () => {
     const r = await parseRequest({ transcript: "presupuesto para Juan, cambiar 3 ventanas", lang: "es", catalog: [{ description: "Pintar <b>baño</b>", unitPriceCents: 90000 }], today: "2026-10-01", client });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value).toMatchObject({ kind: "estimate", customerName: "Juan", promptVersion: "parse-request@5+trades@1" });
+    expect(r.value).toMatchObject({ kind: "estimate", customerName: "Juan", promptVersion: "parse-request@6+trades@1" });
     expect(r.value.items[0].needsConfirm).toBe(true);
     const p = client.calls[0];
     expect(p.tool_choice).toEqual({ type: "auto" });
@@ -197,7 +197,7 @@ describe("professional descriptions", () => {
       expect(system).toContain("professional invoice");
       expect(system).toContain("never new facts");
       expect(system).toContain("No number he didn't say");
-      expect(r.ok && r.value.promptVersion).toBe("parse-request@5+trades@1");
+      expect(r.ok && r.value.promptVersion).toBe("parse-request@6+trades@1");
     });
   });
 });

@@ -6,6 +6,7 @@ import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { listPrices } from "@/lib/my-prices-store";
 import { catalog, getSettings } from "@/lib/store";
 import { routeCtx } from "@/lib/session";
+import { toneFor } from "@/lib/voice-turn";
 
 export const maxDuration = 60;
 
@@ -29,6 +30,8 @@ export async function POST(req: Request) {
       today: todayIso(),
       // Present (even empty) on the second pass: the owner has seen the questions.
       answers: Array.isArray(body?.answers) ? cleanAnswers(body.answers) : undefined,
+      // So the line Loro says about the draft is said to this person, his way.
+      voice: toneFor(settings, ctx.name),
     });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
     // His words weren't a job at all (a thank-you, a comment): Loro's own answer goes back with the

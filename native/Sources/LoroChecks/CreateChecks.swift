@@ -13,6 +13,7 @@ func createChecks() {
     createRuleChecks()
     createDraftChecks()
     createDetailChecks()
+    voiceTurnChecks()
     // The model talks to the server with async calls: run them here and wait for the end.
     let finished = Flag()
     Task { @MainActor in
@@ -122,9 +123,15 @@ private func createRuleChecks() {
       == "Done. An estimate: Tile, 2.5 × $10, suggested price. Total: $25. Check the suggested prices before you continue.", "English estimate with a suggestion")
 
   // tests/setup.test.ts — "Loro's voice in pieces"
+  // Something short is one breath; a long one is cut so he can start on it quickly.
   check(
     R.speakPieces("Listo. Hice la factura F-0001 para Juan, por $2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla.")
-      == ["Listo. Hice la factura F-0001 para Juan, por $2,200.", "Te mandé el PDF. Dime uno para enviarla, dos para editarla."], "speakPieces joins short sentences")
+      == ["Listo. Hice la factura F-0001 para Juan, por $2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla."], "speakPieces says something short in one breath")
+  check(
+    R.speakPieces("Listo. Hice la factura F-0001 para Juan Hernández Castellanos, por $2,200 en total con todo incluido. Te mandé el PDF para que la revises con calma antes de enviarla. Dime uno para enviarla, dos para editarla o tres para cancelarla.").count >= 2,
+    "speakPieces cuts a long one")
+  check(R.likelyJob("pinté la sala de Ana 1200") && R.likelyJob("hazme una factura") && R.likelyJob("le cambié la chapa a la puerta de doña Marta ayer"), "likelyJob: an amount, the word, or a long sentence")
+  check(!R.likelyJob("gracias Loro") && !R.likelyJob("oye cómo estás") && !R.likelyJob(""), "likelyJob: talk isn't")
   check(R.speakPieces("Hola") == ["Hola"], "speakPieces with one word")
   check(R.speakPieces("¿Para quién es? Dime el nombre.") == ["¿Para quién es? Dime el nombre."], "speakPieces keeps a short question with what follows")
   check(R.speakPieces("  Uno.\n\nDos  tres.  ") == ["Uno. Dos tres."], "speakPieces flattens white space")
@@ -379,6 +386,31 @@ private func createDraftChecks() {
   check(good.label(lang: es) == "Factura para Juan · $2,200.00", "label, the web's way")
   check(CreateDraft(settings: sampleSettings(), lang: es, kind: .estimate).label(lang: .en) == "Estimate", "label of an empty estimate")
   check(good.hasWork && !hand.hasWork, "an empty hand-typed draft isn't work yet")
+}
+
+/// Talking to Loro: what the server answers for a turn, and Loro's own words reaching the app.
+@MainActor
+private func voiceTurnChecks() {
+  func reply(_ json: String) -> VoiceReply? { try? JSONDecoder().decode(VoiceReply.self, from: Data(json.utf8)) }
+  check(reply(#"{"intent":"chat","say":"¡De nada, causa!"}"#) == .talk(say: "¡De nada, causa!"), "voice turn: talk comes back as words to say")
+  check(reply(#"{"intent":"again","say":"Perdón, no te agarré bien."}"#) == .talk(say: "Perdón, no te agarré bien."), "voice turn: 'again' is said like talk")
+  let job = #"{"intent":"job","parsed":{"kind":"invoice","customerName":"Ana","items":[{"description":"Pintura interior de sala","detail":"Se realizó la pintura.","quantity":1,"unitPriceCents":120000,"source":"said","needsConfirm":false}],"notes":"","questions":[],"say":"Ya quedó la de Ana: la pintura de la sala, $1,200.","model":"m","promptVersion":"v"}}"#
+  guard case .job(let parsed)? = reply(job) else { return check(false, "voice turn: a job decodes with its draft") }
+  check(parsed.say == "Ya quedó la de Ana: la pintura de la sala, $1,200.", "voice turn: Loro's own words come with the draft")
+  let model = CreateModel(service: SampleService(), settings: Sample.settings, lang: .es)
+  let out = model.take(parsed, transcript: "pinté la sala de Ana 1200", chosenKind: nil)
+  check(out == .ready(summary: "Ya quedó la de Ana: la pintura de la sala, $1,200."), "the draft is ready and Loro says his own words, not the template")
+  check(model.draft.lines.first?.description == "Pintura interior de sala" && model.draft.transcript == "pinté la sala de Ana 1200", "the draft and what was said are kept")
+  // Without his words (an older server, or a line that didn't pass the check) the plain summary is said.
+  var plain = parsed; plain.say = nil
+  if case .ready(let summary) = CreateModel(service: SampleService(), settings: Sample.settings, lang: .es).take(plain, transcript: "x y z", chosenKind: nil) {
+    check(summary.hasPrefix("Listo. Una factura para Ana"), "no words from the server: the plain summary")
+  } else { check(false, "a draft without Loro's words is still ready") }
+  var asking = parsed
+  asking.questions = [FollowUp(question: "¿Cuántas manos?", options: ["Una", "Dos"])]
+  asking.say = "Va, una cosita: ¿cuántas manos fueron?"
+  let m2 = CreateModel(service: SampleService(), settings: Sample.settings, lang: .es)
+  check(m2.take(asking, transcript: "pinté la sala", chosenKind: nil) == .questions(asking.questions) && m2.spokenLead == "Va, una cosita: ¿cuántas manos fueron?", "questions: Loro leads into the first one in his own words")
 }
 
 /// The professional sentences Loro writes under a line's title go from the server to the saved document.

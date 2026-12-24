@@ -46,6 +46,10 @@ public protocol LoroService: Sendable {
   func saveSettings(_ changes: [String: JSONValue]) async throws
   // Making a document
   func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest
+  /// One turn of the voice conversation: `said` is what he just said, `transcript` everything said
+  /// about the job so far, `log` the last things said by both. Talk comes back as words to say; work
+  /// as the draft. A server without it answers 404 or 501, and the app reads the words as a job itself.
+  func voiceTurn(said: String, transcript: String, log: [SpokenTurn]) async throws -> VoiceReply
   func transcribe(audio: Data, mime: String, filename: String) async throws -> String
   func readPhotos(_ photos: [Data]) async throws -> String
   func searchCustomers(_ q: String) async throws -> [Customer]
@@ -79,6 +83,7 @@ public protocol LoroService: Sendable {
 
 // A stand-in that doesn't do price lists or the phone and Apple doors says so, rather than each one having to.
 public extension LoroService {
+  func voiceTurn(said: String, transcript: String, log: [SpokenTurn]) async throws -> VoiceReply { throw APIError(code: "setup", status: 501) }
   func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent { throw APIError(code: "setup", status: 501) }
   func checkPhoneCode(phone: String, code: String) async throws -> PhoneCheck { throw APIError(code: "setup", status: 501) }
   func appleSignIn(identityToken: String, nonce: String, name: String?) async throws -> AppleCheck { throw APIError(code: "setup", status: 501) }
@@ -349,6 +354,10 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
   private struct ParseBody: Encodable { var transcript: String; var answers: [Answer]? }
   public func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest {
     try await send("POST", "api/parse", ParseBody(transcript: transcript, answers: answers))
+  }
+  private struct TurnBody: Encodable { var said: String; var transcript: String; var log: [SpokenTurn] }
+  public func voiceTurn(said: String, transcript: String, log: [SpokenTurn]) async throws -> VoiceReply {
+    try await send("POST", "api/voice/turn", TurnBody(said: said, transcript: transcript, log: log))
   }
   private struct Heard: Decodable { var text: String }
   public func transcribe(audio: Data, mime: String, filename: String) async throws -> String {

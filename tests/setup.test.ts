@@ -75,12 +75,14 @@ describe("checks in Spanish", () => {
 });
 
 describe("Loro's voice in pieces", () => {
-  it("starts with a short first sentence and joins the rest into a few pieces", async () => {
+  it("says something short in one breath, and cuts a long one so he can start quickly", async () => {
     const { speakPieces } = await import("@/components/useVoice");
-    expect(speakPieces("Listo. Hice la factura F-0001 para Juan, por $2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla.")).toEqual([
-      "Listo. Hice la factura F-0001 para Juan, por $2,200.",
-      "Te mandé el PDF. Dime uno para enviarla, dos para editarla.",
-    ]);
+    const short = "Listo. Hice la factura F-0001 para Juan, por $2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla.";
+    expect(speakPieces(short)).toEqual([short]);
+    const long = "Listo. Hice la factura F-0001 para Juan Hernández Castellanos, por $2,200 en total con todo incluido. Te mandé el PDF para que la revises con calma antes de enviarla. Dime uno para enviarla, dos para editarla o tres para cancelarla.";
+    const pieces = speakPieces(long);
+    expect(pieces.length).toBeGreaterThanOrEqual(2);
+    expect(pieces.join(" ")).toBe(long);
     expect(speakPieces("Hola")).toEqual(["Hola"]);
     expect(speakPieces("¿Para quién es? Dime el nombre.")).toEqual(["¿Para quién es? Dime el nombre."]);
   });
