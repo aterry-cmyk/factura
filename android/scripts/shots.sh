@@ -13,6 +13,8 @@ adb install -r "$APK" || { echo "::error::The app could not be installed on the 
 adb shell pm grant $PKG android.permission.RECORD_AUDIO || true
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb shell settings put system screen_off_timeout 1800000 || true
+# The emulator's own home screen sometimes stalls and says so in a dialog over the app: keep those away.
+adb shell settings put global hide_error_dialogs 1 || true
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true
 
@@ -26,6 +28,7 @@ shoot() { # tag, list of screens
     adb shell am start -W -n $PKG/.MainActivity --es LoroScreen "$s" >/dev/null 2>&1
     # The first launch after installing is slow.
     if [ $first = 1 ]; then sleep 12; first=0; else sleep 4; fi
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
     adb exec-out screencap -p > "$OUT/$tag--$s.png"
     # A crash shows as the launcher, not the app: note it so the run can fail loudly.
     if ! adb shell pidof $PKG >/dev/null; then echo "$tag--$s" >> "$OUT/CRASHED.txt"; fi
