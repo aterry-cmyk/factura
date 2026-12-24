@@ -1,0 +1,26 @@
+{
+  "clients": [
+    {
+      "id": "0cfc9f23-c518-4015-b7ac-b7fe869ebd79",
+      "name": "Ana López",
+      "company": "",
+      "email": "ana@example.com",
+      "phone": "+13015550100",
+      "projects": 0,
+      "documents": 1,
+      "owedCents": 0,
+      "paidCents": 0
+    },
+    {
+      "id": "6f805f9c-6c34-4b59-a3cd-0951d99d78c6",
+      "name": "Juan Pérez",
+      "company": "Pérez & Hijos",
+      "email": "juan@example.com",
+      "phone": "+13015550111",
+      "projects": 0,
+      "documents": 1,
+      "owedCents": 120000,
+      "paidCents": 0
+    }
+  ]
+}

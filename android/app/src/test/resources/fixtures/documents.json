@@ -1,0 +1,56 @@
+{
+  "totals": {
+    "owed": {
+      "count": 1,
+      "cents": 120000
+    },
+    "overdue": {
+      "count": 0,
+      "cents": 0
+    },
+    "collected": {
+      "count": 0,
+      "cents": 0
+    },
+    "drafts": 1,
+    "estimatesOpen": {
+      "count": 0,
+      "cents": 0
+    },
+    "estimatesAccepted": {
+      "count": 0,
+      "cents": 0
+    }
+  },
+  "docs": [
+    {
+      "id": "dc3a61f6-1a2d-4bfb-9e0b-c592fd863dea",
+      "number": "F-0001",
+      "kind": "invoice",
+      "status": "sent",
+      "customer": "Juan Pérez · Pérez & Hijos",
+      "summary": "Pintura de cocina",
+      "issueDate": "2026-12-23",
+      "dueDate": "2027-01-07",
+      "totalCents": 120000,
+      "overdue": false,
+      "viewCount": 0
+    },
+    {
+      "id": "cfd45d19-c273-4c89-a81d-4cac1e3cdb16",
+      "number": "P-0001",
+      "kind": "estimate",
+      "status": "draft",
+      "customer": "Ana López",
+      "summary": "Remodelación de baño, Azulejo porcelanato",
+      "issueDate": "2026-12-23",
+      "dueDate": "2027-01-07",
+      "totalCents": 2644000,
+      "overdue": false,
+      "viewCount": 0
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 50
+}

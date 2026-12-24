@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Takes pictures of the main screens on the emulator GitHub starts: the debug app is opened once
+# per screen with sample data (`LoroScreen`), and the screen is saved as a PNG.
+# Usage: shots.sh <apk> <output folder>
+set -u
+APK="$1"
+OUT="$2"
+PKG=com.loroai.app
+mkdir -p "$OUT"
+
+adb install -r "$APK" || { echo "::error::The app could not be installed on the emulator"; exit 1; }
+# The app asks for these on a real phone; here they are given ahead so no system dialog covers a picture.
+adb shell pm grant $PKG android.permission.RECORD_AUDIO || true
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+adb shell settings put system screen_off_timeout 1800000 || true
+adb shell input keyevent KEYCODE_WAKEUP || true
+adb shell wm dismiss-keyguard || true
+
+SCREENS="door phone code signin signup-name setup-business setup-trades setup-pay setup-prices home main-review review-terms questions thinking prices documents estimates document clients chat more voice-listening voice-speaking main-voice system"
+
+shoot() { # tag, dark (true|false), list of screens
+  local tag="$1" dark="$2"; shift 2
+  local first=1
+  for s in "$@"; do
+    adb shell am force-stop $PKG
+    adb shell am start -W -n $PKG/.MainActivity --es LoroScreen "$s" --ez LoroDark "$dark" >/dev/null 2>&1
+    # The first launch after installing is slow.
+    if [ $first = 1 ]; then sleep 12; first=0; else sleep 4; fi
+    adb exec-out screencap -p > "$OUT/$tag--$s.png"
+    # A crash shows as the launcher, not the app: note it so the run can fail loudly.
+    if ! adb shell pidof $PKG >/dev/null; then echo "$tag--$s" >> "$OUT/CRASHED.txt"; fi
+  done
+}
+
+# A current phone (as the emulator starts), light and dark.
+shoot phone false $SCREENS
+shoot dark true door home main-review document more voice-speaking system
+
+# A small phone: 320 x 568 dp, the smallest the design promises.
+adb shell wm size 640x1136
+adb shell wm density 320
+shoot small false $SCREENS
+adb shell wm size reset
+adb shell wm density reset
+
+adb logcat -d -s AndroidRuntime:E > "$OUT/crashes.log" 2>/dev/null || true
+ls "$OUT" | wc -l
+if [ -f "$OUT/CRASHED.txt" ]; then
+  echo "::error::Some screens crashed: $(tr '\n' ' ' < "$OUT/CRASHED.txt")"
+  exit 1
+fi
