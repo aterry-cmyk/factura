@@ -76,6 +76,14 @@ if action == "inspect"
   end
   ra = review&.dig("attributes") || {}
   puts "\nFor Apple's reviewer: contact name #{filled.(ra["contactFirstName"])}, phone #{filled.(ra["contactPhone"])}, email #{filled.(ra["contactEmail"])}, a login #{ra["demoAccountRequired"] ? filled.(ra["demoAccountName"]) : "not asked for"}"
+  # Does the login Apple's reviewer has still open the live app? Only yes or no is printed.
+  if ra["demoAccountRequired"] && !ra["demoAccountName"].to_s.empty?
+    uri = URI("#{SITE}/api/login")
+    req = Net::HTTP::Post.new(uri, "Content-Type" => "application/json")
+    req.body = JSON.generate({ email: ra["demoAccountName"], password: ra["demoAccountPassword"].to_s })
+    res = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |h| h.request(req) }
+    puts "The reviewer's login on the live site: #{res.code.to_i == 200 ? "works" : "does NOT work (the site answered #{res.code})"}; it is #{ra["demoAccountName"].to_s.include?("@") ? "an email" : "not an email"}"
+  end
   puts "\nTexts testers see:"
   locs.each { |l| a = l["attributes"]; puts "- #{a["locale"]}: description #{filled.(a["description"])}, feedback email #{filled.(a["feedbackEmail"])}, privacy link #{filled.(a["privacyPolicyUrl"])}" }
   puts "  (none)" if locs.empty?
@@ -85,7 +93,12 @@ end
 if action == "prepare"
   first = ENV["CONTACT_FIRST"].to_s.strip; last = ENV["CONTACT_LAST"].to_s.strip
   phone = ENV["CONTACT_PHONE"].to_s.strip; email = ENV["CONTACT_EMAIL"].to_s.strip
-  abort "prepare needs the reviewer's contact: first name, last name, phone and email." if [first, last, phone, email].any?(&:empty?)
+  # What Apple already has is kept; what is typed here replaces it.
+  had = review&.dig("attributes") || {}
+  feedback = email.empty? ? (locs.map { |l| l.dig("attributes", "feedbackEmail").to_s }.find { |e| !e.empty? } || had["contactEmail"].to_s) : email
+  missing = { "first name" => first.empty? && had["contactFirstName"].to_s.empty?, "last name" => last.empty? && had["contactLastName"].to_s.empty?,
+              "phone" => phone.empty? && had["contactPhone"].to_s.empty?, "email" => feedback.empty? }.select { |_, v| v }.keys
+  abort "prepare needs the reviewer's contact: #{missing.join(", ")}." unless missing.empty?
 
   unless group
     code, made = call(:post, "/v1/betaGroups", { data: { type: "betaGroups",
@@ -102,7 +115,7 @@ if action == "prepare"
     "en-US" => "Loro AI is the invoicing assistant for contractors. Tell Loro the job out loud (who it's for, what you did and what you charge) and he writes the invoice or estimate in professional wording. You review it, and nothing reaches your client until you say so.",
   }
   texts.each do |locale, description|
-    attrs = { description: description, feedbackEmail: email, marketingUrl: SITE, privacyPolicyUrl: "#{SITE}/privacy" }
+    attrs = { description: description, feedbackEmail: feedback, marketingUrl: SITE, privacyPolicyUrl: "#{SITE}/privacy" }
     have = locs.find { |l| l.dig("attributes", "locale") == locale }
     code, out = have ? call(:patch, "/v1/betaAppLocalizations/#{have["id"]}", { data: { type: "betaAppLocalizations", id: have["id"], attributes: attrs } })
                      : call(:post, "/v1/betaAppLocalizations", { data: { type: "betaAppLocalizations", attributes: attrs.merge(locale: locale), relationships: { app: { data: { type: "apps", id: app_id } } } } })
@@ -110,9 +123,10 @@ if action == "prepare"
     puts [200, 201].include?(code) ? "Testers' text (#{locale}): done" : "Testers' text (#{locale}): skipped (#{why(out)})"
   end
 
-  attrs = { contactFirstName: first, contactLastName: last, contactPhone: phone, contactEmail: email,
-            notes: "Loro AI makes invoices and estimates for contractors by voice. Sign in with \"Continuar con correo\" (Continue with email) using the login provided. Phone sign-in texts a code to US/Canada numbers; Sign in with Apple also works. The microphone and speech recognition permissions are used to dictate a job. Language: Spanish by default, English with the switch on the first screen." }
+  attrs = { contactFirstName: first, contactLastName: last, contactPhone: phone, contactEmail: email }.reject { |_, v| v.empty? }
+  attrs.merge!(notes: "Loro AI makes invoices and estimates for contractors by voice. Sign in with \"Continuar con correo\" (Continue with email) using the login provided. Phone sign-in texts a code to US/Canada numbers; Sign in with Apple also works. The microphone and speech recognition permissions are used to dictate a job. Language: Spanish by default, English with the switch on the first screen.")
   if ENV["REVIEW_LOGIN"] == "create"
+    abort "Making the reviewer's login needs an email and a phone typed in this run." if email.empty? || phone.empty?
     # A login only Apple's reviewer uses. Its password is made here, goes to Apple and is never shown.
     password = "Lr#{SecureRandom.alphanumeric(14)}7x"
     puts "::add-mask::#{password}"
