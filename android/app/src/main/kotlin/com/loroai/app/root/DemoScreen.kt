@@ -135,7 +135,10 @@ fun DemoScreen(name: String, app: AppModel) {
     }
     "support" -> {
       val model = remember {
-        SupportModel(service = service, lang = lang, explain = explain, appVersion = AboutThisApp.version(), device = AboutThisApp.device(), preloaded = Sample.tickets)
+        SupportModel(
+          service = service, lang = lang, explain = explain, appVersion = AboutThisApp.version(), device = AboutThisApp.device(),
+          preloaded = Sample.tickets, now = { java.time.Instant.parse("2026-12-24T18:00:00Z") },
+        )
       }
       SupportView(model = model, onBack = {})
     }

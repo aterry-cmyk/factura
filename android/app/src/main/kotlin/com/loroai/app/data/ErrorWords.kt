@@ -40,7 +40,8 @@ fun Words.message(code: String): String = when (code) {
   "demo" -> this("Eso no está disponible en la demostración.", "That isn't available in the demo.")
   // Plan limits
   "suspended" -> this("Tu cuenta está pausada. Puedes ver y descargar tus facturas, pero no crear nuevas.", "Your account is paused. You can see and download your invoices, but not make new ones.")
-  "trial_over" -> this("Tu prueba gratis terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y activamos tu plan.", "Your free trial ended. To keep making invoices, write to us from More → Support and we'll switch your plan on.")
+  // Card payments aren't in the app yet: the team switches the plan on, so the way forward is to write to them.
+  "trial_over" -> this("Tu prueba gratis terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y el equipo de Loro activa tu plan.", "Your free trial ended. To keep making invoices, write to us from More → Support and the Loro team will switch your plan on.")
   "limit_documents" -> this("Llegaste al límite de facturas de tu plan este mes. Mira tu uso en Mi cuenta.", "You've reached your plan's invoice limit this month. See your use in My account.")
   "limit_ai" -> this("Llegaste al límite de pedidos al asistente de tu plan este mes. Puedes escribir la factura a mano.", "You've reached your plan's assistant limit this month. You can still type the invoice yourself.")
   "demo_ai" -> this("En la demo, el asistente tiene un límite diario y ya se usó.", "In the demo, the assistant has a daily limit and it's been used up.")
@@ -50,9 +51,6 @@ fun Words.message(code: String): String = when (code) {
   "not_understood" -> this("No entendí los conceptos. Dilo otra vez con cada cosa y su precio, o escríbelos tú.", "I couldn't make out the items. Say it again with each thing and its price, or type them yourself.")
   "nothing_heard" -> this("No te escuché. Toca a Loro y dímelo otra vez.", "I didn't hear you. Tap Loro and say it again.")
   "loro_failed" -> this("Loro no pudo responder. Intenta de nuevo.", "Loro couldn't answer. Try again.")
-  // Support
-  "message_missing" -> this("Escribe un poco más: por lo menos 5 letras.", "Write a little more: at least 5 characters.")
-  "message_long" -> this("El mensaje es muy largo. Hazlo más corto (máximo 2000 letras).", "That message is too long. Make it shorter (2,000 characters at most).")
   // Sending
   "no_recipient" -> this("A este cliente le falta el correo o el celular.", "This client is missing an email or cell number.")
   "no_consent" -> this("Este cliente todavía no aceptó recibir mensajes por WhatsApp.", "This client hasn't agreed to WhatsApp messages yet.")

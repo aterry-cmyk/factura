@@ -173,6 +173,7 @@ private fun moreIcon(key: MoreRows.Key): ImageVector = when (key) {
   MoreRows.Key.SUPPORT -> LoroIcon.Support
   MoreRows.Key.HELP -> LoroIcon.Help
   MoreRows.Key.TERMS -> LoroIcon.Terms
+  MoreRows.Key.PRIVACY -> LoroIcon.Lock
 }
 
 // MARK: Language

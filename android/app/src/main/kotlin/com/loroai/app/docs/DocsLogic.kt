@@ -445,7 +445,9 @@ object DocsLogic {
   /** "Te quedan 11 días de prueba"; null when the account isn't on a trial. */
   fun trialLine(daysLeft: Int?, w: Words): String? {
     val d = daysLeft ?: return null
-    if (d <= 0) return w("Tu prueba termina hoy", "Your trial ends today")
+    // The server rounds what is left up to whole days (lib/plans.ts), so the last day reads 1 and
+    // zero only comes once the trial is over.
+    if (d <= 0) return w("Tu prueba terminó", "Your trial has ended")
     return w(if (d == 1) "Te queda 1 día de prueba" else "Te quedan $d días de prueba", if (d == 1) "1 day left in your trial" else "$d days left in your trial")
   }
 

@@ -4,71 +4,106 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.loroai.app.data.*
+import com.loroai.app.kit.LoroMood
+import java.time.Instant
 
-// What the "Soporte" screen knows: the message being written, and the ones he already sent with
-// the team's answers. The form is always there; only the list waits on the server, so a server
-// that doesn't have support yet shows a sentence under the form instead of an empty screen.
+// What the "Soporte" screen knows (the iPhone app's SupportModel.swift): the message he is
+// writing, whether it is on its way, and the messages he has sent before with the team's answers.
+// Writing never waits on the list: he can send while it loads, or when it failed to.
 
 class SupportModel(
   val service: LoroService,
   lang: Lang,
   /** Turns a failed call into a sentence. Pass `app::handle` so an ended session signs the app out. */
   private val explain: (Throwable) -> String,
-  /** "2.0 (2017)", sent with each message. */
-  private val appVersion: String = "",
-  /** "Google Pixel 7 · Android 15", sent with each message. */
-  private val device: String = "",
-  /** Draws a known list at once (pictures and tests). */
+  /** "2.0 (2017)", sent with each message so the team knows what he was using. */
+  val appVersion: String = "",
+  /** "Google Pixel 7 · Android 15". */
+  val device: String = "",
+  /** Draws a known list at once (pictures, or one kept from before). */
   preloaded: List<SupportTicket>? = null,
-  /** The time put on a message just sent, until the server's list replaces it. */
-  private val now: () -> String = { java.time.Instant.now().toString() },
+  /** Opens with the list's error. */
+  failed: String? = null,
+  topic: SupportLogic.Topic = SupportLogic.Topic.PROBLEM,
+  text: String = "",
+  boxError: String? = null,
+  notice: Notice? = null,
+  /** "Now", for the dates and for the ticket shown right after sending. Fixed in pictures and tests. */
+  var now: () -> Instant = { Instant.now() },
 ) {
-  /** A sentence above the button: received, or why not. */
+  /** A sentence above the main button: received, or why it couldn't be sent. */
   data class Notice(val ok: Boolean, val text: String)
 
   var lang by mutableStateOf(lang)
 
-  var topic by mutableStateOf(SupportLogic.Topic.PROBLEM)
-  var message by mutableStateOf("")
-  var sending by mutableStateOf(false)
-    private set
-  var notice by mutableStateOf<Notice?>(null)
+  /** Where the list stands. A failed load never takes the box away. */
+  var phase: LoadPhase by mutableStateOf<LoadPhase>(if (failed != null) LoadPhase.Failed(failed) else if (preloaded == null) LoadPhase.Loading else LoadPhase.Ready)
     private set
 
   /** His messages, newest first. */
   var tickets by mutableStateOf<List<SupportTicket>>(preloaded ?: emptyList())
     private set
+  var topic by mutableStateOf(topic)
 
-  /** Where the list stands. A failed load never takes the form away. */
-  var phase: LoadPhase by mutableStateOf<LoadPhase>(if (preloaded == null) LoadPhase.Loading else LoadPhase.Ready)
+  /** What he is writing. Change it with [type]. */
+  var text by mutableStateOf(text)
+    private set
+  var sending by mutableStateOf(false)
     private set
 
-  /** The list failed because this server has no support yet: there is nothing to try again. */
-  var unavailable by mutableStateOf(false)
+  /** The list is being asked for again while the old one stays on screen. */
+  var refreshing by mutableStateOf(false)
+    private set
+
+  /** What's wrong with the message itself: shown under the box. */
+  var boxError by mutableStateOf(boxError)
+    private set
+  var notice by mutableStateOf(notice)
     private set
 
   private val w: Words get() = Words(lang)
 
-  /** Enviar does something: there are words and nothing is on its way. */
-  val canSend: Boolean get() = !sending && SupportLogic.trimmed(message).isNotEmpty()
+  // MARK: What the screen shows
 
-  /** "1950 / 2000" when the end is near. */
-  val counter: String? get() = SupportLogic.counter(message)
-  val tooLong: Boolean get() = SupportLogic.problem(message) == "message_long"
+  /** Enviar is live as soon as something is written; whether it is enough is said on pressing it. */
+  val canSend: Boolean get() = !sending && SupportLogic.hasText(text)
+
+  /** "1,850 de 2,000" near the limit. */
+  val counter: String? get() = SupportLogic.counter(text, w)
+  val overLimit: Boolean get() = SupportLogic.overLimit(text)
+
+  /** What would go to the server right now. */
+  val body: NewTicket get() = SupportLogic.body(text, topic, appVersion, device)
+
+  /** How Loro looks beside the question: it follows what just happened. */
+  val mood: LoroMood
+    get() = when {
+      sending -> LoroMood.Thinking
+      boxError != null || notice?.ok == false -> LoroMood.Sorry
+      notice?.ok == true -> LoroMood.Celebrating
+      else -> LoroMood.Attentive
+    }
+
+  /** What he types. Changing the words clears what was said about the last try. */
+  fun type(value: String) {
+    if (value == text) return
+    text = value
+    boxError = null
+    notice = null
+  }
 
   // MARK: The list
 
   suspend fun load() {
     try {
       tickets = service.supportTickets()
-      unavailable = false
       phase = LoadPhase.Ready
     } catch (e: ApiError) {
-      // The app hears about every failure (an ended session); the sentence is this screen's own.
-      explain(e)
-      unavailable = SupportLogic.unavailable(e)
-      // A failed refresh keeps what is on screen; only a first load says why there is no list.
-      if (phase != LoadPhase.Ready) phase = LoadPhase.Failed(SupportLogic.failure(e, w))
+      // The app hears about every failure (an ended session); the sentence may be this screen's own.
+      val general = explain(e)
+      val sentence = SupportLogic.failure(e, w)?.text ?: general
+      // A failed refresh keeps the list; only a first load shows the error in its place.
+      if (phase != LoadPhase.Ready) phase = LoadPhase.Failed(sentence)
     }
   }
 
@@ -77,42 +112,52 @@ class SupportModel(
     load()
   }
 
-  // MARK: Sending
-
-  /** Changing the words takes down the last sentence about them. */
-  fun type(text: String) {
-    message = text
-    if (notice?.ok == false) notice = null
+  /** The refresh button: the list stays while the new one is on its way. */
+  suspend fun refresh() {
+    if (refreshing) return
+    if (phase != LoadPhase.Ready) return retry()
+    refreshing = true
+    try {
+      load()
+    } finally {
+      refreshing = false
+    }
   }
 
-  /**
-   * Sends what he wrote. A message that is too short or too long never leaves the phone. True
-   * when the team has it: the box empties and the message joins his list.
-   */
+  // MARK: Sending
+
+  /** Sends the message. True when the server took it: the box empties and the ticket is on top. */
   suspend fun send(): Boolean {
     if (sending) return false
-    val problem = SupportLogic.problem(message)
-    if (problem != null) {
-      notice = Notice(false, w.message(problem))
+    // The same rules as the server, so a short or long message never costs a round trip.
+    val code = SupportLogic.problem(text)
+    if (code != null) {
+      boxError = SupportLogic.failure(ApiError(code, 400), w)?.text
+      notice = null
       return false
     }
-    val body = SupportLogic.ticket(message, topic, appVersion, device)
+    val sendingBody = body
     sending = true
+    boxError = null
     notice = null
     try {
-      val sent = service.sendSupport(body)
-      // It shows at once; the server's list (asked for by the screen next) is the truth.
-      tickets = listOf(SupportTicket(id = sent.id, number = sent.number, topic = body.topic, message = body.message, status = "open", createdAt = now())) +
-        tickets.filter { it.id != sent.id || sent.id.isEmpty() }
-      if (phase != LoadPhase.Ready) phase = LoadPhase.Ready
-      unavailable = false
-      message = ""
-      topic = SupportLogic.Topic.PROBLEM
+      val sent = service.sendSupport(sendingBody)
+      tickets = SupportLogic.adding(SupportLogic.ticket(sent, sendingBody, now()), tickets)
+      // He can see it in the list even if the list itself never loaded.
+      phase = LoadPhase.Ready
+      text = ""
       notice = Notice(true, SupportLogic.received(w))
       return true
     } catch (e: ApiError) {
-      explain(e)
-      notice = Notice(false, SupportLogic.failure(e, w))
+      val general = explain(e)
+      val own = SupportLogic.failure(e, w)
+      if (own == null) {
+        notice = Notice(false, general)
+      } else if (own.underBox) {
+        boxError = own.text
+      } else {
+        notice = Notice(false, own.text)
+      }
       return false
     } finally {
       sending = false

@@ -19,7 +19,7 @@ object MorePaths {
 }
 
 object MoreRows {
-  enum class Key { CLIENTS, ESTIMATOR, PRICES, MATERIALS, TEAM, PAYMENTS, WHATSAPP, SETTINGS, VOICE, ACCOUNT, LANGUAGE, ADMIN, SUPPORT, HELP, TERMS }
+  enum class Key { CLIENTS, ESTIMATOR, PRICES, MATERIALS, TEAM, PAYMENTS, WHATSAPP, SETTINGS, VOICE, ACCOUNT, LANGUAGE, ADMIN, SUPPORT, HELP, TERMS, PRIVACY }
 
   /** The colour of a row's icon tile. */
   enum class Tint { SUN, GREEN, NEUTRAL, BAD }
@@ -93,15 +93,14 @@ object MoreRows {
         "help", w("Ayuda", "Help"),
         listOf(
           // Writing to the Loro team is a screen of the app (`MorePaths.supportPath` isn't a web page).
+          // The page of common questions keeps its own row, under a name that doesn't also say "soporte".
           Row(Key.SUPPORT, Tint.SUN, w("Soporte", "Support"), w("Escríbele al equipo de Loro", "Write to the Loro team"), path = MorePaths.supportPath),
           Row(
-            Key.HELP, Tint.NEUTRAL, w("Ayuda", "Help"), w("Preguntas y privacidad", "Questions and privacy"),
+            Key.HELP, Tint.NEUTRAL, w("Preguntas frecuentes", "Common questions"), w("Respuestas rápidas", "Quick answers"),
             path = if (w.es) "/support" else "/support?lang=en",
           ),
-          Row(
-            Key.TERMS, Tint.NEUTRAL, w("Términos de servicio", "Terms of service"), w("Las reglas para usar Loro", "The rules for using Loro"),
-            path = if (w.es) "/terms" else "/terms?lang=en",
-          ),
+          Row(Key.TERMS, Tint.NEUTRAL, w("Términos de servicio", "Terms of service"), "", path = if (w.es) "/terms" else "/terms?lang=en"),
+          Row(Key.PRIVACY, Tint.NEUTRAL, w("Política de privacidad", "Privacy policy"), "", path = if (w.es) "/privacy" else "/privacy?lang=en"),
           // The iPhone app also has "La historia de Loro" here (`MorePaths.storyPath`); the opening
           // story isn't on Android yet, so the row is left out rather than leading nowhere.
         ),
@@ -126,9 +125,9 @@ object WebTitles {
       "/estimator" -> w("Estimador", "Estimator")
       "/prices" -> w("Precios de materiales", "Material prices")
       "/admin" -> "Admin"
-      "/support" -> w("Ayuda", "Help")
+      "/support" -> w("Preguntas frecuentes", "Common questions")
       "/terms" -> w("Términos de servicio", "Terms of service")
-      "/privacy" -> w("Privacidad", "Privacy")
+      "/privacy" -> w("Política de privacidad", "Privacy policy")
       "/projects/new" -> w("Nuevo proyecto", "New project")
       else ->
         if (plain.startsWith("/clients/")) w("Cliente", "Client")
