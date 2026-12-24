@@ -82,7 +82,7 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 
 **Built and checked on GitHub** (branch `android-native`; nothing is on `main`):
 
-- The project compiles on GitHub Actions; **212 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
+- The project compiles on GitHub Actions; **220 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
 - An Android emulator on the runner photographs **28 screens** on a current phone, 7 in the phone's dark mode and all 28 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
 - The **signed release build** (shrunk, signed with the existing key) installs and starts on the emulator and reaches the sign-in door by asking the live server who is here.
 - **A signed-in walk-through against the live server** (`android/scripts/walk.py`, run with "walk" ticked or `[walk]` in a commit message on the branch): on the emulator the app signs in with the test account (`LORO_TEST_EMAIL` / `LORO_TEST_PASSWORD`), opens Home, Facturas, a document, Estimados, Proyectos (web page), Más, Clientes, Mis precios, Mi cuenta (web page) and the chat with the account's real data, and signs out. It only reads: nothing is sent, changed or asked of the AI. Passed on Dec 24 (run 51611336959). It also showed the app recovering from "No connection" with its own retry.
@@ -102,6 +102,13 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 | Push notifications | **Not connected** (section 6) |
 | The opening story (videos) | Not on Android |
 | Pull to refresh | A refresh button instead |
+
+**Loro's voice conversation made human (Dec 24, mirrors the iPhone app)**
+- Every non-empty thing he says goes to `POST /api/voice/turn` with what was said, the job's transcript so far and the last 8 turns (`root/VoiceSession.kt`, `data/LoroService.kt` `voiceTurn`). Talk (`chat`, `again`) is said back and Loro listens again, without touching the job's transcript; a `job` continues with its draft (`create/CreateModel.kt` `take`). A server without the route (404 or 501) falls back to reading the words as a job with `/api/parse`, as before.
+- When the draft comes with `say`, Loro says those words instead of the "Listo. Una factura para…" template; with questions, `say` replaces "Bien. <question>" for the first question only (`spokenLead`).
+- "Dale, ya te la armo" is only said when the words look like a job (`CreateRules.likelyJob`: a digit, factura/invoice/estimado/estimate/presupuesto/cotización/quote, or 8+ words). The "I need a bit more" line is only for silence now.
+- A reply of 170 characters or fewer is fetched from `/api/speak` and played as one piece (`voice/VoicePieces.kt`, `CreateRules.speakPieces`); only longer ones are cut by sentence.
+- Unit tests: `create/VoiceTurnTest.kt`, plus the updated pieces tests. Not tested: the conversation itself needs a microphone and the deployed route, so it has never run end to end on Android.
 
 **What could not be tested here, and needs a real Android phone:** signing in with a texted code and its autofill; signing up; the microphone permission, Android's speech recognition in Spanish (it varies by phone maker), the end of a spoken turn, Loro's voice and cutting in; the earcons; haptics; opening and sharing a PDF; uploads inside the embedded web pages; the back gesture everywhere; frame rate of the collage and the mascot on a cheap phone; TalkBack.
 
