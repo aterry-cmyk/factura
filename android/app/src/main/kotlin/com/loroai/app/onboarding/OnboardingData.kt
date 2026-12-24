@@ -28,15 +28,18 @@ data class PlanOption(
   /** "$49" */
   val price: String get() = "\$" + (priceCents / 100)
 
-  /** "14 días gratis, luego $49 al mes": the price as the card says it. */
-  fun trialLine(lang: Lang): String = Words(lang)(
-    "$TRIAL_DAYS días gratis, luego $price al mes",
-    "$TRIAL_DAYS days free, then $price a month",
-  )
+  /** ", luego $49 al mes": what comes after the free days. */
+  fun afterTrial(lang: Lang): String = Words(lang)(", luego $price al mes", ", then $price a month")
+
+  /** "14 días gratis, luego $49 al mes" */
+  fun offer(lang: Lang): String = trialWords(lang) + afterTrial(lang)
 
   companion object {
-    /** How long every new business uses Loro before a plan is switched on. */
+    /** How long every new business tries Loro for free. */
     const val TRIAL_DAYS = 14
+
+    /** "14 días gratis": the part of the offer that matters today. */
+    fun trialWords(lang: Lang): String = Words(lang)("$TRIAL_DAYS días gratis", "$TRIAL_DAYS days free")
 
     val invoicing = PlanOption(
       id = "invoicing", nameEs = "Loro Invoicing", nameEn = "Loro Invoicing", priceCents = 4_900,

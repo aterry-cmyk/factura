@@ -19,6 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -233,7 +238,7 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
     SignupStep.PLAN ->
       QuestionStep(
         mood = mood, title = w("Escoge tu plan", "Choose your plan"),
-        support = w("Los dos empiezan con ${PlanOption.TRIAL_DAYS} días gratis. Puedes cambiarlo cuando quieras.", "Both start with ${PlanOption.TRIAL_DAYS} free days. You can change it any time."),
+        support = w("Los dos empiezan con ${PlanOption.TRIAL_DAYS} días gratis.", "Both start with ${PlanOption.TRIAL_DAYS} days free."),
         next = next, onNext = go,
       ) {
         note()
@@ -388,14 +393,21 @@ private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> U
         .padding(horizontal = Space.md, vertical = Space.sm),
       verticalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+      Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         LoroGlyph(if (on) LoroIcon.CheckCircle else LoroIcon.Circle, tint = if (on) Palette.green else Palette.line, size = 24.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          LoroText(plan.name(lang), TypeStyle.BodyStrong, maxLines = 1, shrink = true)
-          // The price as one sentence: free now, and what it costs after.
-          LoroText(plan.trialLine(lang), TypeStyle.Support, Palette.ink, weight = FontWeight.SemiBold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+          // The name and "Más popular" side by side; the pill drops under the name when narrow.
+          PlanHead(plan.name(lang), if (plan.popular) w("Más popular", "Most popular") else null)
+          // Free today comes first and in green; the price after it is said just as plainly.
+          val green = Palette.green
+          BasicText(
+            text = buildAnnotatedString {
+              withStyle(SpanStyle(color = green, fontWeight = FontWeight.Bold)) { append(PlanOption.trialWords(lang)) }
+              append(plan.afterTrial(lang))
+            },
+            style = TypeStyle.Support.textStyle.copy(color = Palette.ink),
+          )
         }
-        if (plan.popular) StatusPill(w("Más popular", "Most popular"), PillTone.Good)
       }
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (perk in plan.perks(lang)) {
@@ -404,6 +416,37 @@ private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> U
             LoroText(perk, TypeStyle.Support, Palette.muted, modifier = Modifier.weight(1f))
           }
         }
+      }
+    }
+  }
+}
+
+/** A plan's name with its pill beside it, or under it when the two don't fit on one line. */
+@Composable
+private fun PlanHead(name: String, pill: String?) {
+  Layout(
+    content = {
+      LoroText(name, TypeStyle.BodyStrong, maxLines = 1, shrink = true)
+      if (pill != null) StatusPill(pill, PillTone.Good)
+    },
+    modifier = Modifier.fillMaxWidth(),
+  ) { measurables, constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val gap = Space.xs.roundToPx()
+    val drop = Space.xxs.roundToPx()
+    val first = measurables[0].measure(loose)
+    val second = measurables.getOrNull(1)?.measure(loose)
+    val side = second == null || first.width + gap + second.width <= constraints.maxWidth
+    val height = if (second == null) first.height else if (side) maxOf(first.height, second.height) else first.height + drop + second.height
+    layout(constraints.maxWidth, height) {
+      if (second == null) {
+        first.placeRelative(0, 0)
+      } else if (side) {
+        first.placeRelative(0, (height - first.height) / 2)
+        second.placeRelative(first.width + gap, (height - second.height) / 2)
+      } else {
+        first.placeRelative(0, 0)
+        second.placeRelative(0, first.height + drop)
       }
     }
   }

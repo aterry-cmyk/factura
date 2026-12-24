@@ -216,6 +216,8 @@ class PhoneSignInTest {
     assertEquals("Al continuar aceptas los Términos y la Política de privacidad", LegalWords.line(es))
     assertEquals("By continuing you accept the Terms and the Privacy Policy", LegalWords.line(en))
     assertEquals("each page has its own title", listOf("Términos", "Privacidad"), LegalPage.entries.map { it.title(es) })
+    assertEquals("the words that are the links", listOf("Términos", "Política de privacidad"), LegalPage.entries.map { it.linkWords(es) })
+    assertEquals("Privacy Policy", LegalPage.PRIVACY.linkWords(en))
   }
 
   // MARK: The server's answers, and where each leads

@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,13 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import com.loroai.app.data.Lang
 import com.loroai.app.data.LoroService
 import com.loroai.app.data.Words
@@ -32,6 +26,7 @@ import com.loroai.app.kit.LoroIcon
 import com.loroai.app.kit.LoroIconButton
 import com.loroai.app.kit.LoroText
 import com.loroai.app.kit.Palette
+import com.loroai.app.kit.Pressable
 import com.loroai.app.kit.Sizes
 import com.loroai.app.kit.Space
 import com.loroai.app.kit.TypeStyle
@@ -50,6 +45,12 @@ enum class LegalPage {
     PRIVACY -> if (lang == Lang.ES) "/privacy" else "/privacy?lang=en"
   }
 
+  /** The words that are the link, inside the sentence. */
+  fun linkWords(w: Words): String = when (this) {
+    TERMS -> w("Términos", "Terms")
+    PRIVACY -> w("Política de privacidad", "Privacy Policy")
+  }
+
   /** The title above the page. */
   fun title(w: Words): String = when (this) {
     TERMS -> w("Términos", "Terms")
@@ -58,32 +59,38 @@ enum class LegalPage {
 }
 
 object LegalWords {
-  /** The three pieces of the line: the words before, between, and the two names that open a page. */
-  fun before(w: Words): String = w("Al continuar aceptas los ", "By continuing you accept the ")
-  fun terms(w: Words): String = w("Términos", "Terms")
-  fun between(w: Words): String = w(" y la ", " and the ")
-  fun privacy(w: Words): String = w("Política de privacidad", "Privacy Policy")
+  /** The start of the sentence; the two names that open a page follow it. */
+  fun before(w: Words): String = w("Al continuar aceptas los", "By continuing you accept the")
+  fun between(w: Words): String = w("y la", "and the")
 
   /** The whole line, as it reads. */
-  fun line(w: Words): String = before(w) + terms(w) + between(w) + privacy(w)
+  fun line(w: Words): String = before(w) + " " + LegalPage.TERMS.linkWords(w) + " " + between(w) + " " + LegalPage.PRIVACY.linkWords(w)
 }
 
 /**
- * "Al continuar aceptas los Términos y la Política de privacidad": the two names are underlined
- * and each opens its page.
+ * "Al continuar aceptas los Términos y la Política de privacidad", each name opening its page.
+ * Two rows on purpose: the sentence's start, then the two links side by side, so each link is a
+ * full tap tall and wide instead of a few underlined letters in the middle of a paragraph.
  */
 @Composable
 internal fun LegalLine(w: Words, onOpen: (LegalPage) -> Unit, modifier: Modifier = Modifier) {
-  val styles = TextLinkStyles(style = SpanStyle(color = Palette.ink, textDecoration = TextDecoration.Underline))
-  val text = buildAnnotatedString {
-    append(LegalWords.before(w))
-    withLink(LinkAnnotation.Clickable("terms", styles) { onOpen(LegalPage.TERMS) }) { append(LegalWords.terms(w)) }
-    append(LegalWords.between(w))
-    withLink(LinkAnnotation.Clickable("privacy", styles) { onOpen(LegalPage.PRIVACY) }) { append(LegalWords.privacy(w)) }
+  // The first row sits in the air the links already carry above their words.
+  Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(-Space.sm)) {
+    LoroText(LegalWords.before(w), TypeStyle.Caption, Palette.muted, maxLines = 1, shrink = true)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      LegalLink(LegalPage.TERMS, w, onOpen)
+      LoroText(LegalWords.between(w), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs), maxLines = 1)
+      LegalLink(LegalPage.PRIVACY, w, onOpen)
+    }
   }
-  Box(modifier.fillMaxWidth().heightIn(min = Sizes.tap), contentAlignment = Alignment.Center) {
-    // Loro's caption style, with the two names underlined (LoroText draws plain words only).
-    BasicText(text = text, style = TypeStyle.Caption.textStyle.copy(color = Palette.muted, textAlign = TextAlign.Center))
+}
+
+/** One of the two names: underlined, and a full tap tall and wide. */
+@Composable
+private fun LegalLink(page: LegalPage, w: Words, onOpen: (LegalPage) -> Unit) {
+  Pressable(onClick = { onOpen(page) }, amount = 0.98f, modifier = Modifier.sizeIn(minWidth = Sizes.tap, minHeight = Sizes.tap)) {
+    // Loro's caption style, underlined (LoroText draws plain words only).
+    BasicText(text = page.linkWords(w), style = TypeStyle.Caption.textStyle.copy(color = Palette.ink, textDecoration = TextDecoration.Underline), maxLines = 1)
   }
 }
 
