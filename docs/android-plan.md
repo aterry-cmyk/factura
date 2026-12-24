@@ -85,11 +85,12 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 - The project compiles on GitHub Actions; **212 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
 - An Android emulator on the runner photographs **28 screens** on a current phone, 7 in the phone's dark mode and all 28 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
 - The **signed release build** (shrunk, signed with the existing key) installs and starts on the emulator and reaches the sign-in door by asking the live server who is here.
+- **A signed-in walk-through against the live server** (`android/scripts/walk.py`, run with "walk" ticked or `[walk]` in a commit message on the branch): on the emulator the app signs in with the test account (`LORO_TEST_EMAIL` / `LORO_TEST_PASSWORD`), opens Home, Facturas, a document, Estimados, Proyectos (web page), Más, Clientes, Mis precios, Mi cuenta (web page) and the chat with the account's real data, and signs out. It only reads: nothing is sent, changed or asked of the AI. Passed on Dec 24 (run 51611336959). It also showed the app recovering from "No connection" with its own retry.
 - About 20,400 lines of Kotlin in `android/app/src/main` and 4,700 lines of tests.
 
 | Area | State |
 |---|---|
-| Door with the moving collage, phone number, 6-digit code, "link" case, email sign-in, forgot password | Built. Never run against the live server (the new sign-in routes were not deployed when this was written). |
+| Door with the moving collage, phone number, 6-digit code, "link" case, email sign-in, forgot password | Built. Email sign-in and sign-out are proven against the live server by the walk-through; the phone code (it needs a real text message), forgot password and sign-up are not. |
 | Sign-up questions (email and phone variants), plans, WhatsApp | Built |
 | Business setup: business + several trades, registered, contact, state/tax, how you get paid, voice, **prices**, logo, help offers, done | Built |
 | Home | Built |
@@ -102,7 +103,7 @@ The server sends notifications **only to Apple** (`/api/push/register` accepts a
 | The opening story (videos) | Not on Android |
 | Pull to refresh | A refresh button instead |
 
-**What could not be tested here, and needs a real Android phone:** signing in against the live server; the keyboard and autofill of the texted code; the microphone permission, Android's speech recognition in Spanish (it varies by phone maker), the end of a spoken turn, Loro's voice and cutting in; the earcons; haptics; opening and sharing a PDF; the embedded web pages (cookies, uploads); the back gesture everywhere; frame rate of the collage and the mascot on a cheap phone; TalkBack.
+**What could not be tested here, and needs a real Android phone:** signing in with a texted code and its autofill; signing up; the microphone permission, Android's speech recognition in Spanish (it varies by phone maker), the end of a spoken turn, Loro's voice and cutting in; the earcons; haptics; opening and sharing a PDF; uploads inside the embedded web pages; the back gesture everywhere; frame rate of the collage and the mascot on a cheap phone; TalkBack.
 
 **Known limits**
 - Amounts are 32-bit cents in the models (up to $21,474,836.47 per total); the create rules hold at that ceiling rather than wrap.
