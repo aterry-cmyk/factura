@@ -93,6 +93,17 @@ class SampleService(
       PriceDraft(description = "Mano de obra", unit = PriceUnit.HOUR, unitPriceCents = 6500),
     )
   }
+  /** What was sent to support, newest first, for tests to look at. */
+  val sentTickets = mutableListOf<NewTicket>()
+  override suspend fun supportTickets(): List<SupportTicket> {
+    step()
+    return Sample.tickets
+  }
+  override suspend fun sendSupport(ticket: NewTicket): SupportSent {
+    step()
+    sentTickets.add(0, ticket)
+    return SupportSent(ok = true, id = "t-new", number = "S-0013")
+  }
   override suspend fun chat(path: String, messages: List<ChatTurn>): String {
     step()
     return Sample.chat[1].text
@@ -184,6 +195,19 @@ object Sample {
       PriceStarter("painting.cabinets", "Pintura de gabinetes", PriceUnit.EACH, "painting"),
       PriceStarter("drywall.patch", "Reparación de drywall", PriceUnit.EACH, "drywall"),
       PriceStarter("drywall.hang", "Instalación de drywall", PriceUnit.SQFT, "drywall"),
+    ),
+  )
+  val tickets = listOf(
+    SupportTicket(
+      id = "t2", number = "S-0012", topic = "problem", status = "answered",
+      message = "Mandé la factura de María por WhatsApp y a ella no le llegó.",
+      reply = "Ya lo vimos: el número de María tenía un dígito de más. Lo corregimos; mándala otra vez y le llega.",
+      createdAt = "2026-12-22T15:10:00Z", answeredAt = "2026-12-22T17:42:00Z",
+    ),
+    SupportTicket(
+      id = "t1", number = "S-0009", topic = "idea", status = "open",
+      message = "Estaría bueno poder poner fotos del trabajo terminado en la factura.",
+      createdAt = "2026-12-18T21:03:00Z",
     ),
   )
   val suggestions = listOf("¿Cuánto me deben?", "¿Qué facturas están vencidas?", "¿Cómo hago una factura por voz?")

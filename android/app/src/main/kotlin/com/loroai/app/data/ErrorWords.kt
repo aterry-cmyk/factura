@@ -40,7 +40,8 @@ fun Words.message(code: String): String = when (code) {
   "demo" -> this("Eso no está disponible en la demostración.", "That isn't available in the demo.")
   // Plan limits
   "suspended" -> this("Tu cuenta está pausada. Puedes ver y descargar tus facturas, pero no crear nuevas.", "Your account is paused. You can see and download your invoices, but not make new ones.")
-  "trial_over" -> this("Tu prueba gratis terminó. Para seguir creando facturas, tu plan tiene que pasar a Loro Invoicing o Loro CRM (mira Mi cuenta).", "Your free trial ended. To keep making invoices, your plan needs to move to Loro Invoicing or Loro CRM (see My account).")
+  // Card payments aren't in the app yet: the team switches the plan on, so the way forward is to write to them.
+  "trial_over" -> this("Tu prueba gratis terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y el equipo de Loro activa tu plan.", "Your free trial ended. To keep making invoices, write to us from More → Support and the Loro team will switch your plan on.")
   "limit_documents" -> this("Llegaste al límite de facturas de tu plan este mes. Mira tu uso en Mi cuenta.", "You've reached your plan's invoice limit this month. See your use in My account.")
   "limit_ai" -> this("Llegaste al límite de pedidos al asistente de tu plan este mes. Puedes escribir la factura a mano.", "You've reached your plan's assistant limit this month. You can still type the invoice yourself.")
   "demo_ai" -> this("En la demo, el asistente tiene un límite diario y ya se usó.", "In the demo, the assistant has a daily limit and it's been used up.")

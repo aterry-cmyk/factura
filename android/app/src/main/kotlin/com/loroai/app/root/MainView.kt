@@ -48,6 +48,8 @@ import com.loroai.app.docs.MorePaths
 import com.loroai.app.docs.MoreView
 import com.loroai.app.docs.MyPricesModel
 import com.loroai.app.docs.MyPricesView
+import com.loroai.app.docs.SupportModel
+import com.loroai.app.docs.SupportView
 import com.loroai.app.docs.WebScreen
 import com.loroai.app.docs.WebTitles
 import com.loroai.app.kit.ButtonKind
@@ -267,6 +269,12 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
                     app.update { me -> me.copy(counts = me.counts.copy(prices = saved)) }
                     back()
                   })
+                } else if (route.path == MorePaths.supportPath) {
+                  // Writing to the Loro team. Each message says which build and phone it came from.
+                  val model = remember {
+                    SupportModel(service = app.service, lang = lang, explain = explain, appVersion = AboutThisApp.version(), device = AboutThisApp.device())
+                  }
+                  SupportView(model = model, onBack = { back() })
                 } else {
                   WebScreen(path = route.path, title = WebTitles.title(route.path, w), web = app.service.web, lang = lang, onClose = { back() })
                 }

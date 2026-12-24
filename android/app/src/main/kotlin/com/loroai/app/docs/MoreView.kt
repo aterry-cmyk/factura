@@ -38,8 +38,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * @param onClients show the clients list.
- * @param onOpenWeb open one of Loro's web pages (the web path, e.g. "/settings#pagos"), or, for
- *   `MorePaths.pricesPath`, the app's own price list.
+ * @param onOpenWeb open one of Loro's web pages (the web path, e.g. "/settings#pagos"), or one of
+ *   the app's own screens: `MorePaths.pricesPath` (his price list), `MorePaths.supportPath` (support).
  * @param onSignOut he confirmed "Cerrar sesión".
  */
 @Composable
@@ -170,7 +170,10 @@ private fun moreIcon(key: MoreRows.Key): ImageVector = when (key) {
   MoreRows.Key.ACCOUNT -> LoroIcon.Person
   MoreRows.Key.LANGUAGE -> LoroIcon.Language
   MoreRows.Key.ADMIN -> LoroIcon.Lock
+  MoreRows.Key.SUPPORT -> LoroIcon.Support
   MoreRows.Key.HELP -> LoroIcon.Help
+  MoreRows.Key.TERMS -> LoroIcon.Terms
+  MoreRows.Key.PRIVACY -> LoroIcon.Lock
 }
 
 // MARK: Language

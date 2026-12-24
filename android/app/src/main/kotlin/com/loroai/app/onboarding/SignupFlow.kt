@@ -19,6 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -87,6 +93,7 @@ fun SignupFlow(model: SignupModel, onDone: () -> Unit, onBack: () -> Unit, onSig
   val scope = rememberCoroutineScope()
   val haptics = rememberHaptics()
   val links = LocalUriHandler.current
+  var legal by remember { mutableStateOf<LegalPage?>(null) }
   val back: () -> Unit = {
     if (model.inviteOnly || !model.back()) onBack()
   }
@@ -132,16 +139,19 @@ fun SignupFlow(model: SignupModel, onDone: () -> Unit, onBack: () -> Unit, onSig
       Column(Modifier.fillMaxSize()) {
         WizardBar(step = model.number, of = model.total, canGoBack = !model.busy, onBack = back, backLabel = w("Atrás", "Back"))
         StepStage(model.step, { it.ordinal }, Modifier.weight(1f)) { step ->
-          SignupPage(model, step, finish, onSignIn, onStartOver = onBack)
+          SignupPage(model, step, finish, onSignIn, onStartOver = onBack, onLegal = { legal = it })
         }
       }
     }
+    // The terms or the privacy page, over the question; closing it comes back to the same answer.
+    val page = legal
+    if (page != null) LegalSheet(page, model.service, model.lang) { legal = null }
   }
 }
 
 /** One sign-up question. `onStartOver` goes back to the first screen, when the proof they came in with can't be used any more. */
 @Composable
-private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -> Unit, onSignIn: () -> Unit, onStartOver: () -> Unit) {
+private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -> Unit, onSignIn: () -> Unit, onStartOver: () -> Unit, onLegal: (LegalPage) -> Unit) {
   val w = model.words
   val haptics = rememberHaptics()
   val next = w("Siguiente", "Next")
@@ -226,7 +236,11 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
       }
 
     SignupStep.PLAN ->
-      QuestionStep(mood = mood, title = w("Escoge tu plan", "Choose your plan"), support = w("Puedes cambiarlo cuando quieras.", "You can change it any time."), next = next, onNext = go) {
+      QuestionStep(
+        mood = mood, title = w("Escoge tu plan", "Choose your plan"),
+        support = w("Los dos empiezan con ${PlanOption.TRIAL_DAYS} días gratis.", "Both start with ${PlanOption.TRIAL_DAYS} days free."),
+        next = next, onNext = go,
+      ) {
         note()
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
           for (plan in PlanOption.all) {
@@ -234,9 +248,7 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
           }
           val planError = model.errorUnder(SignupField.PLAN)
           if (planError != null) IssueLine(planError)
-          if (PlanOption.find(model.answers.plan)?.paid == true) {
-            LoroText(PlanOption.paidNote(model.lang), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
-          }
+          LoroText(PlanOption.trialNote(model.lang), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
         }
       }
 
@@ -257,6 +269,8 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
             WhatsAppLine(LoroIcon.Settings, w("Lo conectas después en Ajustes.", "You connect it afterwards in Settings."))
           }
         }
+        // Either button creates the account: what he accepts by doing it, with both pages a tap away.
+        LegalLine(w, onOpen = onLegal)
       }
   }
 }
@@ -356,7 +370,7 @@ private fun RowScope.DigitsField(label: String, value: String, placeholder: Stri
   )
 }
 
-/** A plan to choose: its name, its price, and what it gives. */
+/** A plan to choose: its name, the 14 free days and the price after them, and what it gives. */
 @Composable
 private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> Unit) {
   val w = Words(lang)
@@ -379,15 +393,20 @@ private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> U
         .padding(horizontal = Space.md, vertical = Space.sm),
       verticalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+      Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         LoroGlyph(if (on) LoroIcon.CheckCircle else LoroIcon.Circle, tint = if (on) Palette.green else Palette.line, size = 24.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          LoroText(plan.name(lang), TypeStyle.BodyStrong, maxLines = 1, shrink = true)
-          if (plan.popular) StatusPill(w("Más popular", "Most popular"), PillTone.Good)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-          LoroText(plan.price, TypeStyle.Heading, maxLines = 1)
-          LoroText(plan.priceNote(lang), TypeStyle.Caption, Palette.muted, maxLines = 1)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+          // The name and "Más popular" side by side; the pill drops under the name when narrow.
+          PlanHead(plan.name(lang), if (plan.popular) w("Más popular", "Most popular") else null)
+          // Free today comes first and in green; the price after it is said just as plainly.
+          val green = Palette.green
+          BasicText(
+            text = buildAnnotatedString {
+              withStyle(SpanStyle(color = green, fontWeight = FontWeight.Bold)) { append(PlanOption.trialWords(lang)) }
+              append(plan.afterTrial(lang))
+            },
+            style = TypeStyle.Support.textStyle.copy(color = Palette.ink),
+          )
         }
       }
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -397,6 +416,37 @@ private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> U
             LoroText(perk, TypeStyle.Support, Palette.muted, modifier = Modifier.weight(1f))
           }
         }
+      }
+    }
+  }
+}
+
+/** A plan's name with its pill beside it, or under it when the two don't fit on one line. */
+@Composable
+private fun PlanHead(name: String, pill: String?) {
+  Layout(
+    content = {
+      LoroText(name, TypeStyle.BodyStrong, maxLines = 1, shrink = true)
+      if (pill != null) StatusPill(pill, PillTone.Good)
+    },
+    modifier = Modifier.fillMaxWidth(),
+  ) { measurables, constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val gap = Space.xs.roundToPx()
+    val drop = Space.xxs.roundToPx()
+    val first = measurables[0].measure(loose)
+    val second = measurables.getOrNull(1)?.measure(loose)
+    val side = second == null || first.width + gap + second.width <= constraints.maxWidth
+    val height = if (second == null) first.height else if (side) maxOf(first.height, second.height) else first.height + drop + second.height
+    layout(constraints.maxWidth, height) {
+      if (second == null) {
+        first.placeRelative(0, 0)
+      } else if (side) {
+        first.placeRelative(0, (height - first.height) / 2)
+        second.placeRelative(first.width + gap, (height - second.height) / 2)
+      } else {
+        first.placeRelative(0, 0)
+        second.placeRelative(0, first.height + drop)
       }
     }
   }

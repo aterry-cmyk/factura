@@ -37,6 +37,8 @@ import com.loroai.app.docs.DocumentsView
 import com.loroai.app.docs.MoreView
 import com.loroai.app.docs.MyPricesModel
 import com.loroai.app.docs.MyPricesView
+import com.loroai.app.docs.SupportModel
+import com.loroai.app.docs.SupportView
 import com.loroai.app.onboarding.DemoSetup
 import com.loroai.app.onboarding.DemoSignup
 import com.loroai.app.onboarding.OnboardingDemo
@@ -131,9 +133,19 @@ fun DemoScreen(name: String, app: AppModel) {
       val model = remember { MyPricesModel(service = service, lang = lang, explain = explain, preloaded = Sample.prices) }
       MyPricesView(model = model, onBack = {})
     }
+    "support" -> {
+      val model = remember {
+        SupportModel(
+          service = service, lang = lang, explain = explain, appVersion = AboutThisApp.version(), device = AboutThisApp.device(),
+          preloaded = Sample.tickets, now = { java.time.Instant.parse("2026-12-24T18:00:00Z") },
+        )
+      }
+      SupportView(model = model, onBack = {})
+    }
     "more" -> DemoTabs(Tab.More) { MoreView(app = app, onClients = {}, onOpenWeb = {}, onSignOut = {}) }
     "system" -> SystemSheet()
     "signup-plan" -> DemoSignup(service = service, lang = lang, step = SignupStep.PLAN, frozenAt = T)
+    "signup-last" -> DemoSignup(service = service, lang = lang, step = SignupStep.WHATSAPP, frozenAt = T)
     "setup-voice" -> DemoSetup(service = service, lang = lang, step = SetupStep.VOICE, frozenAt = T)
     "setup-place" -> DemoSetup(service = service, lang = lang, step = SetupStep.PLACE, frozenAt = T)
     else -> {

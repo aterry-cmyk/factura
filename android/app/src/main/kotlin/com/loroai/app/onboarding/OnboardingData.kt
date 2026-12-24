@@ -9,7 +9,10 @@ import java.text.Normalizer
 // trades (lib/waitlist.ts), ways to get paid (lib/i18n.ts), due and reminder choices (lib/setup.ts).
 // Plain Kotlin: nothing here draws anything.
 
-/** A plan someone can pick while signing up. */
+/**
+ * A plan someone can pick while signing up. Nobody starts on a free plan any more: every new
+ * business gets 14 free days, and the plan picked here is what the Loro team switches on after.
+ */
 data class PlanOption(
   val id: String,
   val nameEs: String,
@@ -19,25 +22,25 @@ data class PlanOption(
   val perksEn: List<String>,
   val popular: Boolean,
 ) {
-  val paid: Boolean get() = priceCents > 0
   fun name(lang: Lang): String = if (lang == Lang.ES) nameEs else nameEn
   fun perks(lang: Lang): List<String> = if (lang == Lang.ES) perksEs else perksEn
 
   /** "$49" */
   val price: String get() = "\$" + (priceCents / 100)
 
-  /** "para empezar" under $0, "al mes" under the others. */
-  fun priceNote(lang: Lang): String {
-    val w = Words(lang)
-    return if (paid) w("al mes", "a month") else w("para empezar", "to start")
-  }
+  /** ", luego $49 al mes": what comes after the free days. */
+  fun afterTrial(lang: Lang): String = Words(lang)(", luego $price al mes", ", then $price a month")
+
+  /** "14 días gratis, luego $49 al mes" */
+  fun offer(lang: Lang): String = trialWords(lang) + afterTrial(lang)
 
   companion object {
-    val free = PlanOption(
-      id = "free", nameEs = "Gratis", nameEn = "Free", priceCents = 0,
-      perksEs = listOf("5 facturas o estimados al mes", "Voz y WhatsApp", "1 usuario"),
-      perksEn = listOf("5 invoices or estimates a month", "Voice and WhatsApp", "1 user"), popular = false,
-    )
+    /** How long every new business tries Loro for free. */
+    const val TRIAL_DAYS = 14
+
+    /** "14 días gratis": the part of the offer that matters today. */
+    fun trialWords(lang: Lang): String = Words(lang)("$TRIAL_DAYS días gratis", "$TRIAL_DAYS days free")
+
     val invoicing = PlanOption(
       id = "invoicing", nameEs = "Loro Invoicing", nameEn = "Loro Invoicing", priceCents = 4_900,
       perksEs = listOf("Facturas y estimados sin límite", "Cobros en línea y recordatorios", "1 usuario"),
@@ -50,14 +53,14 @@ data class PlanOption(
     )
 
     /** In the order the web shows them. Invoicing is the one picked to begin with. */
-    val all: List<PlanOption> = listOf(free, invoicing, crm)
+    val all: List<PlanOption> = listOf(invoicing, crm)
     const val DEFAULT_ID = "invoicing"
     fun find(id: String): PlanOption? = all.firstOrNull { it.id == id }
 
-    /** The line under the plans when a paid one is picked. */
-    fun paidNote(lang: Lang): String = Words(lang)(
-      "Empiezas con 14 días gratis. El equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app.",
-      "You start with 14 free days. The Loro team switches your plan on; card payments aren't in the app yet.",
+    /** The line under the plans: no card now, and who switches the plan on. */
+    fun trialNote(lang: Lang): String = Words(lang)(
+      "Sin tarjeta. Al terminar la prueba, el equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app.",
+      "No card needed. When the trial ends, the Loro team switches your plan on; card payments aren't in the app yet.",
     )
   }
 }

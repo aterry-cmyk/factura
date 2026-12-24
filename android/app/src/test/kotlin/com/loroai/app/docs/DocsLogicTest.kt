@@ -277,7 +277,7 @@ class DocsLogicTest {
     assertEquals("Te quedan 11 días de prueba", DocsLogic.trialLine(11, es))
     assertEquals("Te queda 1 día de prueba", DocsLogic.trialLine(1, es))
     assertNull("no trial", DocsLogic.trialLine(null, es))
-    assertEquals("last day", "Tu prueba termina hoy", DocsLogic.trialLine(0, es))
+    assertEquals("zero only comes once it is over", "Tu prueba terminó", DocsLogic.trialLine(0, es))
     assertEquals("7 de 20 facturas este mes", DocsLogic.usageLine(7, 20, es))
     assertNull("usage only with a limit", DocsLogic.usageLine(7, null, es))
     assertEquals(0.35, DocsLogic.usageFraction(7, 20), 1e-9)
@@ -326,6 +326,16 @@ class DocsLogicTest {
     assertEquals(Sample.me.counts.clients, rows.first { it.key == MoreRows.Key.CLIENTS }.count)
     assertTrue("not an admin: no Admin row", rows.none { it.key == MoreRows.Key.ADMIN })
     assertTrue("the opening story isn't on Android yet", rows.none { it.path == MorePaths.storyPath })
+    val help = groups.first { it.id == "help" }.rows
+    assertEquals(
+      "support, the questions page, the terms, privacy",
+      listOf(MoreRows.Key.SUPPORT, MoreRows.Key.HELP, MoreRows.Key.TERMS, MoreRows.Key.PRIVACY), help.map { it.key },
+    )
+    assertEquals("support is a screen of the app", MorePaths.supportPath, help.first().path)
+    assertEquals(listOf("Soporte", "Preguntas frecuentes", "Términos de servicio", "Política de privacidad"), help.map { it.title })
+    assertEquals("/terms", help[2].path)
+    assertEquals("/privacy", help[3].path)
+    assertEquals("/terms?lang=en", MoreRows.groups(Sample.me, en).flatMap { it.rows }.first { it.key == MoreRows.Key.TERMS }.path)
     assertEquals("/support", rows.first { it.key == MoreRows.Key.HELP }.path)
     assertEquals("/support?lang=en", MoreRows.groups(Sample.me, en).flatMap { it.rows }.first { it.key == MoreRows.Key.HELP }.path)
 
@@ -341,6 +351,10 @@ class DocsLogicTest {
     assertEquals("Cliente", WebTitles.title("/clients/abc", es))
     assertEquals("New project", WebTitles.title("/projects/new?from=abc", en))
     assertEquals("Proyecto", WebTitles.title("/projects/abc", es))
+    assertEquals("Términos de servicio", WebTitles.title("/terms", es))
+    assertEquals("Terms of service", WebTitles.title("/terms?lang=en", en))
+    assertEquals("Política de privacidad", WebTitles.title("/privacy", es))
+    assertEquals("Preguntas frecuentes", WebTitles.title("/support", es))
     assertEquals("Loro", WebTitles.title("/somewhere", es))
   }
 }
