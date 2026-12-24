@@ -53,7 +53,8 @@ class VoiceLinesTest {
     )
   }
 
-  private val summary = "Listo. Una factura para María: pintura de sala, \$450. Total: \$450. Revisa los precios sugeridos antes de seguir."
+  // Longer than one breath (170 characters), so it is cut in two.
+  private val summary = "Listo. Una factura para María Fernanda Rodríguez: pintura interior de sala y comedor, \$450, y materiales, \$120. Total: \$570. Revisa los precios sugeridos antes de seguir, por favor."
 
   @Test
   fun everySentenceIsAskedForAtOnceAndPlayedInOrder() = runTest {
@@ -162,7 +163,7 @@ class VoiceLinesTest {
     val server = FakeVoice()
     val sound = Sound()
     val lines = sound.lines(server)
-    val ack = "Dale, causa, ya te la armo. Dame un segundito y te la tengo lista."
+    val ack = summary
     // Cut up, it would be two requests; made ready ahead, it is one clip.
     assertEquals(2, VoicePieces.split(ack).size)
     assertFalse(lines.ready(ack))

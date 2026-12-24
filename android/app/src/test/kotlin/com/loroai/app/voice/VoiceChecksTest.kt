@@ -182,13 +182,23 @@ class VoiceChecksTest {
 
   @Test
   fun aLongReplyIsCut() {
-    val text = "Listo. Una factura para María: pintura de sala, \$450. Total: \$450. Revisa los precios sugeridos antes de seguir."
+    val text = "Listo. Una factura para María Fernanda Rodríguez: pintura interior de sala y comedor, \$450, y materiales, \$120. Total: \$570. Revisa los precios sugeridos antes de seguir, por favor."
     val p = VoicePieces.split(text)
     assertTrue(p.size >= 2)
     // The first piece isn't a stub.
     assertTrue(p.first().length >= 25)
     // Nothing lost.
     assertEquals(text, p.joinToString(" "))
+  }
+
+  @Test
+  fun aShortReplyIsOneBreath() {
+    // 170 characters or fewer: one request to the voice, one piece of sound, however many sentences.
+    val text = "Listo. Una factura para María: pintura de sala, \$450. Total: \$450. Revisa los precios sugeridos antes de seguir."
+    assertEquals(listOf(text), VoicePieces.split(text))
+    assertEquals(listOf("¡De nada, causa! Aquí estoy."), VoicePieces.split("  ¡De nada, causa!\n Aquí estoy. "))
+    val edge = "a".repeat(VoicePieces.ONE_BREATH - 1) + "."
+    assertEquals(1, VoicePieces.split(edge).size)
   }
 
   @Test

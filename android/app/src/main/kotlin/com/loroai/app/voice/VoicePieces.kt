@@ -4,7 +4,8 @@ package com.loroai.app.voice
  * Cuts what Loro will say into pieces he can start saying one at a time, so the first sentence
  * plays while the rest is still being turned into sound. Same rule as the iPhone app
  * (VoicePieces.swift) and the web app (useVoice.ts): sentences; a piece under 25 characters joins
- * the next; later pieces merge up to 160.
+ * the next; later pieces merge up to 160. Anything of 170 characters or fewer is not cut at all:
+ * one breath.
  */
 object VoicePieces {
   /** The first piece is at least this long, so it still sounds like a sentence. */
@@ -12,9 +13,15 @@ object VoicePieces {
   /** Later pieces are merged up to this many characters. */
   const val LATER_MAX = 160
 
+  /** A reply this short is fetched and said as ONE piece: cut up, each sentence starts cold and sounds read. */
+  const val ONE_BREATH = 170
+
+  private val whiteSpace = Regex("\\s+")
+
   fun split(text: String): List<String> {
     val clean = text.trim()
     if (clean.isEmpty()) return emptyList()
+    if (clean.length <= ONE_BREATH) return listOf(clean.replace(whiteSpace, " "))
 
     val sentences = mutableListOf<String>()
     val current = StringBuilder()

@@ -135,6 +135,21 @@ object CreateRules {
   fun voiceFailure(lang: Lang): String =
     Words(lang)("No te entendí. Dímelo otra vez con cada cosa y su precio.", "I didn't get that. Say it again with each thing and its price.")
 
+  private val notLetters = Regex("[^\\p{L}]+")
+  private val docWords = setOf("factura", "invoice", "estimado", "estimate", "presupuesto", "cotización", "cotizacion", "quote")
+
+  /**
+   * Words that are very likely a job (an amount, the word invoice or estimate, or a long sentence).
+   * The voice conversation uses it for one thing: whether Loro says "on it" right away. What the
+   * words mean is the server's reading (lib/voice-turn.ts `likelyJob`).
+   */
+  fun likelyJob(said: String): Boolean {
+    val t = said.lowercase()
+    if (t.any { it.isDigit() }) return true
+    val words = t.split(notLetters).filter { it.isNotEmpty() }
+    return words.any { it in docWords } || words.size >= 8
+  }
+
   /**
    * How Loro asks a follow-up question out loud. In the voice conversation the first one starts
    * with "Bien."; on the typed screen it starts with the screen's title.
@@ -246,6 +261,9 @@ object CreateRules {
   private val whiteSpace = Regex("\\s+")
   private val sentenceShape = Regex("[^.!?…]+[.!?…]+[\"»”)]*\\s*|[^.!?…]+\$")
 
+  /** A reply this short (in characters) is one request to the voice and one piece of sound. */
+  const val ONE_BREATH = 170
+
   /**
    * What Loro says, in pieces he can start on quickly: sentence by sentence, with very short ones
    * joined to the next so it never sounds choppy (components/useVoice.ts `speakPieces`). One
@@ -254,6 +272,8 @@ object CreateRules {
   fun speakPieces(text: String): List<String> {
     val flat = trimmed(text.replace(whiteSpace, " "))
     val sentences = sentenceShape.findAll(flat).map { trimmed(it.value) }.filter { it.isNotEmpty() }.toList()
+    // Something short is said in one breath: cut in pieces, each sentence starts cold and it sounds read.
+    if (flat.isNotEmpty() && flat.length <= ONE_BREATH) return listOf(flat)
     val out = mutableListOf<String>()
     for (s in sentences) {
       val last = out.lastOrNull()
