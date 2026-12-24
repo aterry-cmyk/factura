@@ -16,7 +16,7 @@ adb shell settings put system screen_off_timeout 1800000 || true
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true
 
-SCREENS="door phone code signin signup-name setup-business setup-trades setup-pay setup-prices home main-review review-terms questions thinking prices documents estimates document clients chat more voice-listening voice-speaking main-voice system"
+SCREENS="door phone code signin signup-name signup-plan setup-business setup-place setup-pay setup-voice setup-prices home main-review review-terms questions thinking prices documents estimates document clients chat more voice-listening voice-speaking main-voice system"
 
 shoot() { # tag, dark (true|false), list of screens
   local tag="$1" dark="$2"; shift 2
