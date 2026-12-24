@@ -1,0 +1,198 @@
+package com.loroai.app.root
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.loroai.app.create.CreateDraft
+import com.loroai.app.create.CreateFlow
+import com.loroai.app.create.CreateOutcome
+import com.loroai.app.create.CreateStart
+import com.loroai.app.create.CreateModel
+import com.loroai.app.create.CreatePhase
+import com.loroai.app.create.QuestionsScreen
+import com.loroai.app.create.TermsScreen
+import com.loroai.app.create.ThinkingScreen
+import com.loroai.app.data.AppModel
+import com.loroai.app.data.DocKind
+import com.loroai.app.data.Lang
+import com.loroai.app.data.Sample
+import com.loroai.app.docs.ChatModel
+import com.loroai.app.docs.ChatView
+import com.loroai.app.docs.ClientsModel
+import com.loroai.app.docs.ClientsView
+import com.loroai.app.docs.DocumentModel
+import com.loroai.app.docs.DocumentView
+import com.loroai.app.docs.DocumentsModel
+import com.loroai.app.docs.DocumentsView
+import com.loroai.app.docs.MoreView
+import com.loroai.app.docs.MyPricesModel
+import com.loroai.app.docs.MyPricesView
+import com.loroai.app.onboarding.DemoSetup
+import com.loroai.app.onboarding.DemoSignup
+import com.loroai.app.onboarding.OnboardingDemo
+import com.loroai.app.onboarding.SetupStep
+import com.loroai.app.onboarding.SignupStep
+import com.loroai.app.kit.ButtonKind
+import com.loroai.app.kit.ButtonSize
+import com.loroai.app.kit.Chip
+import com.loroai.app.kit.FieldKind
+import com.loroai.app.kit.LoroButton
+import com.loroai.app.kit.LoroField
+import com.loroai.app.kit.LoroText
+import com.loroai.app.kit.Palette
+import com.loroai.app.kit.PillTone
+import com.loroai.app.kit.Screen
+import com.loroai.app.kit.Space
+import com.loroai.app.kit.StatusPill
+import com.loroai.app.kit.StepProgress
+import com.loroai.app.kit.Tab
+import com.loroai.app.kit.TypeStyle
+import com.loroai.app.voice.HomeActions
+import com.loroai.app.voice.HomeState
+import com.loroai.app.voice.HomeView
+import com.loroai.app.voice.VoiceActions
+import com.loroai.app.voice.VoicePhase
+import com.loroai.app.voice.VoiceState
+import com.loroai.app.voice.VoiceView
+
+// One screen with sample data, chosen by the launch extra `LoroScreen <name>` (test builds only).
+// The GitHub build uses it to take pictures on a real Android emulator; it is never reached in
+// normal use. Loro holds still (`frozenAt`) where a screen allows it, so pictures can be compared.
+
+private const val T = 1.3
+
+@Composable
+fun DemoScreen(name: String, app: AppModel) {
+  val service = app.service
+  val lang = Lang.ES
+  val explain: (Throwable) -> String = { app.handle(it) }
+  when (name) {
+    "home" -> DemoHome()
+    // The real signed-in app, opening its full-screen cover the way a tap does.
+    "main-review" -> MainView(app, autoOpen = "review")
+    "main-voice" -> MainView(app, autoOpen = "voice")
+    "thinking" -> ThinkingScreen(words = Sample.transcript, lang = lang, stopped = null, notice = "", onRetry = {}, onByHand = {}, onClose = {})
+    "questions" -> {
+      val model = remember {
+        CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null), phase = CreatePhase.Questions, questions = Sample.parsed.questions)
+      }
+      QuestionsScreen(model = model, onClose = {})
+    }
+    "review" -> {
+      val summary = "Listo. Una factura para María: pintura interior de sala y comedor, \$450; materiales, \$120, precio sugerido. Total: \$570. Revisa los precios sugeridos antes de seguir."
+      val model = remember {
+        CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null).copy(transcript = Sample.transcript), summary = summary)
+      }
+      CreateFlow(model = model, start = CreateStart.Outcome(CreateOutcome.Ready(summary)), onSaved = {}, onClose = {})
+    }
+    "review-terms" -> {
+      val model = remember { CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null)) }
+      TermsScreen(model = model, onDone = {})
+    }
+    "voice-listening" -> VoiceView(
+      state = VoiceState(phase = VoicePhase.Hearing, heard = "Factura para María por pintar la sala y el comedor, cuatrocientos cincuenta", level = 0.7),
+      onKind = {}, actions = VoiceActions(), frozenAt = T,
+    )
+    "voice-speaking" -> VoiceView(
+      state = VoiceState(phase = VoicePhase.Speaking, heard = "Factura para María", reply = "Listo. Una factura para María: pintura de sala y comedor, \$450. Total: \$450.", level = 0.6),
+      onKind = {}, actions = VoiceActions(), frozenAt = T,
+    )
+    "documents" -> DemoTabs(Tab.Invoices) {
+      val model = remember { DocumentsModel(service = service, lang = lang, explain = explain, preloaded = Sample.list) }
+      DocumentsView(model = model, onOpen = {}, onCreate = {})
+    }
+    "estimates" -> DemoTabs(Tab.Invoices) {
+      val model = remember { DocumentsModel(service = service, lang = lang, explain = explain, preloaded = Sample.list, kind = DocKind.ESTIMATE) }
+      DocumentsView(model = model, onOpen = {}, onCreate = {})
+    }
+    "document" -> {
+      val model = remember { DocumentModel(id = Sample.detail.doc.id, service = service, lang = lang, explain = explain, detail = Sample.detail) }
+      DocumentView(model = model, onBack = {}, onOpen = {}, onOpenWeb = {})
+    }
+    "clients" -> {
+      val model = remember { ClientsModel(service = service, lang = lang, explain = explain, clients = Sample.clients) }
+      ClientsView(model = model, onBack = {}, onOpenWeb = {}, onCreate = {})
+    }
+    "chat" -> {
+      val model = remember { ChatModel(service = service, lang = lang, explain = explain, turns = Sample.chat, suggestions = Sample.suggestions) }
+      ChatView(model = model, onClose = {})
+    }
+    "prices" -> {
+      val model = remember { MyPricesModel(service = service, lang = lang, explain = explain, preloaded = Sample.prices) }
+      MyPricesView(model = model, onBack = {})
+    }
+    "more" -> DemoTabs(Tab.More) { MoreView(app = app, onClients = {}, onOpenWeb = {}, onSignOut = {}) }
+    "system" -> SystemSheet()
+    "signup-plan" -> DemoSignup(service = service, lang = lang, step = SignupStep.PLAN, frozenAt = T)
+    "setup-voice" -> DemoSetup(service = service, lang = lang, step = SetupStep.VOICE, frozenAt = T)
+    "setup-place" -> DemoSetup(service = service, lang = lang, step = SetupStep.PLACE, frozenAt = T)
+    else -> {
+      // The signed-out and setup screens ("door", "phone", "code", "signin", "signup-name", "setup-…").
+      val shown = OnboardingDemo(name = name, service = service, lang = lang, frozenAt = T)
+      if (!shown) DemoHome()
+    }
+  }
+}
+
+@Composable
+private fun DemoHome() {
+  var home by remember { mutableStateOf(HomeState(name = Sample.me.user.name, examples = homeExamples(Lang.ES))) }
+  DemoTabs(Tab.Loro) { HomeView(state = home, onState = { home = it }, actions = HomeActions(), frozenAt = T, hour = 9) }
+}
+
+@Composable
+private fun DemoTabs(which: Tab, content: @Composable () -> Unit) {
+  TabScaffold(tab = which, onTab = {}, es = true, content = content)
+}
+
+/** The design system on one page: type, colour, buttons, fields, pills. */
+@Composable
+fun SystemSheet() {
+  var text by remember { mutableStateOf("Pintura Hernández") }
+  var empty by remember { mutableStateOf("") }
+  Screen {
+    Column(
+      modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.screen),
+      verticalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+      LoroText("Display 32", TypeStyle.Display)
+      LoroText("Title 26", TypeStyle.Title)
+      LoroText("Heading 20", TypeStyle.Heading)
+      LoroText("\$26,440.00", TypeStyle.Figure)
+      LoroText("Body strong 17", TypeStyle.BodyStrong)
+      LoroText("Body 17: dime el trabajo y te hago la factura.", TypeStyle.Body)
+      LoroText("Support 15: todo se puede cambiar después.", TypeStyle.Support, Palette.muted)
+      LoroText("Caption 13", TypeStyle.Caption, Palette.muted)
+      LoroButton("Botón principal", onClick = {})
+      Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        LoroButton("Fuerte", onClick = {}, modifier = Modifier.weight(1f), kind = ButtonKind.Strong, size = ButtonSize.Regular)
+        LoroButton("Tranquilo", onClick = {}, modifier = Modifier.weight(1f), kind = ButtonKind.Quiet, size = ButtonSize.Regular)
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        LoroButton("Compacto", onClick = {}, kind = ButtonKind.Primary, size = ButtonSize.Compact, fill = false)
+        LoroButton("Borrar", onClick = {}, kind = ButtonKind.Danger, size = ButtonSize.Compact, fill = false)
+        Chip("Todas", onClick = {}, on = true)
+        Chip("Enviadas", onClick = {})
+      }
+      LoroField("Nombre de tu empresa", text, { text = it })
+      LoroField("Tu email", empty, { empty = it }, placeholder = "tu@correo.com", kind = FieldKind.Email, error = "Escribe tu email.")
+      Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        StatusPill("Borrador")
+        StatusPill("Pagada", PillTone.Good)
+        StatusPill("Enviada", PillTone.Wait)
+        StatusPill("Vencida", PillTone.Bad)
+      }
+      StepProgress(step = 3, of = 8)
+    }
+  }
+}

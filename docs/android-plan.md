@@ -1,0 +1,116 @@
+# Loro for Android in Kotlin + Jetpack Compose — audit, plan and status
+
+Started Dec 23, 2026. The goal: a native Android app that matches the native iPhone app (`native/`, SwiftUI) screen for screen and talks to the same server. Today's Android app is the website inside a Capacitor shell (`mobile/android`); it stays as it is until this one replaces it.
+
+## 1. What the iPhone app has (the thing to mirror)
+
+Source: `native/Sources/*`, `docs/native-plan.md`, `docs/native-api-contract.md`, the picture galleries (`Shots*`), and the new sign-in contract.
+
+| Area | Screens and states |
+|---|---|
+| Launch | Loro breathing while the app asks the server who is here; "No hay conexión" with retry. |
+| Signed out | The **door**: moving collage (Loro tiles + product tiles drawn in code), "Tú hablas, / Loro factura.", Continue with Apple (iPhone only), Continue with phone, Continue with email, ES/EN, the privacy line. **Phone**: number with a fixed +1, formatting as typed. **Code**: six boxes, autofill from the text message, checks itself, wrong code shakes, resend with countdown, change number. Results: signed in / new account → questions / "link": sign in once with email to connect the phone. **Email sign-in**, **forgot password**. |
+| Sign-up questions | Language, name, birthday (can skip), business name, cell, email + password, plan (Free / Invoicing $49 / CRM $250), WhatsApp yes/no. A phone sign-up skips the cell and the email/password steps. |
+| Business setup | Hello, business name + owner + **several trades**, registered? (LLC/corp/sole/not yet, EIN, website), contact, state + sales tax, how you get paid + due days + reminders, voice (country accent, woman/man, app language), **prices step** (his own price list, starters per trade), logo, help offers (website $300, EIN), done. |
+| Home (tab Loro) | Greeting by the clock, Loro, the big talk button, a text box, example lines, "continue where you left off", account and chat buttons. |
+| Talking with Loro | Full screen: idle, starting, listening, hearing (live words), thinking, speaking (his beak follows his voice; tap to cut in), done, error. Invoice/estimate choice. Sounds when the microphone opens and closes. Loro answers at once ("Dale, ya te la armo") while the invoice is worked out, asks what's missing out loud, then reads the summary while the review opens. The country persona flavours his lines. |
+| Create | Thinking (rotating lines), questions (chips, free text, skip), the one-page review (kind, customer, each line with **title and detail**, quantity, price, suggested-price badge with its reason and confirm, add/remove, totals), the terms (customer details, tax, due, reminders, late fee, payment methods, document language, notes), save. Offer to keep a typed price in "Mis precios". |
+| Facturas / Estimados | Numbers on top, filters, search, rows with status, loading / empty / error. |
+| A document | The document, status, "seen" line, history; send by email / SMS / WhatsApp, send from my WhatsApp, copy and share link, PDF, see as the client, mark paid / unpaid, accept, convert to invoice, void. |
+| Clients | List with what each owes or has paid. (A client's page is a web page.) |
+| Chat with Loro | Suggestions, thinking, failed turn rolled back. |
+| More | Clients, Estimador, Mis precios, Equipo, Cobros en línea, WhatsApp, Ajustes del negocio, Mi cuenta, Voz de Loro, Admin, Ayuda, language, sign out. |
+| Mis precios | His price list: lines by trade, add / edit / remove, starters, "tell Loro your prices". |
+| Push | Permission, token to the server, a tapped notice opens its document. |
+
+**Shown as web pages inside the iPhone app** (signed in, the site's own bars hidden by `html.embedded`): Proyectos (the tab), a client's page, Estimador, Equipo, Cobros en línea, WhatsApp, Ajustes del negocio, Voz de Loro, Mi cuenta, Admin, Ayuda. **Android shows the same ones as web pages.**
+
+Not in the iPhone app either (so not here): photo and plans (PDF) as a starting point, resuming half-done work, editing a saved draft, team-invite sign-ups, the first-time tour.
+
+## 2. What the server offers
+
+Everything in `docs/native-api-contract.md` (616 lines) plus the app endpoints (`/api/me`, `/api/app/documents`, `/api/app/documents/<id>`, `/api/app/clients`, `/api/my-prices*`) and the new sign-in routes (`/api/auth/phone/start`, `/api/auth/phone/verify`, `phoneProof` on `/api/signup` and `/api/login`). The rules the Android client follows:
+
+- **Auth is one cookie**, `loro_session` (43 characters, 30 days). No tokens. The app keeps it encrypted with a key in the phone's keystore and sends it only to Loro's own host. A 401 `signed_out` anywhere sends the app back to the door.
+- **Errors are `{ "error": code }`** with a status; 400s add `errors: ["field: message"]`; 402 = a plan limit; 501 = that service isn't connected (the app says so, never fakes); 429 `wait` carries the seconds.
+- **Money is whole cents**, totals are computed by the server.
+- The app identifies itself with `User-Agent: LoroNative/1 (Android)`; web pages opened inside the app carry the same mark, which is what turns on the embedded look.
+- The app needs **no server change** to work. Two things do need the server later: push on Android (below) and anything not yet deployed from the sign-in work.
+
+## 3. How Android is built and tested here
+
+- This Mac has **no Java, no Gradle, no Android SDK** and very little disk. Nothing Android can be compiled or run locally, and nothing is installed. **GitHub Actions is the compiler**: `.github/workflows/android-native.yml` ("Android app (Compose)"), the same idea as the iPhone app's workflow.
+- The project is `android/` (beside `native/`), one Gradle module, application id **`com.loroai.app`** (the same app as `mobile/android`, so it arrives as an update), version 2.0. It reuses the Gradle wrapper and Android plugin versions that `mobile/android` already builds with on GitHub (Gradle 9.8.2, AGP 9.4.1, compileSdk 37, minSdk 26). Kotlin 2.4.21, Compose BOM 2026.12.
+- **Check** (every run): compile → unit tests (JUnit, plain JVM; they include decoding the server's real answers from `native/Fixtures`) → an **Android emulator on the runner** opens the debug app once per screen with sample data (`--es LoroScreen <name>`, the same trick as the iPhone build) and saves PNGs: a current phone in light and dark, and a 320 × 568 dp small phone. Artifact: `loro-android-screens`. A screen that crashes fails the run.
+- **Release** (`goal: release`): also builds the signed `.aab` (for Google Play) and `.apk` (installs on a phone), with the signing secrets the current app already has. Build numbers start at 2000 so they are above anything `mobile/` used.
+- How `mobile/` is released today: `.github/workflows/mobile.yml` builds a signed bundle and uploads it as an artifact; **nothing uploads to Google Play automatically** (the `.aab` is uploaded by hand in the Play Console). The new workflow does the same.
+- Rules for writing screens: `android/CONVENTIONS.md`.
+
+## 4. How the code is laid out
+
+`android/app/src/main/kotlin/com/loroai/app/`
+
+| Package | What (mirrors) |
+|---|---|
+| `kit` | Design system from the iPhone tokens: colours (light/dark), 8 type styles (Baloo 2, DM Sans, bundled), spacing, radii, motion springs, haptics; components (buttons, fields, cards, chips, pills, bars, tabs); the mascot (same pictures, same movement, number for number); icons; the embedded web page. (`LoroKit` design + components) |
+| `data` | Models, money / phone / date helpers, error wording (ES/EN), `LoroService` (the server interface), `LoroApi` (OkHttp + the session cookie), the encrypted session store, `SampleService` + `Sample` (pictures and tests only), `AppModel`. (`LoroKit` models + API + app) |
+| `onboarding` | Door, phone, code, email sign-in, forgot password, sign-up questions, business setup incl. trades and prices. (`LoroOnboarding`) |
+| `create` | Words → questions → review → terms → saved. (`LoroCreate`) |
+| `docs` | Facturas/Estimados, a document, clients, chat, More, Mis precios, web screens. (`LoroDocs`) |
+| `voice` | Home, the voice screen, the voice engine (Android speech recognition on the phone, `/api/speak` for Loro's voice with the phone's own voice as fallback, earcons, the country persona). (`LoroVoice` + Home/Voice from `LoroKit`) |
+| `root` | Which world shows (loading, offline, signed out, setup, in), tabs and pushed screens, the voice session joined to create, links, the demo screens for the pictures. (`LoroRoot`) |
+
+## 5. Differences from the iPhone app, on purpose
+
+- No "Continue with Apple" on Android (the contract says phone and email only).
+- Touch targets are 48dp (Android's minimum) where the iPhone uses 44pt.
+- The system back button/gesture does what each screen's own back does.
+- Listening uses Android's speech recognizer, which decides the end of a sentence itself; the iPhone app uses its own silence timer. Behaviour on a real phone has to be tuned on a real phone.
+- The opening story (short videos) is not on Android yet.
+
+## 6. Push notifications on Android: not connected, and why
+
+The server sends notifications **only to Apple** (`/api/push/register` accepts an Apple token; `lib/` sends to APNs). Android needs Google's Firebase Cloud Messaging: (1) a Firebase project for `com.loroai.app` and its `google-services.json`, (2) a server change to send through FCM and accept Android tokens. Until both exist the Android app does **not** ask for notification permission (asking for notices that can never arrive would be fake). What already works: `loroai://open/<path>` links open the right place in the app, which is what a tapped notice will use.
+
+## 7. What the owner has to provide
+
+1. **Nothing new for a signed build**: `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` are already in the repository's secrets (the current app's Android build used them on Dec 23).
+2. To put it on phones through Google Play: upload the `.aab` from the run's artifact in the Play Console (one sign-in to Google Play Console), as with the current app.
+3. Later, for push: a Firebase project (one Google sign-in) — and the server work in section 6.
+
+## 8. Status (Dec 24, 2026)
+
+**Built and checked on GitHub** (branch `android-native`; nothing is on `main`):
+
+- The project compiles on GitHub Actions; **212 unit tests pass** (the iPhone app's checks ported: sign-up, phone sign-in, setup, prices, create rules, documents, voice wording, plus decoding the server's real answers).
+- An Android emulator on the runner photographs **28 screens** on a current phone, 7 in the phone's dark mode and all 28 on a 320 × 568 dp small phone; no screen crashes. The pictures were looked at one by one: fonts, colours, the mascot, long names and big amounts, the small phone and dark mode all draw as designed.
+- The **signed release build** (shrunk, signed with the existing key) installs and starts on the emulator and reaches the sign-in door by asking the live server who is here.
+- About 20,400 lines of Kotlin in `android/app/src/main` and 4,700 lines of tests.
+
+| Area | State |
+|---|---|
+| Door with the moving collage, phone number, 6-digit code, "link" case, email sign-in, forgot password | Built. Never run against the live server (the new sign-in routes were not deployed when this was written). |
+| Sign-up questions (email and phone variants), plans, WhatsApp | Built |
+| Business setup: business + several trades, registered, contact, state/tax, how you get paid, voice, **prices**, logo, help offers, done | Built |
+| Home | Built |
+| Talking with Loro: the voice screen, the engine (Android speech recognition, `/api/speak`, the phone's own voice as fallback, earcons, audio focus), the conversation joined to create, the country persona | Built. The screen is photographed in every state; **the microphone, the recognizer and the sound have never run on a real phone.** |
+| Create: thinking, questions, review with each line's title and detail, terms, save, "save as my price" | Built |
+| Facturas / Estimados, a document (send, share, PDF, paid, accept, convert, void), clients, chat, More, Mis precios | Built |
+| Web pages inside the app (Proyectos, client page, Estimador, Equipo, Cobros en línea, WhatsApp, Ajustes, Voz de Loro, Mi cuenta, Admin, Ayuda) | Built (`WebPage`: signed in with the same session, file picking for uploads, outside links open outside). Not exercised against the live site from Android. |
+| Links `loroai://open/<path>` | Built |
+| Push notifications | **Not connected** (section 6) |
+| The opening story (videos) | Not on Android |
+| Pull to refresh | A refresh button instead |
+
+**What could not be tested here, and needs a real Android phone:** signing in against the live server; the keyboard and autofill of the texted code; the microphone permission, Android's speech recognition in Spanish (it varies by phone maker), the end of a spoken turn, Loro's voice and cutting in; the earcons; haptics; opening and sharing a PDF; the embedded web pages (cookies, uploads); the back gesture everywhere; frame rate of the collage and the mascot on a cheap phone; TalkBack.
+
+**Known limits**
+- Amounts are 32-bit cents in the models (up to $21,474,836.47 per total); the create rules hold at that ceiling rather than wrap.
+- `Sizes.tap` is 48dp; a few iPhone-tight rows are a little taller here.
+- Some icons are the nearest Material icon to the iPhone's symbol (listed in the helpers' notes: Zelle, Venmo, check, WhatsApp).
+- The phone-door error sentences live in `onboarding/PhoneSignInLogic.kt` (`DoorWords`), mirroring the iPhone wording; `data/ErrorWords.kt` has the general ones.
+
+**Next steps**
+1. Alvaro: bring `android-native` into `main` when he wants it there (one command, in the hand-over).
+2. Run "Android app (Compose)" with `goal: release` → install the `.apk` from the artifact on a real Android phone → the pass listed above.
+3. Push for Android (Firebase + server), then replace `mobile/android` in the Play Console with this app's `.aab`.

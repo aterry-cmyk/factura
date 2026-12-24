@@ -1,0 +1,93 @@
+{
+  "doc": {
+    "id": "dc3a61f6-1a2d-4bfb-9e0b-c592fd863dea",
+    "kind": "invoice",
+    "number": "F-0001",
+    "status": "sent",
+    "customer": {
+      "name": "Juan Pérez",
+      "company": "Pérez & Hijos",
+      "email": "juan@example.com",
+      "phone": "+13015550111"
+    },
+    "business": {
+      "name": "Pintura Hernández",
+      "ownerName": "",
+      "address": "",
+      "phone": "+13015550199",
+      "email": "",
+      "website": ""
+    },
+    "lang": "es",
+    "items": [
+      {
+        "description": "Pintura de cocina",
+        "quantity": 1,
+        "unitPriceCents": 120000,
+        "source": "said"
+      }
+    ],
+    "state": "MD",
+    "taxRate": 0,
+    "subtotalCents": 120000,
+    "taxCents": 0,
+    "totalCents": 120000,
+    "issueDate": "2026-12-23",
+    "dueDate": "2027-01-07",
+    "reminderDays": 7,
+    "lateFee": {
+      "type": "none"
+    },
+    "paymentMethods": {
+      "cash": {
+        "enabled": true
+      }
+    },
+    "notes": "",
+    "publicToken": "4ItcNW4GQZ_IbIyMbzCGt8pB",
+    "sentAt": null,
+    "viewedAt": null,
+    "lastViewedAt": null,
+    "viewCount": 0,
+    "paidAt": null,
+    "lastReminderAt": null,
+    "reminderCount": 0,
+    "createdAt": "2026-12-23T22:29:17.372Z",
+    "acceptedAt": null,
+    "acceptedBy": "",
+    "paidVia": null,
+    "paidAmountCents": null,
+    "payMethod": null,
+    "payMethodFeeCents": 0
+  },
+  "events": [
+    {
+      "kind": "unpaid",
+      "text": "Marcada no pagada / enviada",
+      "at": "2026-12-23T22:29:18.116Z"
+    },
+    {
+      "kind": "paid",
+      "text": "Marcada pagada",
+      "at": "2026-12-23T22:29:18.079Z"
+    },
+    {
+      "kind": "unpaid",
+      "text": "Marcada no pagada / enviada",
+      "at": "2026-12-23T22:29:17.380Z"
+    },
+    {
+      "kind": "created",
+      "text": "Creada F-0001",
+      "at": "2026-12-23T22:29:17.372Z"
+    }
+  ],
+  "publicUrl": "http://127.0.0.1:3100/i/4ItcNW4GQZ_IbIyMbzCGt8pB",
+  "whatsappShare": "https://wa.me/13015550111?text=Hola%20Juan%2C%20te%20mando%20la%20factura%20F-0001%20de%20Pintura%20Hern%C3%A1ndez%20por%20%241%2C200.00.%20Aqu%C3%AD%20la%20puedes%20ver%20y%20pagar%3A%20http%3A%2F%2F127.0.0.1%3A3100%2Fi%2F4ItcNW4GQZ_IbIyMbzCGt8pB",
+  "emailReady": true,
+  "smsReady": true,
+  "whatsappLoro": false,
+  "projectId": null,
+  "amountDueCents": 120000,
+  "lateFeeCents": 0
+}

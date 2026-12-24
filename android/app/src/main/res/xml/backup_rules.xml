@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sign-in is tied to this phone's keystore, so it is never copied to another phone. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="loro.session.xml" />
+</full-backup-content>

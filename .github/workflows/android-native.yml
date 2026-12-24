@@ -1,0 +1,148 @@
+# Builds Loro's native Android app (android/: Kotlin + Jetpack Compose) on GitHub's machines. This is
+# the only place it is compiled: the development Mac has no Java or Android SDK.
+# Run it from GitHub → Actions → "Android app (Compose)" → Run workflow.
+#   check    compiles, runs the unit tests, and saves pictures of the main screens taken on a real
+#            Android emulator (download them from the run's "loro-android-screens" artifact)
+#   release  all of the above, plus the signed app bundle (.aab for Google Play) and an .apk
+#            that installs straight on a phone ("loro-android-<n>" artifact)
+# Secrets for `release` are the same ones the current app (mobile/) already uses:
+#   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+name: Android app (Compose)
+on:
+  workflow_dispatch:
+    inputs:
+      goal:
+        description: What to do
+        type: choice
+        options: [check, release]
+        default: check
+      pictures:
+        description: Take the emulator pictures
+        type: boolean
+        default: true
+  # While the app is being built on its own branch, every push there is checked.
+  push:
+    branches: [android-native]
+    paths: ["android/**", ".github/workflows/android-native.yml"]
+
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: android } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      # The first real compile. A failed test doesn't stop the build and the pictures (they are the
+      # slow part to get back); it fails the run at the end instead.
+      - name: Compile the app
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain assembleDebug 2>&1 | tee $RUNNER_TEMP/build.log | grep -E "^e: |error:|FAILED|BUILD|What went wrong|^> |^\* " | tail -300
+      - name: Unit tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee $RUNNER_TEMP/tests.log | grep -E "^e: |FAILED|BUILD|tests completed|What went wrong|^> |Test.* > " | tail -200
+      - name: Test results in words
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = failed = 0
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              r = ET.parse(f).getroot()
+              total += int(r.get('tests', 0)); failed += int(r.get('failures', 0)) + int(r.get('errors', 0))
+              for c in r.findall('testcase'):
+                  for bad in list(c.findall('failure')) + list(c.findall('error')):
+                      print(f"FAILED {c.get('classname')}.{c.get('name')}: {(bad.get('message') or '')[:300]}")
+          print(f"{total} tests, {failed} failed")
+          PY
+      # The signed build, for Google Play and for installing on a phone. Build numbers start at 2000
+      # so they are always above the ones the current app (mobile/) has used. It is made before the
+      # pictures so the emulator can also start it once: proof that the shrunk, signed app really opens.
+      - name: Signed app bundle
+        id: release
+        continue-on-error: true
+        if: (github.event_name == 'workflow_dispatch' && inputs.goal == 'release') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::The signing secrets are missing (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)"; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/upload.jks
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain bundleRelease assembleRelease \
+            -PversionCode=$((2000 + ${{ github.run_number }})) \
+            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/upload.jks \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD" 2>&1 | grep -E "^e: |FAILED|BUILD|What went wrong|^> |Missing class|ERROR" | tail -150 || FAILED=1
+          rm -f $RUNNER_TEMP/upload.jks
+          [ -z "${FAILED:-}" ]
+      # GitHub's Linux machines can run the Android emulator at full speed once this is switched on.
+      - name: Let the emulator use the machine's virtualization
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pictures from a real Android emulator
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures
+        continue-on-error: true
+        id: pictures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          working-directory: android
+          script: bash scripts/shots.sh app/build/outputs/apk/debug/app-debug.apk ${{ runner.temp }}/screens app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loro-android-screens
+          path: |
+            ${{ runner.temp }}/screens
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/tests.log
+            android/app/build/reports/tests/testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loro-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: ignore
+      - name: Unit tests passed
+        if: steps.tests.outcome == 'failure'
+        run: |
+          echo "::error::The unit tests failed (see the Unit tests step)"
+          exit 1
+      - name: Pictures were taken
+        if: steps.pictures.outcome == 'failure'
+        run: |
+          echo "::error::The emulator pictures failed (a screen crashed, or the emulator did not start)"
+          exit 1
+      - name: Signed bundle was built
+        if: steps.release.outcome == 'failure'
+        run: |
+          echo "::error::The signed release build failed (see the Signed app bundle step)"
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: steps.release.outcome == 'success'
+        with:
+          name: loro-android-${{ github.run_number }}
+          # The .aab goes to Google Play; the .apk installs straight on an Android phone for testing.
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
