@@ -26,7 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.loroai.app.create.CreateFlow
 import com.loroai.app.create.CreateModel
 import com.loroai.app.create.CreateStart
@@ -190,7 +192,10 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
   BackHandler(enabled = making == null && path.isEmpty() && tab != Tab.Loro) { tab = Tab.Loro }
 
   Box(Modifier.fillMaxSize().background(Palette.page)) {
-    // The tabs stay alive underneath whatever is pushed on top of them.
+    // The tabs stay alive underneath whatever is pushed on top of them, but while they are covered
+    // a screen reader must not find them.
+    val covered = path.isNotEmpty() || making != null
+    Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
     TabScaffold(tab = tab, onTab = { tab = it }, es = lang == Lang.ES) {
     when (tab) {
       Tab.Loro -> HomeView(
@@ -223,6 +228,7 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
       )
     }
     }
+    }
 
     // Each thing on top paints the page colour edge to edge, then keeps its content clear of the bars.
     Box(Modifier.fillMaxSize()) {
@@ -233,7 +239,15 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
         label = "route",
       ) { top ->
         if (top != null) {
-          Box(Modifier.fillMaxSize().background(Palette.page).windowInsetsPadding(WindowInsets.safeDrawing)) {
+          Box(
+            Modifier
+              .fillMaxSize()
+              .background(Palette.page)
+              // A touch on an empty part of this screen stops here; it never reaches the tabs underneath.
+              .pointerInput(Unit) { }
+              .then(if (making != null) Modifier.clearAndSetSemantics { } else Modifier)
+              .windowInsetsPadding(WindowInsets.safeDrawing),
+          ) {
             when (val route = top.second) {
               is Route.Document -> {
                 val model = remember(route.id) { DocumentModel(id = route.id, service = app.service, lang = lang, explain = explain) }
@@ -271,7 +285,7 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
         // Keeps drawing the last thing while the cover slides away.
         var last by remember { mutableStateOf(making) }
         if (making != null) last = making
-        Box(Modifier.fillMaxSize().background(Palette.page).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().background(Palette.page).pointerInput(Unit) { }.windowInsetsPadding(WindowInsets.safeDrawing)) {
           AnimatedContent(targetState = last, transitionSpec = { Motion.step(true) }, contentKey = { it is Making.Voice }, label = "making") { m ->
             when (m) {
               is Making.Voice -> VoiceView(

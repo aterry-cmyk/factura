@@ -2,7 +2,9 @@
 # the only place it is compiled: the development Mac has no Java or Android SDK.
 # Run it from GitHub → Actions → "Android app (Compose)" → Run workflow.
 #   check    compiles, runs the unit tests, and saves pictures of the main screens taken on a real
-#            Android emulator (download them from the run's "loro-android-screens" artifact)
+#            Android emulator (download them from the run's "loro-android-screens" artifact).
+#            With "walk" ticked it also signs in to the real server with the test account
+#            (LORO_TEST_EMAIL / LORO_TEST_PASSWORD) and opens the real screens: reads only.
 #   release  all of the above, plus the signed app bundle (.aab for Google Play) and an .apk
 #            that installs straight on a phone ("loro-android-<n>" artifact)
 # Secrets for `release` are the same ones the current app (mobile/) already uses:
@@ -20,6 +22,10 @@ on:
         description: Take the emulator pictures
         type: boolean
         default: true
+      walk:
+        description: Also sign in on the emulator with the test account and walk through the real screens (reads only)
+        type: boolean
+        default: false
   # While the app is being built on its own branch, every push there is checked.
   push:
     branches: [android-native]
@@ -89,15 +95,21 @@ jobs:
           [ -z "${FAILED:-}" ]
       # GitHub's Linux machines can run the Android emulator at full speed once this is switched on.
       - name: Let the emulator use the machine's virtualization
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures || (github.event_name == 'push' && contains(github.event.head_commit.message, '[walk]')) || inputs.walk
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Pictures from a real Android emulator
-        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures
+        if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures || (github.event_name == 'push' && contains(github.event.head_commit.message, '[walk]')) || inputs.walk
         continue-on-error: true
         id: pictures
+        env:
+          LORO_SHOTS: ${{ (((github.event_name == 'push' && !contains(github.event.head_commit.message, '[no pictures]')) || inputs.pictures) && '1') || '0' }}
+          LORO_WALK: ${{ (((github.event_name == 'push' && contains(github.event.head_commit.message, '[walk]')) || inputs.walk) && '1') || '0' }}
+          # The sample account (the one Apple's reviewer also uses). The walk-through only reads.
+          LORO_EMAIL: ${{ secrets.LORO_TEST_EMAIL }}
+          LORO_PASSWORD: ${{ secrets.LORO_TEST_PASSWORD }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -107,7 +119,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           working-directory: android
-          script: bash scripts/shots.sh app/build/outputs/apk/debug/app-debug.apk ${{ runner.temp }}/screens app/build/outputs/apk/release/app-release.apk
+          script: bash scripts/emulator.sh app/build/outputs/apk/debug/app-debug.apk ${{ runner.temp }}/screens app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
