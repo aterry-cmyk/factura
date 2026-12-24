@@ -140,6 +140,10 @@ class CreateModel(
 
   private var firstPass: ParsedRequest? = null
 
+  /** Loro's own lead-in to his first question ("Va, una cosita: ¿cuántas ventanas fueron?"), when the server wrote one. */
+  var spokenLead: String? = null
+    private set
+
   /** A model already in a given state, for previews, tests and picking work back up. */
   constructor(
     service: LoroService,
@@ -181,6 +185,7 @@ class CreateModel(
     lastError = null
     saveErrors = emptyList()
     firstPass = null
+    spokenLead = null
     questions = emptyList()
     draft = draft.copy(transcript = words)
 
@@ -210,6 +215,32 @@ class CreateModel(
     if (parsed.questions.isNotEmpty()) {
       firstPass = parsed
       questions = parsed.questions
+      phase = CreatePhase.Questions
+      return CreateOutcome.Questions(parsed.questions)
+    }
+    return show(parsed)
+  }
+
+  /**
+   * The voice conversation already has Loro's reading of what was said (it came with the turn):
+   * take it as the first pass, exactly as `understand` would after asking for it.
+   */
+  fun take(parsed: ParsedRequest, transcript: String, chosenKind: DocKind?): CreateOutcome {
+    this.chosenKind = chosenKind
+    spoken = true
+    notice = ""
+    questionError = null
+    lastError = null
+    saveErrors = emptyList()
+    firstPass = null
+    spokenLead = null
+    questions = emptyList()
+    draft = draft.copy(transcript = CreateRules.trimmed(transcript))
+    if (parsed.questions.isNotEmpty()) {
+      firstPass = parsed
+      questions = parsed.questions
+      // How Loro leads into his first question, in his own words.
+      spokenLead = parsed.say
       phase = CreatePhase.Questions
       return CreateOutcome.Questions(parsed.questions)
     }
@@ -249,7 +280,9 @@ class CreateModel(
 
   private fun show(parsed: ParsedRequest): CreateOutcome {
     draft = draft.applied(parsed, chosenKind)
-    summary = draft.summary(lang)
+    // Loro's own words about the draft when the server sent them; the plain summary otherwise.
+    val said = CreateRules.trimmed(parsed.say ?: "")
+    summary = if (said.isEmpty()) draft.summary(lang) else said
     phase = CreatePhase.Review
     // The review screen looks up saved clients for the heard name when it opens
     // (`customerNameChanged`): a model never starts work of its own.

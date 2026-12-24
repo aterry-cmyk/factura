@@ -164,10 +164,12 @@ class CreateRulesTest {
   // tests/setup.test.ts — "Loro's voice in pieces"
   @Test
   fun speakPieces() {
-    assertEquals(
-      "speakPieces joins short sentences",
-      listOf("Listo. Hice la factura F-0001 para Juan, por \$2,200.", "Te mandé el PDF. Dime uno para enviarla, dos para editarla."),
-      r.speakPieces("Listo. Hice la factura F-0001 para Juan, por \$2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla."),
+    // Something short is one breath; a long one is cut so he can start on it quickly.
+    val short = "Listo. Hice la factura F-0001 para Juan, por \$2,200. Te mandé el PDF. Dime uno para enviarla, dos para editarla."
+    assertEquals("speakPieces says something short in one breath", listOf(short), r.speakPieces(short))
+    assertTrue(
+      "speakPieces cuts a long one",
+      r.speakPieces("Listo. Hice la factura F-0001 para Juan Hernández Castellanos, por \$2,200 en total con todo incluido. Te mandé el PDF para que la revises con calma antes de enviarla. Dime uno para enviarla, dos para editarla o tres para cancelarla.").size >= 2,
     )
     assertEquals("speakPieces with one word", listOf("Hola"), r.speakPieces("Hola"))
     assertEquals("speakPieces keeps a short question with what follows", listOf("¿Para quién es? Dime el nombre."), r.speakPieces("¿Para quién es? Dime el nombre."))

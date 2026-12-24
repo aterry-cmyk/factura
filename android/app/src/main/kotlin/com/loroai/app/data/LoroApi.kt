@@ -156,6 +156,7 @@ class LoroApi(
   @Serializable private data class PricesReply(val items: List<PriceItem> = emptyList())
   @Serializable private data class DraftsReply(val items: List<PriceDraft> = emptyList())
   @Serializable private data class ParseBody(val transcript: String, val answers: List<Answer>? = null)
+  @Serializable private data class TurnBody(val said: String, val transcript: String, val log: List<SpokenTurn>)
   @Serializable private data class StatusBody(val status: DocStatus, val via: String? = null)
   @Serializable private data class ChatBody(val path: String, val messages: List<ChatTurn>)
   @Serializable private data class ChatReply(val reply: String = "")
@@ -217,6 +218,9 @@ class LoroApi(
 
   override suspend fun parse(transcript: String, answers: List<Answer>?): ParsedRequest =
     read(ParsedRequest.serializer(), raw("POST", "api/parse", body = json(ParseBody.serializer(), ParseBody(transcript, answers))))
+
+  override suspend fun voiceTurn(said: String, transcript: String, log: List<SpokenTurn>): VoiceReply =
+    read(VoiceReply.serializer(), raw("POST", "api/voice/turn", body = json(TurnBody.serializer(), TurnBody(said, transcript, log.takeLast(8)))))
 
   override suspend fun transcribe(audio: ByteArray, mime: String, filename: String): String =
     read(Heard.serializer(), upload("api/transcribe", "audio", listOf(Triple(audio, mime, filename)))).text.trim()

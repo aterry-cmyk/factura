@@ -56,6 +56,13 @@ interface LoroService {
 
   // Making a document
   suspend fun parse(transcript: String, answers: List<Answer>?): ParsedRequest
+  /**
+   * One turn of the voice conversation: `said` is what he just said, `transcript` everything said
+   * about the job so far (this turn included), `log` the last things said by both. Talk comes back
+   * as words to say; work as the draft. A server without it answers 404 or 501, and the app reads
+   * the words as a job itself.
+   */
+  suspend fun voiceTurn(said: String, transcript: String, log: List<SpokenTurn>): VoiceReply = throw ApiError("setup", 501)
   suspend fun transcribe(audio: ByteArray, mime: String, filename: String): String
   suspend fun readPhotos(photos: List<ByteArray>): String
   suspend fun searchCustomers(q: String): List<Customer>

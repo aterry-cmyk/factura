@@ -355,7 +355,57 @@ data class ParsedRequest(
   val questions: List<FollowUp> = emptyList(),
   val model: String = "",
   val promptVersion: String = "",
+  /**
+   * What Loro says out loud about this draft, in his own words (the server checked every amount
+   * in it). Missing from older servers, or when the line didn't pass: the app says its plain summary.
+   * With questions, it is his lead-in plus the first question.
+   */
+  val say: String? = null,
 )
+
+/** One thing said in the voice conversation, kept so Loro's next answer follows from it. `who` is "owner" or "loro". */
+@Serializable
+data class SpokenTurn(val who: String, val text: String)
+
+/** What came back for one turn of talking to Loro (POST /api/voice/turn). */
+@Serializable(with = VoiceReplySerializer::class)
+sealed class VoiceReply {
+  /** It was talk (thanks, a question, something he didn't catch): Loro says this and keeps listening. */
+  data class Talk(val say: String) : VoiceReply()
+  /** It was work: the draft, or the questions before it, with Loro's words in `parsed.say`. */
+  data class Job(val parsed: ParsedRequest) : VoiceReply()
+}
+
+object VoiceReplySerializer : KSerializer<VoiceReply> {
+  override val descriptor: SerialDescriptor = buildClassSerialDescriptor("VoiceReply")
+
+  override fun deserialize(decoder: Decoder): VoiceReply {
+    val json = decoder as JsonDecoder
+    val o = json.decodeJsonElement() as? JsonObject ?: return VoiceReply.Talk("")
+    val intent = (o["intent"] as? JsonPrimitive)?.content
+    val parsed = o["parsed"]
+    if (intent == "job" && parsed != null) return VoiceReply.Job(json.json.decodeFromJsonElement(ParsedRequest.serializer(), parsed))
+    // "chat" and "again" are both something to say and then listen.
+    val say = o["say"] as? JsonPrimitive
+    return VoiceReply.Talk(if (say != null && say.isString) say.content else "")
+  }
+
+  override fun serialize(encoder: Encoder, value: VoiceReply) {
+    val json = encoder as JsonEncoder
+    json.encodeJsonElement(
+      buildJsonObject {
+        when (value) {
+          is VoiceReply.Talk -> {
+            put("intent", "chat"); put("say", value.say)
+          }
+          is VoiceReply.Job -> {
+            put("intent", "job"); put("parsed", json.json.encodeToJsonElement(ParsedRequest.serializer(), value.parsed))
+          }
+        }
+      },
+    )
+  }
+}
 
 @Serializable
 data class Answer(val question: String, val answer: String)
