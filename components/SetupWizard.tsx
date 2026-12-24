@@ -1,5 +1,6 @@
 "use client";
 
+import { MyPrices } from "@/components/MyPrices";
 import { errorText } from "@/lib/error-text";
 import { useEffect, useRef, useState } from "react";
 import { dict, US_STATES } from "@/lib/i18n";
@@ -10,14 +11,16 @@ import { COUNTRIES } from "@/lib/voice";
 import { TRADES, tradeList, tradeName, type Trade } from "@/lib/waitlist";
 
 /**
- * Questions 1–6 are saved together at the end of step 6; step 7 is the logo (its own upload); 8 offers the
- * Loro team's help when the business has no website, no EIN or isn't registered; 9 is "done".
+ * Questions 1–6 are saved together at the end of step 6; step 7 is his price list (saved on its own,
+ * and he can skip it); 8 is the logo (its own upload); 9 offers the Loro team's help when the business
+ * has no website, no EIN or isn't registered; 10 is "done".
  */
 const LAST_QUESTION = 6;
-const LOGO_STEP = 7;
-const STEPS = 7;
-const HELP = 8;
-const DONE = 9;
+const PRICES_STEP = 7;
+const LOGO_STEP = 8;
+const STEPS = 8;
+const HELP = 9;
+const DONE = 10;
 
 const digits = (s: string) => s.replace(/\D/g, "");
 const phoneOk = (s: string) => !digits(s) || digits(s).length === 10 || (digits(s).length === 11 && digits(s).startsWith("1"));
@@ -27,7 +30,7 @@ const showPhone = (e164: string) => {
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : e164;
 };
 
-export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settings; ownerName: string; hadLogo: boolean }) {
+export function SetupWizard({ defaults, ownerName, hadLogo, aiReady = false }: { defaults: Settings; ownerName: string; hadLogo: boolean; aiReady?: boolean }) {
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>(defaults.lang);
   const t = setupText(lang);
@@ -99,7 +102,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
       }),
     }).catch(() => null);
     setBusy(false);
-    if (res?.ok) return setStep(LOGO_STEP);
+    if (res?.ok) return setStep(PRICES_STEP);
     const data = (await res?.json().catch(() => null)) as { errors?: string[] } | null;
     const list = data?.errors?.length ? data.errors : [t.saveFailed];
     setErrors(list.map((e) => errorText(e, lang)));
@@ -349,6 +352,14 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           </>
         )}
 
+        {step === PRICES_STEP && (
+          <>
+            {loroSays(t.pricesQ, t.pricesHint)}
+            {/* His trades were saved a moment ago, so the list it fetches offers their common jobs. */}
+            <MyPrices lang={lang} trades={trade} aiReady={aiReady} compact onDone={() => setStep(LOGO_STEP)} />
+          </>
+        )}
+
         {step === LOGO_STEP && (
           <>
             {loroSays(t.logoQ, t.logoHint)}
@@ -406,7 +417,7 @@ export function SetupWizard({ defaults, ownerName, hadLogo }: { defaults: Settin
           <div className="note bad" role="alert">{errors.map((e) => <div key={e}>{e}</div>)}</div>
         )}
 
-        {!done && (
+        {!done && step !== PRICES_STEP && (
           <div className="setup-actions">
             {step === LOGO_STEP ? (
               <>

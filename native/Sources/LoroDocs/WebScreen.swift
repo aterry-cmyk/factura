@@ -52,7 +52,7 @@ public struct WebScreen: View {
     case "/settings/team": return w("Equipo", "Team")
     case "/account": return w("Mi cuenta", "My account")
     case "/estimator": return w("Estimador", "Estimator")
-    case "/prices": return w("Precios", "Prices")
+    case "/prices": return w("Precios de materiales", "Material prices")
     case "/admin": return "Admin"
     case "/support": return w("Ayuda y soporte", "Help and support")
     case "/projects/new": return w("Nuevo proyecto", "New project")

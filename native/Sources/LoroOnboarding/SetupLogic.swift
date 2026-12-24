@@ -5,14 +5,29 @@ import LoroKit
 // answers, what each step needs, the body sent at the end of step 6, where a server error sends
 // the person, and when the Loro team's help is offered.
 
-/// The screens of the setup, numbered as the web numbers them.
+/// The screens of the setup, in the order they come. `prices` (the app's own: "¿Cuánto cobras?")
+/// sits right after the answers are saved; the web numbers the others 1–7.
 public enum SetupStep: Int, CaseIterable, Hashable, Sendable {
-  case hello = 0, business, registered, contact, place, payment, voice, logo, help, done
+  case hello = 0, business, registered, contact, place, payment, voice, prices, logo, help, done
 
   /// The last step whose answers are saved together.
   public static let lastQuestion = SetupStep.voice
   /// How many steps the progress bar counts ("Paso n de 7").
   public static let counted = 7
+
+  /// Where the progress bar stands on this step, 1…7. The prices step isn't one of the seven: the
+  /// bar stays where the step before it left it. The help offer stays at 7.
+  public var progress: Int {
+    switch self {
+    case .hello, .business: 1
+    case .registered: 2
+    case .contact: 3
+    case .place: 4
+    case .payment: 5
+    case .voice, .prices: 6
+    case .logo, .help, .done: 7
+    }
+  }
 }
 
 /// Something a step still needs. Each one knows its sentence.
@@ -207,7 +222,7 @@ public enum Setup {
   /// What a step still needs before moving on, in the order it appears on the screen. Empty: go ahead.
   public static func issues(_ step: SetupStep, _ a: SetupAnswers) -> [SetupIssue] {
     switch step {
-    case .hello, .voice, .logo, .help, .done:
+    case .hello, .voice, .prices, .logo, .help, .done:
       return []
     case .business:
       return blank(a.name) ? [.name] : []
@@ -290,7 +305,8 @@ public enum Setup {
   /// Where the logo step leads.
   public static func afterLogo(_ a: SetupAnswers) -> SetupStep { offers(a).any ? .help : .done }
 
-  /// The step before this one. Help goes back to the logo; the first and last have none.
+  /// The step before this one. The logo goes back to the prices, help to the logo; the first and
+  /// last have none.
   public static func previous(_ step: SetupStep) -> SetupStep? {
     switch step {
     case .hello, .done: nil

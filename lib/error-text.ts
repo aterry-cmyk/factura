@@ -41,6 +41,18 @@ const ES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^Pick a language\.$/, () => "Escoge un idioma."],
   [/^Pick how your business is registered\.$/, () => "Escoge cómo está registrado tu negocio."],
   [/^Say whether you have an EIN\.$/, () => "Dinos si tienes EIN."],
+  // "Mis precios" (lib/my-prices.ts).
+  [/^Add at least one price\.$/, () => "Agrega por lo menos un precio."],
+  [/^(\d+) prices at a time at most\.$/, (m) => `Máximo ${m[1]} precios a la vez.`],
+  [/^Every price needs a description\.$/, () => "Cada precio necesita una descripción."],
+  [/^Keep the description under 120 characters\.$/, () => "La descripción puede tener hasta 120 letras."],
+  [/^Pick a unit from the list\.$/, () => "Escoge una unidad de la lista."],
+  [/^The price must be between \$0\.01 and \$1,000,000\.$/, () => "El precio va de $0.01 a $1,000,000."],
+  [/^That price isn't in your list\.$/, () => "Ese precio no está en tu lista."],
+  [/^Pick a trade from the list\.$/, () => "Escoge un oficio de la lista."],
+  [/^"(.*)" is here twice with the same unit\.$/, (m) => `«${m[1]}» está dos veces con la misma unidad.`],
+  [/^"(.*)" is already in your list with that unit\.$/, (m) => `«${m[1]}» ya está en tu lista con esa unidad.`],
+  [/^Your list can have (\d+) prices at most\.$/, (m) => `Tu lista puede tener hasta ${m[1]} precios.`],
 ];
 
 export function errorText(error: string, lang: Lang): string {

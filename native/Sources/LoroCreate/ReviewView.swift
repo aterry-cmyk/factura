@@ -83,6 +83,7 @@ private struct ReviewPage: View {
     .motion(Motion.quick, value: unconfirmed)
     .motion(Motion.move, value: model.saveErrors)
     .motion(Motion.move, value: saved)
+    .motion(Motion.quick, value: model.priceSaves)
   }
 
   // MARK: Loro
@@ -161,7 +162,10 @@ private struct ReviewPage: View {
           line: binding(line.id), number: n + 1, lang: lang,
           setPrice: { model.draft.setPrice(line.id, $0) },
           setConfirmed: { model.draft.setConfirmed(line.id, $0) },
-          remove: { model.draft.removeLine(line.id) })
+          remove: { model.draft.removeLine(line.id) },
+          canSavePrice: CreateRules.myPriceDraft(line) != nil,
+          priceSave: model.priceSave(for: line),
+          savePrice: { Task { await model.saveAsMyPrice(line.id) } })
           .arrives(2 + n, shown: visible)
           .transition(.rise)
       }
@@ -361,6 +365,10 @@ private struct LineCard: View {
   let setPrice: (String) -> Void
   let setConfirmed: (Bool) -> Void
   let remove: () -> Void
+  /// The line's price is his and complete: it can go into "Mis precios".
+  var canSavePrice = false
+  var priceSave: PriceSave.State?
+  var savePrice: () -> Void = {}
 
   private var t: CreateText { CreateText(lang) }
 
@@ -401,6 +409,7 @@ private struct LineCard: View {
             .contentTransition(.numericText())
         }
       }
+      if canSavePrice { myPrice }
     }
     .padding(Space.card)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -426,6 +435,47 @@ private struct LineCard: View {
       if cents > CreateRules.maxPriceCents { return w("El precio por unidad llega hasta $1,000,000.", "The price per unit goes up to $1,000,000.") }
     }
     return nil
+  }
+
+  /// "Guardar como mi precio": a quiet line at the foot of the card. It turns into "Guardado en
+  /// Mis precios" with a tick, and can't be pressed again while the line says the same.
+  @ViewBuilder private var myPrice: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      switch priceSave {
+      case .saved:
+        Label(t.savedToMyPrices, systemImage: "checkmark.circle.fill")
+          .loroText(.caption, color: Palette.green).fontWeight(.semibold)
+          .lineLimit(1).minimumScaleFactor(0.8)
+          .frame(minHeight: Size.tap, alignment: .leading)
+          .transition(.pop)
+      case .saving:
+        HStack(spacing: Space.xs) {
+          ProgressView().controlSize(.small).tint(Palette.sunDeep)
+          Text(t.savingMyPrice).loroText(.caption, color: Palette.muted).fontWeight(.semibold)
+        }
+        .frame(minHeight: Size.tap, alignment: .leading)
+      case .failed, nil:
+        Button {
+          Haptic.tap()
+          savePrice()
+        } label: {
+          Label(t.saveAsMyPrice, systemImage: "tag")
+            .loroText(.caption, color: Palette.green).fontWeight(.semibold)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(minWidth: Size.tap, minHeight: Size.tap, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        if case .failed(let why) = priceSave {
+          Label(why, systemImage: "exclamationmark.circle.fill").loroText(.caption, color: Palette.bad)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, Space.xs)
+            .transition(.rise)
+        }
+      }
+    }
+    // The line is a full finger tall, but takes only a text line's room in the card.
+    .padding(.vertical, -Space.xs)
   }
 
   /// "Confirmo este precio": one big, clear yes for a price Loro suggested.

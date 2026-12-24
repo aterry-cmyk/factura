@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SetupWizard } from "@/components/SetupWizard";
+import { aiConfigured } from "@/lib/ai/config";
 import { pageCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
@@ -18,7 +19,7 @@ export default async function WelcomePage() {
           <img src="/brand/loro-icon.svg" alt="" width={34} height={34} /> Loro AI
         </Link>
       </div>
-      <SetupWizard defaults={settings} ownerName={ctx.name} hadLogo={settings.hasLogo} />
+      <SetupWizard defaults={settings} ownerName={ctx.name} hadLogo={settings.hasLogo} aiReady={aiConfigured()} />
     </main>
   );
 }

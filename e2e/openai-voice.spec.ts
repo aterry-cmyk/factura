@@ -68,24 +68,25 @@ async function signIn(page: Page) {
   await expect(page.getByRole("heading", { name: "¿Qué hacemos hoy?" })).toBeVisible();
 }
 
-test("Loro speaks US Latino by default, and he can pick his own country's accent by ear", async ({ page }) => {
+test("Loro speaks with his country's accent by default (he's from México), and he can pick another voice by ear", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
   await expect(page.getByText("Voz natural (OpenAI)", { exact: true })).toBeVisible();
   const card = page.getByTestId("voice-settings");
-  await expect(card.getByTestId("voice-status")).toHaveText("Loro habla con la voz de Cedar (Latino de EE. UU. · el más natural). Suena igual en cualquier teléfono.");
+  await expect(card.getByTestId("voice-status")).toHaveText("Loro habla con la voz de Cedar (Con el acento de tu país). Suena igual en cualquier teléfono.");
   const list = card.getByTestId("voice-list");
-  await expect(list.getByRole("radio", { name: /Cedar.*Latino de EE\. UU\./ })).toHaveAttribute("aria-checked", "true");
+  await expect(list.getByRole("radio", { name: /Cedar.*Con el acento de tu país/ })).toHaveAttribute("aria-checked", "true");
   await expect(list.getByRole("radio", { name: /Inglés/ })).toHaveCount(0); // the app is in Spanish
 
   // ▶ a sample with his country's accent (México), without choosing it.
   await list.getByRole("button", { name: /^Escuchar a Marin, Con el acento de tu país/ }).click();
   await expect.poll(async () => (await openaiCalls(page)).at(-1)?.voice).toBe("marin");
   const sample = (await openaiCalls(page)).at(-1)!;
-  expect(sample.instructions).toContain("acento natural de México");
+  expect(sample.instructions).toContain("alguien de México");
+  expect(sample.instructions).toContain("Nunca como locutor");
   expect(sample.model).toBe("gpt-4o-mini-tts");
   expect(sample.input).toContain("Hola, soy tu asistente de facturas.");
-  await expect(list.getByRole("radio", { name: /Cedar.*Latino de EE\. UU\./ })).toHaveAttribute("aria-checked", "true");
+  await expect(list.getByRole("radio", { name: /Cedar.*Con el acento de tu país/ })).toHaveAttribute("aria-checked", "true");
 
   // Picking it saves it, and Loro talks with it from then on.
   await list.getByRole("radio", { name: /Marin.*Con el acento de tu país/ }).click();
@@ -100,16 +101,19 @@ test("Loro speaks US Latino by default, and he can pick his own country's accent
   expect(await post(page, "/api/settings", { voiceName: null })).toBe(200);
 });
 
-test("the summary is read in Loro's voice, US Latino; if the voice service fails, the device speaks", async ({ page }) => {
+test("the summary is read in Loro's voice, the way they talk in his country; if the voice service fails, the device speaks", async ({ page }) => {
   await signIn(page);
   await page.getByLabel("O escríbelo aquí").fill("Factura para Juan, pintar la cocina 2200");
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
   await expect.poll(async () => (await played(page)).length).toBe(2);
-  const said = (await openaiCalls(page)).at(-2)!;
+  // The two pieces are asked for at once, so either may reach the voice service first.
+  const said = (await openaiCalls(page)).slice(-2).find((c) => c.input.includes("Una factura para Juan"))!;
   expect(said.voice).toBe("cedar");
-  expect(said.instructions).toContain("Estados Unidos");
+  expect(said.instructions).toContain("alguien de México");
   expect(said.input).toContain("Una factura para Juan: Pintar la cocina, $2,200");
+  // He opens the way friends talk there; the facts after it are untouched.
+  expect(said.input).toMatch(/^(¡Listo, compa!|Ya quedó, compa\.|Aquí está, compa\.) Una factura para Juan/);
   expect(await spoken(page)).toEqual([]);
 
   await page.request.get(`${FAKE}/_azure?fail=1`);

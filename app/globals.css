@@ -1190,3 +1190,34 @@ html.embedded .db-side, html.embedded .with-loro > .loro-side { top: 18px; }
 html.embedded .save-bar.dirty { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 html.embedded .ch-dock { bottom: env(safe-area-inset-bottom, 0px); }
 html.embedded .wrap.chat-page { min-height: calc(100dvh - var(--top-h, 0px) - env(safe-area-inset-bottom, 0px)); }
+
+/* ---------- Mis precios (components/MyPrices.tsx): his price list, on /prices and in the first-time questions ----------
+   Wide: one line per price (job, price, unit, remove). Phones: the job and its remove button on one
+   line, the price and the unit under it, so nothing is cut at 320px. Every control is 46px tall. */
+.mp { display: grid; gap: 14px; }
+.mp > .card { margin-bottom: 0; }
+.mp-tell textarea { min-height: 84px; }
+.mp-tell .note, .mp-list .note { margin: 10px 0 0; }
+.mp-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.mp-group + .mp-group { margin-top: 22px; }
+.mp-group h3 { margin: 0 0 4px; }
+.mp-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 170px 46px; grid-template-areas: "desc price unit x"; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.mp-row .mp-desc { grid-area: desc; min-height: 46px; resize: none; overflow: hidden; line-height: 1.35; field-sizing: content; }
+.mp-row .mp-price { grid-area: price; position: relative; }
+.mp-row .mp-unit { grid-area: unit; }
+.mp-row .mp-x { grid-area: x; width: 46px; padding: 0; font-size: 22px; line-height: 1; color: var(--muted); }
+.mp-price span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-weight: 700; color: var(--muted); pointer-events: none; }
+.mp-price input { padding-left: 26px; font-variant-numeric: tabular-nums; }
+.mp-row.heard { box-shadow: inset 4px 0 0 var(--sun); padding-left: 14px; }
+.mp-add { margin-top: 4px; padding-inline: 4px; color: var(--accent); }
+.mp-read { list-style: none; margin: 0; padding: 0; }
+.mp-read li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.mp-read li:first-child { border-top: 0; }
+@media (max-width: 640px) {
+  .mp-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 46px; grid-template-areas: "desc desc x" "price unit unit"; padding-block: 10px; }
+}
+/* Inside the first-time questions the column is narrow at any width. */
+.mp.compact .mp-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 46px; grid-template-areas: "desc desc x" "price unit unit"; padding-block: 10px; }
+.mp.compact > .card { padding: 14px; }
+.mp.compact .mp-tell p { margin: 0 0 8px; }
+.mp.compact .mp-tell textarea { min-height: 96px; }

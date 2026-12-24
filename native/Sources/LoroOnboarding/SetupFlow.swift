@@ -4,8 +4,8 @@ import SwiftUI
 
 // The business questions after the first sign-in (the web's /welcome): who you are, how customers
 // reach you, where you work, how you get paid, how Loro talks, your logo. Steps 1–6 are saved
-// together at the end of step 6; the logo is its own upload; then the Loro team's help when it
-// applies, and "all set".
+// together at the end of step 6; then his prices (the app's own step, skippable, not one of the
+// seven); the logo is its own upload; then the Loro team's help when it applies, and "all set".
 
 public struct SetupFlow: View {
   @State private var model: SetupModel
@@ -39,7 +39,9 @@ public struct SetupFlow: View {
     Screen {
       VStack(spacing: 0) {
         if model.step != .hello, model.step != .done {
-          WizardBar(step: model.number, of: SetupStep.counted, canGoBack: !model.busy && !model.logoBusy, back: { model.back() })
+          WizardBar(
+            step: model.number, of: SetupStep.counted, canGoBack: !model.busy && !model.logoBusy && !model.prices.saving, back: { model.back() },
+            trailingTitle: model.step == .prices ? model.words("Saltar", "Skip") : nil, trailing: { model.skipPrices() })
             .transition(.opacity)
         }
         StepStage(step: model.step, index: \.rawValue) { step in
@@ -215,6 +217,16 @@ struct SetupPage: View {
               languageChips
             }
           }
+
+        case .prices:
+          QuestionStep(
+            mood: mood, title: w("¿Cuánto cobras?", "What do you charge?"),
+            support: w("Pon tus precios y Loro los usa cuando no digas uno. Lo puedes saltar.", "Add your prices and Loro uses them when you don't say one. You can skip this."),
+            next: model.prices.saving ? w("Guardando…", "Saving…") : next, busy: model.prices.saving, frozenAt: frozenAt, onNext: go
+          ) {
+            SetupPricesStep(prices: model.prices, lang: lang)
+          }
+          .task { await model.prices.loadStarters() }
 
         case .logo:
           QuestionStep(

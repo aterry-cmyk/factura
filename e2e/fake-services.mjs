@@ -37,6 +37,10 @@ function answerFor(text) {
       items.push({ description: d, quantity: 1, unit_price: 900, price_source: "said" });
     }
   }
+  // His own price list ("Mis precios"): feet he said times his rate per foot, marked as his price.
+  const rate = /<my_prices>[\s\S]*?- Pintura interior: \$([\d.]+) per sq ft/.exec(text)?.[1];
+  const feet = /(\d+) pies de pintura interior/i.exec(request)?.[1];
+  if (rate && feet) items.push({ description: `Pintura interior, ${feet} pies cuadrados`, quantity: Number(feet), unit_price: Number(rate), price_source: "catalog" });
   if (!items.length) items.push({ description: "Trabajo", quantity: 1, unit_price: 100, price_source: "said" });
   return {
     kind: isEstimate ? "estimate" : "invoice",
@@ -170,6 +174,17 @@ http
           if (/pintura/i.test(spent)) entries.push({ code: "materials", amount: 340, description: "Pintura", vendor: "Home Depot", worker: "", hours: 0, spent_on: "2026-10-27" });
           if (/plomero/i.test(spent)) entries.push({ code: "subs", amount: 650, description: "Plomero", vendor: "", worker: "", hours: 0, spent_on: "2026-10-27" });
           return toolMsg("record_costs", { entries });
+        }
+        // "Dile a Loro tus precios": the prices in his words, plus one nobody said, which the app must drop.
+        if (toolNames.includes("record_price_list")) {
+          const said = /<prices>\n([\s\S]*?)\n<\/prices>/.exec(String(params.messages[0].content))?.[1] ?? "";
+          const items = [];
+          if (/pie/i.test(said)) items.push({ description: "Pintura interior", unit: "sqft", unit_price: 3 });
+          if (/hora/i.test(said)) items.push({ description: "Mano de obra", unit: "hour", unit_price: 65 });
+          if (/cuarto/i.test(said)) items.push({ description: "Pintura de un cuarto", unit: "room", unit_price: 450 });
+          if (/cerca/i.test(said)) items.push({ description: "Pintura de cerca", unit: "lf", unit_price: 8 });
+          items.push({ description: "Pintura de gabinetes", unit: "job", unit_price: 1200 });
+          return toolMsg("record_price_list", { items });
         }
         if (toolNames.includes("record_receipt")) {
           const image = params.messages[0].content.find((b) => b.type === "image");

@@ -45,6 +45,10 @@ struct DemoScreen: View {
       DocumentView(model: DocumentModel(id: Sample.detail.doc.id, service: service, lang: .es, detail: Sample.detail), onBack: {}, onOpen: { _ in })
     case "chat":
       ChatView(model: ChatModel(service: service, lang: .es, turns: Sample.chat, suggestions: Sample.suggestions), onClose: {})
+    case "prices":
+      MyPricesView(model: MyPricesModel(service: service, lang: .es, preloaded: Sample.prices), onBack: {})
+    case "setup-prices":
+      SetupFlow(model: SetupModel(service: service, settings: Sample.settings, ownerName: Sample.me.user.name, lang: .es, step: .prices), onDone: {})
     case "more":
       tabs(.more) { MoreView(app: app, onClients: {}, onOpenWeb: { _ in }, onSignOut: {}) }
     default:

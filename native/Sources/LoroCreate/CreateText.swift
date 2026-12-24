@@ -59,6 +59,9 @@ struct CreateText {
   var price: String { w("Precio ($)", "Price ($)") }
   var remove: String { w("Quitar", "Remove") }
   var addItem: String { w("Agregar concepto", "Add item") }
+  var saveAsMyPrice: String { w("Guardar como mi precio", "Save as my price") }
+  var savingMyPrice: String { w("Guardando…", "Saving…") }
+  var savedToMyPrices: String { w("Guardado en Mis precios", "Saved to My prices") }
   func item(_ n: Int) -> String { w("Concepto \(n)", "Item \(n)") }
   var subtotal: String { w("Subtotal", "Subtotal") }
   var tax: String { w("Impuesto", "Tax") }

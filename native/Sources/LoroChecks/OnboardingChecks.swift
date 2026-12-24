@@ -259,6 +259,10 @@ private func runOnboardingChecks() async {
   set.hasSite = true; set.hasEin = nil; set.legalEntity = "none"
   check(Setup.offers(set).ein, "not registered yet is enough for the EIN offer")
   check(Setup.previous(.hello) == nil && Setup.previous(.business) == .hello && Setup.previous(.help) == .logo && Setup.previous(.done) == nil, "the way back")
+  check(Setup.previous(.logo) == .prices && Setup.previous(.prices) == .voice, "the prices step sits between the saved answers and the logo")
+  check(SetupStep.allCases == [.hello, .business, .registered, .contact, .place, .payment, .voice, .prices, .logo, .help, .done], "the steps, in order")
+  check(SetupStep.allCases.map(\.progress) == [1, 1, 2, 3, 4, 5, 6, 6, 7, 7, 7] && SetupStep.counted == 7, "the prices step doesn't count toward «Paso n de 7»")
+  check(Setup.issues(.prices, SetupAnswers()).isEmpty && SetupStep.lastQuestion == .voice, "the prices step asks for nothing, and isn't one of the saved answers")
 
   // The model
   let setup = SetupModel(service: SampleService(), answers: SetupAnswers(name: ""), step: .business)
@@ -274,7 +278,13 @@ private func runOnboardingChecks() async {
 
   let saving = SetupModel(service: SampleService(), answers: s, step: .voice)
   await saving.next()
-  check(saving.step == .logo && !saving.busy && saving.serverErrors.isEmpty, "step 6 saves and goes to the logo")
+  check(saving.step == .prices && saving.number == 6 && !saving.busy && saving.serverErrors.isEmpty, "step 6 saves and goes to the prices, with the bar still at 6")
+  await saving.next()
+  check(saving.step == .logo && saving.number == 7, "with no price filled in, Next just moves on to the logo")
+  saving.back()
+  check(saving.step == .prices, "back from the logo is the prices step")
+  saving.skipPrices()
+  check(saving.step == .logo, "Saltar goes on to the logo")
   await saving.next()
   check(saving.step == .help, "skipping the logo leads to the help offer when it applies")
   await saving.askHelp("ein")

@@ -23,6 +23,8 @@ public struct MoreView: View {
   ///   - startAt: where the page starts scrolled to, for pictures of its lower half.
   /// What `onOpenWeb` receives for "Loro's story": play the opening story instead of opening a page.
   public static let storyPath = "app:story"
+  /// What `onOpenWeb` receives for "Mis precios": show `MyPricesView` instead of opening a page.
+  public static let pricesPath = "app:prices"
 
   public init(app: AppModel, onClients: @escaping () -> Void, onOpenWeb: @escaping (String) -> Void, onSignOut: @escaping () -> Void, frozenAt: Double? = nil, startAt: UnitPoint? = nil) {
     self.app = app; self.onClients = onClients; self.onOpenWeb = onOpenWeb; self.onSignOut = onSignOut; self.frozenAt = frozenAt; self.startAt = startAt
@@ -206,7 +208,7 @@ struct UsageBar: View {
 
 /// What "Más" lists for this person: owners see the team and payments, admins see Admin.
 enum MoreRows {
-  enum Key: String { case clients, estimator, prices, team, payments, whatsapp, settings, voice, account, language, admin, help, story }
+  enum Key: String { case clients, estimator, prices, materials, team, payments, whatsapp, settings, voice, account, language, admin, help, story }
 
   struct Row: Identifiable {
     let key: Key
@@ -258,7 +260,10 @@ enum MoreRows {
       Group(id: "work", title: "", rows: [
         Row(key: .clients, icon: "person.2.fill", tint: .sun, title: w("Clientes", "Clients"), detail: w("Lo que te deben", "What they owe you"), count: me.counts.clients),
         Row(key: .estimator, icon: "sparkles", tint: .sun, title: w("Estimador", "Estimator"), detail: w("Con fotos", "With photos"), path: "/estimator"),
-        Row(key: .prices, icon: "tag", tint: .green, title: w("Precios", "Prices"), detail: w("Lo que cobras", "What you charge"), path: "/prices", count: me.counts.prices),
+        // His own price list is a screen of the app (`MoreView.pricesPath` isn't a web page); what
+        // materials cost is still the web page.
+        Row(key: .prices, icon: "tag", tint: .green, title: w("Mis precios", "My prices"), detail: w("Lo que cobras", "What you charge"), path: MoreView.pricesPath, count: me.counts.prices),
+        Row(key: .materials, icon: "shippingbox", tint: .neutral, title: w("Precios de materiales", "Material prices"), detail: w("Lo que cuestan", "What they cost"), path: "/prices"),
       ]),
       Group(id: "money", title: w("Equipo y cobros", "Team and payments"), rows: money),
       Group(id: "account", title: w("Tu cuenta", "Your account"), rows: account),

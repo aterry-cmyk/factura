@@ -62,10 +62,11 @@ jobs:
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl install "$UDID" "$APP"
             xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
-            for s in intro welcome signin signup-name setup-business setup-pay home main-voice main-review voice-speaking documents document chat more; do
+            for s in welcome intro signin signup-name setup-business setup-pay setup-prices home main-review prices documents document chat more voice-speaking main-voice; do
               xcrun simctl terminate "$UDID" com.loroai.app >/dev/null 2>&1 || true
               xcrun simctl launch "$UDID" com.loroai.app -LoroScreen "$s" >/dev/null
-              sleep 4
+              # The first launch after installing is slow; the first picture was the home screen without this.
+              if [ "$s" = "welcome" ]; then sleep 14; else sleep 5; fi
               xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/$2--$s.png" >/dev/null
             done
             xcrun simctl shutdown "$UDID" || true

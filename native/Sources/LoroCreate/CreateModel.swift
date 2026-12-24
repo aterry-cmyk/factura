@@ -77,6 +77,9 @@ public final class CreateModel {
   /// True when the words came from the voice conversation.
   public private(set) var spoken = false
 
+  /// Lines whose price was sent to "Mis precios", by the line's id.
+  public private(set) var priceSaves: [UUID: PriceSave] = [:]
+
   private var firstPass: ParsedRequest?
   private var lookup: Task<Void, Never>?
 
@@ -269,6 +272,45 @@ public final class CreateModel {
   /// The draft changed after a refused save: the old reasons no longer describe it.
   public func clearSaveErrors() {
     if !saveErrors.isEmpty { saveErrors = [] }
+  }
+
+  // MARK: Saving a price to his list
+
+  /// Where "Guardar como mi precio" stands for a line: nil when it hasn't been pressed, or when
+  /// the line has changed since (a new price can be saved again).
+  public func priceSave(for line: CreateDraft.Line) -> PriceSave.State? {
+    guard let s = priceSaves[line.id] else { return nil }
+    return CreateRules.myPriceDraft(line) == s.draft ? s.state : nil
+  }
+
+  /// Saves a line's price to "Mis precios". Once saved, the line says so and can't be sent again
+  /// as it is; a failure says why under the line.
+  public func saveAsMyPrice(_ id: UUID) async {
+    guard let line = draft.lines.first(where: { $0.id == id }), let price = CreateRules.myPriceDraft(line) else { return }
+    switch priceSave(for: line) {
+    case .saving, .saved: return
+    case .failed, nil: break
+    }
+    priceSaves[id] = PriceSave(state: .saving, draft: price)
+    do {
+      _ = try await service.saveMyPrices([price])
+      priceSaves[id] = PriceSave(state: .saved, draft: price)
+      Haptic.success()
+    } catch {
+      let e = (error as? APIError) ?? APIError(code: "failed")
+      lastError = e
+      let w = Words(lang)
+      let why: String
+      if e.planBlock || e.code == "offline" {
+        why = w.message(for: e.code)
+      } else if e.notSetUp {
+        why = w("Mis precios todavía no está conectado.", "My prices isn't connected yet.")
+      } else {
+        why = w("No se pudo guardar el precio. Intenta otra vez.", "Couldn't save the price. Try again.")
+      }
+      priceSaves[id] = PriceSave(state: .failed(why), draft: price)
+      Haptic.error()
+    }
   }
 
   // MARK: Saving

@@ -76,7 +76,7 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await expect(page.getByRole("heading", { name: "¡Hola, Rosa! Soy Loro." })).toBeVisible();
   await page.getByRole("button", { name: "Empezar" }).click();
 
-  await expect(page.getByText("Paso 1 de 7")).toBeVisible();
+  await expect(page.getByText("Paso 1 de 8")).toBeVisible();
   const next = page.getByRole("button", { name: "Siguiente" });
   // The business name from the sign-up is already here.
   await expect(page.getByLabel("Nombre del negocio")).toHaveValue("Techos Díaz");
@@ -121,6 +121,11 @@ test("the invited contractor signs up and answers the setup questions", async ({
   await page.getByLabel("País").selectOption("MX");
   await page.getByRole("button", { name: "Voz de hombre" }).click();
   await page.getByRole("button", { name: "Guardar" }).click();
+
+  // Her price list, with the common jobs of her trade; it can wait (e2e/my-prices.spec.ts fills it in).
+  await expect(page.getByRole("heading", { name: "¿Cuánto cobras?" })).toBeVisible();
+  await expect(page.locator('[data-group="roofing"]').getByTestId("price-row").first()).toBeVisible();
+  await page.getByRole("button", { name: "Saltar" }).click();
 
   await expect(page.getByRole("heading", { name: "¿Tienes un logo?" })).toBeVisible();
   await page.getByRole("button", { name: "Saltar" }).click();

@@ -27,8 +27,12 @@ public final class SetupModel {
   public private(set) var logoError: String?
   /// The help asked for, by kind ("website", "ein").
   public private(set) var asked: [String: Asked]
+  /// The "¿Cuánto cobras?" step: the common jobs, what he typed, saving them.
+  public let prices: SetupPricesModel
   /// Called with any failed call, so the app can notice an ended session.
-  public var onError: ((Error) -> Void)?
+  public var onError: ((Error) -> Void)? {
+    didSet { prices.onError = onError }
+  }
 
   /// Starts from what the account already has.
   public convenience init(service: LoroService, settings: Settings, ownerName: String, lang: Lang? = nil, step: SetupStep = .hello) {
@@ -36,15 +40,16 @@ public final class SetupModel {
   }
 
   /// Starts at any step in any state, so each screen can be drawn and checked on its own.
-  public init(service: LoroService, answers: SetupAnswers, hadLogo: Bool = false, step: SetupStep = .hello, busy: Bool = false, attempted: Set<SetupStep> = [], serverErrors: [String] = [], logo: Data? = nil, logoBusy: Bool = false, logoError: String? = nil, asked: [String: Asked] = [:]) {
+  public init(service: LoroService, answers: SetupAnswers, hadLogo: Bool = false, step: SetupStep = .hello, busy: Bool = false, attempted: Set<SetupStep> = [], serverErrors: [String] = [], logo: Data? = nil, logoBusy: Bool = false, logoError: String? = nil, asked: [String: Asked] = [:], prices: SetupPricesModel? = nil) {
     self.service = service; self.answers = answers; self.hadLogo = hadLogo; self.step = step; self.busy = busy; self.attempted = attempted
     self.serverErrors = serverErrors; self.logo = logo; self.logoBusy = logoBusy; self.logoError = logoError; self.asked = asked
+    self.prices = prices ?? SetupPricesModel(service: service)
   }
 
   public var lang: Lang { answers.lang }
   public var words: Words { Words(answers.lang) }
-  /// 1…7 for the progress bar (the help offer stays at 7).
-  public var number: Int { min(max(step.rawValue, 1), SetupStep.counted) }
+  /// 1…7 for the progress bar (the prices step doesn't count; the help offer stays at 7).
+  public var number: Int { step.progress }
   public var hasLogo: Bool { logo != nil || hadLogo }
   public var offers: Setup.Offers { Setup.offers(answers) }
 
@@ -63,6 +68,10 @@ public final class SetupModel {
     if step == self.step {
       if busy || logoBusy { return .thinking }
       if !serverErrors.isEmpty || logoError != nil { return .sorry }
+      if step == .prices {
+        if prices.busy { return .thinking }
+        if prices.saveError != nil || prices.readError != nil { return .sorry }
+      }
     }
     switch step {
     case .hello: return .hello
@@ -72,7 +81,9 @@ public final class SetupModel {
     case .place: return .curious
     case .payment: return .excited
     case .voice: return .talking(level: 0.4)
-    case .logo: return logo != nil ? .excited : .curious
+    case .prices: return .curious
+    // Attentive, not curious: the prices step before it already is.
+    case .logo: return logo != nil ? .excited : .attentive
     case .help: return .hello
     case .done: return .celebrating
     }
@@ -82,7 +93,7 @@ public final class SetupModel {
 
   /// The Next of every step: checks the step, saves at step 6, and moves on.
   public func next() async {
-    guard !busy, !logoBusy else { return }
+    guard !busy, !logoBusy, !prices.saving else { return }
     let missing = Setup.issues(step, answers)
     if !missing.isEmpty {
       attempted.insert(step)
@@ -91,6 +102,9 @@ public final class SetupModel {
     }
     switch step {
     case .voice: await save()
+    case .prices:
+      // Saves what he filled in; with nothing filled in it just moves on.
+      if await prices.save(lang: lang) { go(.logo) } else { Haptic.error() }
     case .logo: go(Setup.afterLogo(answers))
     case .help: go(.done)
     case .done: break
@@ -99,8 +113,14 @@ public final class SetupModel {
     }
   }
 
+  /// "Saltar" on the prices step: on to the logo, saving nothing.
+  public func skipPrices() {
+    guard step == .prices, !prices.saving else { return }
+    go(.logo)
+  }
+
   public func back() {
-    guard !busy, !logoBusy, let before = Setup.previous(step) else { return }
+    guard !busy, !logoBusy, !prices.saving, let before = Setup.previous(step) else { return }
     serverErrors = []
     step = before
   }
@@ -137,7 +157,7 @@ public final class SetupModel {
     do {
       try await service.setup(Setup.body(answers))
       Haptic.success()
-      step = .logo
+      step = .prices
     } catch {
       onError?(error)
       let api = error as? APIError

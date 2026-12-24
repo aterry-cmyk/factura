@@ -28,10 +28,28 @@ func answers(_ lang: Lang = .es, _ change: (inout SetupAnswers) -> Void = { _ in
   return a
 }
 
-@MainActor func setup(_ step: SetupStep, _ a: SetupAnswers, busy: Bool = false, attempted: Set<SetupStep> = [], errors: [String] = [], logo: Data? = nil, logoBusy: Bool = false, logoError: String? = nil, asked: [String: SetupModel.Asked] = [:]) -> SetupFlow {
+@MainActor func setup(_ step: SetupStep, _ a: SetupAnswers, busy: Bool = false, attempted: Set<SetupStep> = [], errors: [String] = [], logo: Data? = nil, logoBusy: Bool = false, logoError: String? = nil, asked: [String: SetupModel.Asked] = [:], prices: SetupPricesModel? = nil) -> SetupFlow {
   SetupFlow(
-    model: SetupModel(service: SampleService(), answers: a, step: step, busy: busy, attempted: attempted, serverErrors: errors, logo: logo, logoBusy: logoBusy, logoError: logoError, asked: asked),
+    model: SetupModel(service: SampleService(), answers: a, step: step, busy: busy, attempted: attempted, serverErrors: errors, logo: logo, logoBusy: logoBusy, logoError: logoError, asked: asked, prices: prices),
     frozenAt: Shots.t, onDone: {})
+}
+
+/// The prices step in a given state: the common jobs as the sample server offers them, with
+/// whatever a shot types into them or adds.
+@MainActor func prices(_ change: (inout [SetupPriceLine]) -> Void = { _ in }, text: String = "", service: LoroService = SampleService()) -> SetupPricesModel {
+  var lines = Sample.prices.starters.map { SetupPriceLine($0) }
+  change(&lines)
+  return SetupPricesModel(service: service, lines: lines, text: text)
+}
+
+/// "Leer" pressed on the prices step, and the server said it found no prices.
+struct PricesReadRefused: View {
+  @State var model = prices(text: "mañana voy a pintar la casa de Juan", service: SampleService(failWith: APIError(code: "not_understood", status: 422)))
+  var body: some View {
+    setup(.prices, answered, prices: model)
+      .defaultScrollAnchor(.bottom)
+      .task { await model.read(lang: .es) }
+  }
 }
 
 /// Everything answered, the way someone reaches the later steps.
@@ -118,6 +136,21 @@ let sampleLogo: Data? = {
   Shot("43-setup-voice") { setup(.voice, answered) },
   Shot("44-setup-saving") { setup(.voice, answered, busy: true) },
   Shot("45-setup-refused") { setup(.contact, answered, errors: ["Usa un teléfono de 10 dígitos.", "Ese correo no se ve bien."]) },
+  Shot("45a-setup-prices", dark: true) { setup(.prices, answered) },
+  Shot("45a-setup-prices-end") { setup(.prices, answered).defaultScrollAnchor(.bottom) },
+  Shot("45b-setup-prices-filled") {
+    setup(.prices, answered, prices: prices {
+      $0[0].price = "4.25"; $0[2].price = "85"
+      $0 = SetupPrices.merge([PriceDraft(description: "Mano de obra", unit: .hour, unitPriceCents: 6500)], into: $0)
+    })
+  },
+  Shot("45c-setup-prices-load-failed") { setup(.prices, answered, prices: SetupPricesModel(service: SampleService(), loadFailed: true)) },
+  Shot("45d-setup-prices-loading") { setup(.prices, answered, prices: SetupPricesModel(service: SampleService(delay: 30))) },
+  Shot("45e-setup-prices-adding-end") {
+    setup(.prices, answered, prices: prices { $0[1].price = "0"; $0.append(SetupPriceLine(description: "Lavado a presión", unit: .hour, price: "95")) }).defaultScrollAnchor(.bottom)
+  },
+  Shot("45f-setup-prices-read-refused") { PricesReadRefused() },
+  Shot("45g-setup-prices-en") { setup(.prices, answers(.en) { $0.trade = "painting,drywall" }, prices: prices { $0[0].price = "4.25" }) },
   Shot("46-setup-logo") { setup(.logo, answered) },
   Shot("47-setup-logo-uploaded", dark: true) { setup(.logo, answered, logo: sampleLogo) },
   Shot("48-setup-logo-error") { setup(.logo, answered, logoError: LogoFile.Problem.tooBig.message(.es)) },

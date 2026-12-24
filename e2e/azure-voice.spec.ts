@@ -116,8 +116,9 @@ test("the summary is read in the natural voice with the amounts on screen; liste
   await expect.poll(async () => (await played(page)).length).toBe(2);
   const calls = (await azureCalls(page)).slice(before);
   expect(calls).toHaveLength(2);
-  expect(calls[0].body).toContain("name='es-US-AlonsoNeural'");
-  expect(calls[0].body).toContain("Una factura para Juan: Pintar la cocina, $2,200");
+  // The two pieces are asked for at once, so either may reach Azure first.
+  for (const c of calls) expect(c.body).toContain("name='es-US-AlonsoNeural'");
+  expect(calls.some((c) => c.body.includes("Una factura para Juan: Pintar la cocina, $2,200"))).toBe(true);
 
   await page.getByTestId("listen-again").click();
   await expect.poll(async () => (await played(page)).length).toBe(4);

@@ -6,6 +6,7 @@ import { sql } from "../db";
 import { appBase, bestChannel, deliver, type Channel } from "../deliver";
 import { publicUrl } from "../document-text";
 import { formatMoney, todayIso } from "../money";
+import { listPrices } from "../my-prices-store";
 import { blockMessage, type AccountStatus, type PlanId } from "../plans";
 import { catalog, createDocument, findCustomers, getDocument, getSettings, recordEvent, saveDefaults, setStatus } from "../store";
 import type { Doc, Lang, Settings } from "../types";
@@ -176,6 +177,7 @@ async function understand(link: WaLink, settings: Settings, transcript: string, 
     transcript,
     lang,
     catalog: await catalog(link.accountId),
+    prices: await listPrices(link.accountId),
     today: deps.today ?? todayIso(),
     answers,
     client: deps.ai,

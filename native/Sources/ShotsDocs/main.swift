@@ -12,8 +12,30 @@ final class GalleryService: LoroService, @unchecked Sendable {
   var list: DocList
   var detail: DocDetail
   var people: [ClientCard]
-  init(list: DocList = Sample.list, detail: DocDetail = Sample.detail, people: [ClientCard] = Sample.clients) {
-    self.list = list; self.detail = detail; self.people = people
+  var prices: MyPrices
+  /// Makes "Leer" fail with this, to see its error.
+  var readFails: APIError?
+  init(list: DocList = Sample.list, detail: DocDetail = Sample.detail, people: [ClientCard] = Sample.clients, prices: MyPrices = Sample.prices, readFails: APIError? = nil) {
+    self.list = list; self.detail = detail; self.people = people; self.prices = prices; self.readFails = readFails
+  }
+
+  func myPrices() async throws -> MyPrices { prices }
+  func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] {
+    var items = prices.items
+    for (n, l) in lines.enumerated() {
+      if let i = items.firstIndex(where: { $0.id == l.id }) {
+        items[i].description = l.description; items[i].unit = l.unit; items[i].unitPriceCents = l.unitPriceCents
+      } else {
+        items.append(PriceItem(id: "new\(n)", description: l.description, unit: l.unit, unitPriceCents: l.unitPriceCents, trade: l.trade ?? ""))
+      }
+    }
+    prices.items = items
+    return items
+  }
+  func deleteMyPrice(_ id: String) async throws { prices.items.removeAll { $0.id == id } }
+  func readMyPrices(_ text: String) async throws -> [PriceDraft] {
+    if let readFails { throw readFails }
+    return try await base.readMyPrices(text)
   }
 
   func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList {
@@ -164,6 +186,22 @@ enum G {
     ChatTurn(role: "user", text: "Recuérdale a Juan"),
   ]
 
+  /// What Loro read from a sentence: one he already has at a new price, and two new ones.
+  static let readLines = [
+    PriceDraft(description: "pintura interior", unit: .sqft, unitPriceCents: 350),
+    PriceDraft(description: "Mano de obra de ayudante", unit: .hour, unitPriceCents: 3500),
+    PriceDraft(description: "Lavado a presión de fachada y entrada de autos", unit: .job, unitPriceCents: 28_000, trade: "cleaning"),
+  ]
+  static let noPricesYet = MyPrices(items: [], starters: Sample.prices.starters)
+  static let bigPrices = MyPrices(
+    items: Sample.prices.items + [
+      PriceItem(id: "p4", description: "Remodelación completa de cocina y salón del restaurante, con permisos y demolición", unit: .job, unitPriceCents: 100_000_000, trade: "remodeling"),
+      PriceItem(id: "p5", description: "Instalación de piso laminado", unit: .sqft, unitPriceCents: 725, trade: "flooring"),
+      PriceItem(id: "p6", description: "Zócalo", unit: .lf, unitPriceCents: 450, trade: "flooring"),
+      PriceItem(id: "p7", description: "Visita", unit: .day, unitPriceCents: 48_000, trade: "unknown-trade"),
+    ],
+    starters: Sample.prices.starters)
+
   static let manyClients: [ClientCard] = Sample.clients + [
     ClientCard(id: "c4", name: longName, company: longCompany, email: "mf@example.com", phone: "+13015550177", projects: 2, documents: 14, owedCents: 125_000_000, paidCents: 4_000_000),
     ClientCard(id: "c5", name: "Carlos Gómez", phone: "", projects: 1, documents: 1, owedCents: 0, paidCents: 350_000),
@@ -223,6 +261,32 @@ struct ClientsHost: View {
     _model = State(initialValue: ClientsModel(service: GalleryService(people: clients), lang: .es, clients: clients, query: query))
   }
   var body: some View { ClientsView(model: model, onBack: {}, onOpenWeb: { _ in }, frozenAt: G.t) }
+}
+
+struct PricesHost: View {
+  @State var model: MyPricesModel
+  var startAt: UnitPoint?
+  let after: @MainActor (MyPricesModel) async -> Void
+  /// `prepare` puts the model in a state before it is drawn; `after` runs once it is on screen.
+  init(_ prices: MyPrices? = Sample.prices, lang: Lang = .es, startAt: UnitPoint? = nil, service: LoroService? = nil, prepare: @MainActor (MyPricesModel) -> Void = { _ in }, after: @escaping @MainActor (MyPricesModel) async -> Void = { _ in }) {
+    let m = MyPricesModel(service: service ?? GalleryService(prices: prices ?? Sample.prices), lang: lang, preloaded: prices)
+    prepare(m)
+    _model = State(initialValue: m)
+    self.startAt = startAt; self.after = after
+  }
+  var body: some View {
+    MyPricesView(model: model, onBack: {}, frozenAt: G.t, startAt: startAt)
+      .task { await after(model) }
+  }
+}
+
+/// "Leer" pressed, and the server said no.
+struct PricesReadFails: View {
+  let error: APIError
+  init(_ error: APIError) { self.error = error }
+  var body: some View {
+    PricesHost(service: GalleryService(readFails: error), prepare: { $0.text = "mañana voy a pintar la casa de Juan" }, after: { await $0.read() })
+  }
 }
 
 struct ChatHost: View {
@@ -285,6 +349,30 @@ struct MoreHost: View {
   Shot("50-clients", dark: true) { ClientsHost(G.manyClients) },
   Shot("51-clients-empty") { ClientsHost([]) },
   Shot("52-clients-no-matches") { ClientsHost(G.manyClients, query: "zapata") },
+  // Mis precios
+  Shot("53-prices", dark: true) { PricesHost() },
+  Shot("53c-prices-end") { PricesHost(startAt: .bottom) },
+  Shot("54-prices-empty", dark: true) { PricesHost(G.noPricesYet) },
+  Shot("54c-prices-empty-end") { PricesHost(G.noPricesYet, startAt: .bottom) },
+  Shot("55-prices-read", dark: true) { PricesHost(prepare: { $0.adopt(G.readLines) }) },
+  Shot("55b-prices-read-incomplete") {
+    PricesHost(prepare: { $0.adopt([PriceDraft(description: "Lavado a presión", unit: .hour, unitPriceCents: 0)]) }, after: { m in
+      m.starterPrices["painting.exterior"] = "4.25"
+      await m.save()
+    })
+  },
+  Shot("56-prices-editing", dark: true) { PricesHost(prepare: { $0.edit("p1") }) },
+  Shot("56b-prices-adding") { PricesHost(prepare: { $0.add() }) },
+  Shot("56c-prices-starter-filled") {
+    PricesHost(startAt: .bottom, prepare: { $0.starterPrices = ["painting.exterior": "4.25", "drywall.patch": "0"] })
+  },
+  Shot("57-prices-read-error") { PricesReadFails(APIError(code: "not_understood", status: 422)) },
+  Shot("57b-prices-read-limit") { PricesReadFails(APIError(code: "limit_ai", status: 402)) },
+  Shot("57c-prices-read-not-connected") { PricesReadFails(APIError(code: "ai_setup", status: 501)) },
+  Shot("58-prices-error") { PricesHost(nil, service: SampleService(failWith: .offline)) },
+  Shot("58b-prices-loading") { PricesHost(nil, service: SampleService(delay: 30)) },
+  Shot("59-prices-long") { PricesHost(G.bigPrices, startAt: .center) },
+  Shot("59b-prices-english") { PricesHost(lang: .en) },
   // Loro
   Shot("60-chat-opening", dark: true) { ChatHost() },
   Shot("61-chat-conversation", dark: true) { ChatHost(turns: Array(G.conversation.dropLast())) },

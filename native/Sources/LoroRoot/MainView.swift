@@ -151,6 +151,8 @@ struct MainView: View {
       })
     case .chat:
       ChatView(model: chat, onClose: back)
+    case .web(let p) where p == MoreView.pricesPath:
+      MyPricesScreen(app: app, onBack: back)
     case .web(let p) where p == MoreView.storyPath:
       IntroStoryView(lang: app.lang, onDone: back)
     case .web(let p):
@@ -249,6 +251,28 @@ struct DocumentScreen: View {
 
   var body: some View {
     DocumentView(model: model, onBack: onBack, onOpen: onOpen, onOpenWeb: onOpenWeb)
+  }
+}
+
+/// His price list, holding on to its own model (made once, not on every redraw). Going back
+/// brings the count beside "Mis precios" up to date.
+struct MyPricesScreen: View {
+  let app: AppModel
+  let onBack: () -> Void
+  @State private var model: MyPricesModel
+
+  init(app: AppModel, onBack: @escaping () -> Void) {
+    self.app = app
+    self.onBack = onBack
+    _model = State(initialValue: MyPricesModel(service: app.service, lang: app.lang, explain: { [weak app] in app?.handle($0) ?? "" }))
+  }
+
+  var body: some View {
+    MyPricesView(model: model, onBack: {
+      let saved = model.savedCount
+      app.update { $0.counts.prices = saved }
+      onBack()
+    })
   }
 }
 

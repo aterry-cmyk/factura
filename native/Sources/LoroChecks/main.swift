@@ -33,6 +33,7 @@ onboardingChecks()
 createChecks()
 docsChecks()
 rootChecks()
+pricesChecks()
 
 print(failures == 0 ? "\(count) checks passed" : "\(failures) of \(count) checks FAILED")
 exit(failures == 0 ? 0 : 1)

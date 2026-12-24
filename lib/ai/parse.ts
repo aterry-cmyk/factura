@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { isMeasured, unitLabel } from "@/lib/my-prices";
 import type { Lang, LineItem, DocKind } from "@/lib/types";
 import { MODEL } from "./config";
 import {
@@ -8,6 +9,7 @@ import {
   parseSystemPrompt,
   parseUserMessage,
   type CatalogEntry,
+  type PriceListEntry,
 } from "./prompts/parse-request";
 
 export interface AiClient {
@@ -140,16 +142,28 @@ export function inventedNumbers(description: string, transcript: string, catalog
   return [...numbersIn(description)].filter((n) => !allowed.has(n) && !/[.,]/.test(n));
 }
 
+/** "1", "un", "una", "one": he said there was one of something. ("a" is too common a word to count.) */
+const oneSaid = (transcript: string): boolean => amountsHeard(transcript).has(100) || /\b(un|uno|una|one)\b/i.test(transcript);
+
+/** What he charged before, without the jobs that are in his price list: for those, the list is the price. */
+export function withoutListed(catalog: CatalogEntry[], prices: PriceListEntry[]): CatalogEntry[] {
+  const listed = new Set(prices.map((p) => p.description.trim().toLowerCase()));
+  return catalog.filter((c) => !listed.has(c.description.trim().toLowerCase()));
+}
+
 /**
- * Check the model's answer against what was heard and what he charged before. A "said" price
- * that isn't in the transcript, or a "catalog" price that isn't in his catalog, is never trusted:
- * it becomes a suggestion he has to confirm. Returns the problems that make the answer unusable.
+ * Check the model's answer against what was heard, his own price list and what he charged before.
+ * A "said" price that isn't in the transcript, or a "catalog" price that is in neither his list nor
+ * his past prices, is never trusted: it becomes a suggestion he has to confirm. So does a rate per
+ * foot or per hour from his list when he never said how many. Returns the problems that make the
+ * answer unusable.
  */
 export function checkParsed(
   input: unknown,
   transcript: string,
   catalog: CatalogEntry[],
   lang: Lang,
+  prices: PriceListEntry[] = [],
 ): { problems: string[]; value?: Omit<ParsedRequest, "model" | "promptVersion"> } {
   const problems: string[] = [];
   const r = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -157,6 +171,12 @@ export function checkParsed(
   if (rawItems.length === 0) problems.push("items: return at least one item.");
   const heard = amountsHeard(transcript);
   const catalogPrices = new Set(catalog.map((c) => c.unitPriceCents));
+  const listPrices = new Set(prices.map((p) => p.unitPriceCents));
+  // The list line a price came from, when it can only be a rate per foot or per hour.
+  const rateOnly = (cents: number): PriceListEntry | null => {
+    const lines = prices.filter((p) => p.unitPriceCents === cents);
+    return lines.length && lines.every((p) => isMeasured(p.unit)) && !catalogPrices.has(cents) ? lines[0] : null;
+  };
   const unheard = lang === "es" ? "No escuché este precio con claridad; confírmalo." : "I didn't catch this price clearly; please confirm it.";
   const unheardQty = lang === "es" ? "Revisa la cantidad." : "Check the quantity.";
 
@@ -166,7 +186,7 @@ export function checkParsed(
     const quantity = typeof it.quantity === "number" && it.quantity > 0 ? it.quantity : NaN;
     const price = typeof it.unit_price === "number" && it.unit_price >= 0 ? it.unit_price : NaN;
     if (!description) problems.push(`items[${i}].description is empty.`);
-    const invented = description ? inventedNumbers(description, transcript, catalog) : [];
+    const invented = description ? inventedNumbers(description, transcript, [...prices, ...catalog]) : [];
     if (invented.length) {
       problems.push(
         `items[${i}].description "${description}" has ${invented.join(", ")}, which he didn't say. Keep the professional wording but use only details he said.`,
@@ -181,7 +201,7 @@ export function checkParsed(
     if (source === "said" && !heard.has(cents)) {
       source = "suggested";
       basis = unheard;
-    } else if (source === "catalog" && !catalogPrices.has(cents)) {
+    } else if (source === "catalog" && !listPrices.has(cents) && !catalogPrices.has(cents)) {
       source = "suggested";
       basis = basis || unheard;
     }
@@ -189,6 +209,12 @@ export function checkParsed(
     if (!qtyOk && source !== "suggested") {
       source = "suggested";
       basis = unheardQty;
+    }
+    // His rate per foot or per hour, and he never said how many: one of them is not the job's price.
+    const rate = source === "catalog" && quantity === 1 && !oneSaid(transcript) ? rateOnly(cents) : null;
+    if (rate) {
+      source = "suggested";
+      basis = lang === "es" ? `Tu precio es ${unitLabel(rate.unit, "es")}: falta la cantidad.` : `Your price is ${unitLabel(rate.unit, "en")}: the quantity is missing.`;
     }
     const item: DraftItem = {
       description,
@@ -231,6 +257,8 @@ export async function parseRequest(opts: {
   lang: Lang;
   catalog: CatalogEntry[];
   today: string;
+  /** His own price list ("Mis precios"): shown to the model first and trusted like his past prices. */
+  prices?: PriceListEntry[];
   /** His answers to the first pass's questions: the second pass writes the lines from them. */
   answers?: DetailAnswer[];
   client?: AiClient;
@@ -241,8 +269,11 @@ export async function parseRequest(opts: {
   const answers = cleanAnswers(opts.answers);
   const heard = heardText(transcript, answers);
   const client = opts.client ?? anthropicClient();
+  const prices = opts.prices ?? [];
+  // A job that is in his list is left out of the history, so the list's price is the only one shown.
+  const history = withoutListed(opts.catalog, prices);
   const messages: Anthropic.MessageParam[] = [
-    { role: "user", content: parseUserMessage(transcript, opts.catalog, answers) },
+    { role: "user", content: parseUserMessage(transcript, history, answers, prices) },
   ];
   let lastProblems: string[] = [];
   const effort = parseEffort();
@@ -262,7 +293,7 @@ export async function parseRequest(opts: {
     usage.output += res.usage?.output_tokens ?? 0;
     const call = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     const checked = call
-      ? checkParsed(call.input, heard, opts.catalog, opts.lang)
+      ? checkParsed(call.input, heard, history, opts.lang, prices)
       : { problems: ["You didn't call record_request."] };
     if (checked.value) {
       // He's been asked once; the second pass never asks again, whatever the model returned.

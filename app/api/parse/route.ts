@@ -3,6 +3,7 @@ import { cleanAnswers, parseRequest } from "@/lib/ai/parse";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { blockForCtx, recordUsage } from "@/lib/accounts";
+import { listPrices } from "@/lib/my-prices-store";
 import { catalog, getSettings } from "@/lib/store";
 import { routeCtx } from "@/lib/session";
 
@@ -18,11 +19,13 @@ export async function POST(req: Request) {
   const transcript = typeof body?.transcript === "string" ? body.transcript : "";
   if (transcript.trim().length < 3) return fail("empty", 400);
   try {
-    const settings = await getSettings(ctx.accountId);
+    const [settings, past, prices] = await Promise.all([getSettings(ctx.accountId), catalog(ctx.accountId), listPrices(ctx.accountId)]);
     const result = await parseRequest({
       transcript,
       lang: settings.lang,
-      catalog: await catalog(ctx.accountId),
+      catalog: past,
+      // His own price list goes to the model first, ahead of what he charged before.
+      prices,
       today: todayIso(),
       // Present (even empty) on the second pass: the owner has seen the questions.
       answers: Array.isArray(body?.answers) ? cleanAnswers(body.answers) : undefined,

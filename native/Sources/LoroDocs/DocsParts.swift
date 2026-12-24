@@ -341,6 +341,8 @@ struct FlowLayout: Layout {
   var spacing: CGFloat = Space.xs
   /// Centre each row instead of starting it at the leading edge.
   var centered = false
+  /// The space between rows, when it isn't the same as between chips (chips already carry air).
+  var lineSpacing: CGFloat?
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let a = arrange(width: proposal.width ?? .infinity, subviews: subviews)
@@ -363,7 +365,7 @@ struct FlowLayout: Layout {
       if x > 0, x + size.width > width {
         a.rowWidths.append(x - spacing)
         x = 0
-        y += rowHeight + spacing
+        y += rowHeight + (lineSpacing ?? spacing)
         rowHeight = 0
       }
       a.points.append(CGPoint(x: x, y: y))

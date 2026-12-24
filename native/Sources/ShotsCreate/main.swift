@@ -77,6 +77,22 @@ struct SavedHost: View {
   }
 }
 
+/// "Guardar como mi precio" pressed on the first line (and, with `all`, on every line).
+struct PriceSavedHost: View {
+  @State var model: CreateModel
+  var all = false
+  init(service: LoroService = SampleService(), all: Bool = false) {
+    _model = State(initialValue: Make.model(Make.heard(confirmed: true), service: service))
+    self.all = all
+  }
+  var body: some View {
+    ReviewView(model: model, frozenAt: Make.t, startAt: .lines)
+      .task {
+        for line in model.draft.lines.prefix(all ? 9 : 1) { await model.saveAsMyPrice(line.id) }
+      }
+  }
+}
+
 @MainActor let gallery: [Shot] = [
   // Loro reading the job
   Shot("30-thinking", dark: true) { ThinkingView(words: Make.words, line: 1, frozenAt: Make.t) },
@@ -97,6 +113,9 @@ struct SavedHost: View {
   Shot("40-review-suggested", dark: true) { ReviewView(model: Make.model(Make.heard(), suggestions: [Sample.customer]), frozenAt: Make.t) },
   Shot("41-review-suggested-lines") { ReviewView(model: Make.model(Make.heard()), frozenAt: Make.t, startAt: .lines) },
   Shot("42-review-valid") { ReviewView(model: Make.model(Make.heard(confirmed: true)), frozenAt: Make.t) },
+  Shot("42b-review-save-price", dark: true) { ReviewView(model: Make.model(Make.heard(confirmed: true)), frozenAt: Make.t, startAt: .lines) },
+  Shot("42c-review-price-saved", dark: true) { PriceSavedHost() },
+  Shot("42d-review-price-failed") { PriceSavedHost(service: SampleService(failWith: .offline), all: true) },
   Shot("43-review-valid-bottom", dark: true) { ReviewView(model: Make.model(Make.heard(confirmed: true)), frozenAt: Make.t, startAt: .totals) },
   Shot("44-review-estimate-long") { ReviewView(model: Make.model(Make.bigEstimate), frozenAt: Make.t) },
   Shot("45-review-estimate-long-lines") { ReviewView(model: Make.model(Make.bigEstimate), frozenAt: Make.t, startAt: .lines) },
