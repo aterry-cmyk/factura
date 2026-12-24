@@ -473,3 +473,40 @@ data class PhoneStart(val ok: Boolean = true, val phone: String = "", val resend
  */
 @Serializable
 data class PhoneVerify(val status: String = "", val proof: String = "", val phone: String = "", val hint: String = "")
+
+// MARK: Support
+
+/** One message he sent to the Loro team from Más → Soporte, and what they answered. */
+@Serializable
+data class SupportTicket(
+  val id: String = "",
+  /** "S-0012" */
+  val number: String = "",
+  /** "problem", "question" or "idea". */
+  val topic: String = "problem",
+  val message: String = "",
+  /** "open", "answered" or "closed". */
+  val status: String = "open",
+  /** The team's answer; "" until there is one. */
+  val reply: String = "",
+  val createdAt: String = "",
+  val answeredAt: String? = null,
+)
+
+/** The body of POST /api/support. */
+@Serializable
+data class NewTicket(
+  /** 5 to 2000 characters. */
+  val message: String,
+  val topic: String = "problem",
+  /** Where he was, at most 80 characters. */
+  val screen: String? = null,
+  /** At most 40 characters. */
+  val appVersion: String? = null,
+  /** At most 80 characters. */
+  val device: String? = null,
+)
+
+/** What POST /api/support answers. */
+@Serializable
+data class SupportSent(val ok: Boolean = true, val id: String = "", val number: String = "")

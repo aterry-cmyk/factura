@@ -90,6 +90,11 @@ interface LoroService {
   /** Turns what he said or typed ("cobro 3 el pie de pintura, 65 la hora") into lines. Saves nothing. */
   suspend fun readMyPrices(text: String): List<PriceDraft> = throw ApiError("setup", 501)
 
+  // Support: messages to the Loro team. A server without it answers 404 or 501.
+  /** His own messages, newest first (at most 30). */
+  suspend fun supportTickets(): List<SupportTicket> = throw ApiError("setup", 501)
+  suspend fun sendSupport(ticket: NewTicket): SupportSent = throw ApiError("setup", 501)
+
   // Loro
   suspend fun chat(path: String, messages: List<ChatTurn>): String
   suspend fun chatSuggestions(path: String): List<String>
@@ -123,7 +128,7 @@ data class SignupBody(
     val birthday: String? = null,
     val phone: String = "",
     val company: String,
-    /** "free", "invoicing" or "crm". */
+    /** "invoicing" or "crm": what he wants after the 14 free days. (Older builds sent "free"; the server still takes it.) */
     val plan: String,
     val whatsapp: Boolean,
   )

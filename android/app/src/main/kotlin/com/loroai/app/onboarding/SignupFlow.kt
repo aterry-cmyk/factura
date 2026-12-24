@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -87,6 +88,7 @@ fun SignupFlow(model: SignupModel, onDone: () -> Unit, onBack: () -> Unit, onSig
   val scope = rememberCoroutineScope()
   val haptics = rememberHaptics()
   val links = LocalUriHandler.current
+  var legal by remember { mutableStateOf<LegalPage?>(null) }
   val back: () -> Unit = {
     if (model.inviteOnly || !model.back()) onBack()
   }
@@ -132,16 +134,19 @@ fun SignupFlow(model: SignupModel, onDone: () -> Unit, onBack: () -> Unit, onSig
       Column(Modifier.fillMaxSize()) {
         WizardBar(step = model.number, of = model.total, canGoBack = !model.busy, onBack = back, backLabel = w("Atrás", "Back"))
         StepStage(model.step, { it.ordinal }, Modifier.weight(1f)) { step ->
-          SignupPage(model, step, finish, onSignIn, onStartOver = onBack)
+          SignupPage(model, step, finish, onSignIn, onStartOver = onBack, onLegal = { legal = it })
         }
       }
     }
+    // The terms or the privacy page, over the question; closing it comes back to the same answer.
+    val page = legal
+    if (page != null) LegalSheet(page, model.service, model.lang) { legal = null }
   }
 }
 
 /** One sign-up question. `onStartOver` goes back to the first screen, when the proof they came in with can't be used any more. */
 @Composable
-private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -> Unit, onSignIn: () -> Unit, onStartOver: () -> Unit) {
+private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -> Unit, onSignIn: () -> Unit, onStartOver: () -> Unit, onLegal: (LegalPage) -> Unit) {
   val w = model.words
   val haptics = rememberHaptics()
   val next = w("Siguiente", "Next")
@@ -226,7 +231,11 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
       }
 
     SignupStep.PLAN ->
-      QuestionStep(mood = mood, title = w("Escoge tu plan", "Choose your plan"), support = w("Puedes cambiarlo cuando quieras.", "You can change it any time."), next = next, onNext = go) {
+      QuestionStep(
+        mood = mood, title = w("Escoge tu plan", "Choose your plan"),
+        support = w("Los dos empiezan con ${PlanOption.TRIAL_DAYS} días gratis. Puedes cambiarlo cuando quieras.", "Both start with ${PlanOption.TRIAL_DAYS} free days. You can change it any time."),
+        next = next, onNext = go,
+      ) {
         note()
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
           for (plan in PlanOption.all) {
@@ -234,9 +243,7 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
           }
           val planError = model.errorUnder(SignupField.PLAN)
           if (planError != null) IssueLine(planError)
-          if (PlanOption.find(model.answers.plan)?.paid == true) {
-            LoroText(PlanOption.paidNote(model.lang), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
-          }
+          LoroText(PlanOption.trialNote(model.lang), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
         }
       }
 
@@ -257,6 +264,8 @@ private fun SignupPage(model: SignupModel, step: SignupStep, finish: (Boolean) -
             WhatsAppLine(LoroIcon.Settings, w("Lo conectas después en Ajustes.", "You connect it afterwards in Settings."))
           }
         }
+        // Either button creates the account: what he accepts by doing it, with both pages a tap away.
+        LegalLine(w, onOpen = onLegal)
       }
   }
 }
@@ -356,7 +365,7 @@ private fun RowScope.DigitsField(label: String, value: String, placeholder: Stri
   )
 }
 
-/** A plan to choose: its name, its price, and what it gives. */
+/** A plan to choose: its name, the 14 free days and the price after them, and what it gives. */
 @Composable
 private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> Unit) {
   val w = Words(lang)
@@ -383,12 +392,10 @@ private fun PlanCard(plan: PlanOption, lang: Lang, on: Boolean, onClick: () -> U
         LoroGlyph(if (on) LoroIcon.CheckCircle else LoroIcon.Circle, tint = if (on) Palette.green else Palette.line, size = 24.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           LoroText(plan.name(lang), TypeStyle.BodyStrong, maxLines = 1, shrink = true)
-          if (plan.popular) StatusPill(w("Más popular", "Most popular"), PillTone.Good)
+          // The price as one sentence: free now, and what it costs after.
+          LoroText(plan.trialLine(lang), TypeStyle.Support, Palette.ink, weight = FontWeight.SemiBold)
         }
-        Column(horizontalAlignment = Alignment.End) {
-          LoroText(plan.price, TypeStyle.Heading, maxLines = 1)
-          LoroText(plan.priceNote(lang), TypeStyle.Caption, Palette.muted, maxLines = 1)
-        }
+        if (plan.popular) StatusPill(w("Más popular", "Most popular"), PillTone.Good)
       }
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (perk in plan.perks(lang)) {

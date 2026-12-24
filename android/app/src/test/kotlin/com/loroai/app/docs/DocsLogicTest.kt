@@ -326,6 +326,13 @@ class DocsLogicTest {
     assertEquals(Sample.me.counts.clients, rows.first { it.key == MoreRows.Key.CLIENTS }.count)
     assertTrue("not an admin: no Admin row", rows.none { it.key == MoreRows.Key.ADMIN })
     assertTrue("the opening story isn't on Android yet", rows.none { it.path == MorePaths.storyPath })
+    val help = groups.first { it.id == "help" }.rows
+    assertEquals("support, the questions page, the terms", listOf(MoreRows.Key.SUPPORT, MoreRows.Key.HELP, MoreRows.Key.TERMS), help.map { it.key })
+    assertEquals("support is a screen of the app", MorePaths.supportPath, help.first().path)
+    assertEquals("Soporte", help.first().title)
+    assertEquals("Términos de servicio", help.last().title)
+    assertEquals("/terms", help.last().path)
+    assertEquals("/terms?lang=en", MoreRows.groups(Sample.me, en).flatMap { it.rows }.first { it.key == MoreRows.Key.TERMS }.path)
     assertEquals("/support", rows.first { it.key == MoreRows.Key.HELP }.path)
     assertEquals("/support?lang=en", MoreRows.groups(Sample.me, en).flatMap { it.rows }.first { it.key == MoreRows.Key.HELP }.path)
 
@@ -341,6 +348,9 @@ class DocsLogicTest {
     assertEquals("Cliente", WebTitles.title("/clients/abc", es))
     assertEquals("New project", WebTitles.title("/projects/new?from=abc", en))
     assertEquals("Proyecto", WebTitles.title("/projects/abc", es))
+    assertEquals("Términos de servicio", WebTitles.title("/terms", es))
+    assertEquals("Terms of service", WebTitles.title("/terms?lang=en", en))
+    assertEquals("Privacidad", WebTitles.title("/privacy", es))
     assertEquals("Loro", WebTitles.title("/somewhere", es))
   }
 }

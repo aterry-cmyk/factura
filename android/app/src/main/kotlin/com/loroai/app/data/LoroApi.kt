@@ -160,6 +160,7 @@ class LoroApi(
   @Serializable private data class StatusBody(val status: DocStatus, val via: String? = null)
   @Serializable private data class ChatBody(val path: String, val messages: List<ChatTurn>)
   @Serializable private data class ChatReply(val reply: String = "")
+  @Serializable private data class TicketsReply(val tickets: List<SupportTicket> = emptyList())
   @Serializable private data class Suggestions(val suggestions: List<String> = emptyList())
 
   // MARK: Signing in and out
@@ -279,6 +280,13 @@ class LoroApi(
 
   override suspend fun readMyPrices(text: String): List<PriceDraft> =
     read(DraftsReply.serializer(), raw("POST", "api/my-prices/parse", body = json(buildJsonObject { put("text", text.take(2000)) }))).items
+
+  // MARK: Support
+
+  override suspend fun supportTickets(): List<SupportTicket> = get(TicketsReply.serializer(), "api/support").tickets
+
+  override suspend fun sendSupport(ticket: NewTicket): SupportSent =
+    read(SupportSent.serializer(), raw("POST", "api/support", body = json(NewTicket.serializer(), ticket)))
 
   // MARK: Loro
 

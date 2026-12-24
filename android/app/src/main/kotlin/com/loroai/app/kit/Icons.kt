@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -72,6 +73,7 @@ import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Visibility
@@ -150,6 +152,8 @@ object LoroIcon {
   val Lock: ImageVector get() = Icons.Rounded.Lock
   val SignOut: ImageVector get() = Icons.Rounded.Logout
   val Help: ImageVector get() = Icons.Rounded.HelpOutline
+  val Support: ImageVector get() = Icons.Rounded.SupportAgent
+  val Terms: ImageVector get() = Icons.Rounded.Gavel
   val Info: ImageVector get() = Icons.Rounded.Info
   val Warning: ImageVector get() = Icons.Rounded.Warning
   val Error: ImageVector get() = Icons.Rounded.Error

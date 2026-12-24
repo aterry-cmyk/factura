@@ -279,6 +279,16 @@ def main():
             back()
         else:
             missed.append("Mi cuenta row")
+        # Soporte opens and shows its form. Nothing is sent: a message would reach the real team.
+        node = scroll_to(["Soporte", "Support"])
+        if node is not None:
+            tap_node(node)
+            if wait_for(["Cuéntanos qué pasó", "Tell us what happened"], 12) is None:
+                missed.append("Soporte screen")
+            shot("soporte", settle=8)
+            back()
+        else:
+            missed.append("Soporte row")
 
     # 6. The chat opens (nothing is asked: asking would use the AI).
     if tap(["Loro"], lowest=True, name="Loro tab"):
