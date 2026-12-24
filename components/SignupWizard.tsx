@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { PasswordField } from "@/components/AuthForms";
 import { authText, errorText } from "@/lib/auth-text";
-import { PLANS, SIGNUP_PLANS, type SignupPlan } from "@/lib/plans";
+import { PLANS, SIGNUP_PLANS, TRIAL_DAYS, type SignupPlan } from "@/lib/plans";
 import type { Lang } from "@/lib/types";
 
 // Sign-up, one question per screen: language first (everything after follows it), then name,
@@ -18,7 +18,6 @@ import type { Lang } from "@/lib/types";
 type Step = "lang" | "name" | "birthday" | "company" | "phone" | "account" | "plan" | "whatsapp";
 
 const PERKS: Record<SignupPlan, { es: string[]; en: string[] }> = {
-  free: { es: ["5 facturas o estimados al mes", "Voz y WhatsApp", "1 usuario"], en: ["5 invoices or estimates a month", "Voice and WhatsApp", "1 user"] },
   invoicing: { es: ["Facturas y estimados sin límite", "Cobros en línea y recordatorios", "1 usuario"], en: ["Unlimited invoices and estimates", "Online payments and reminders", "1 user"] },
   crm: { es: ["Todo lo de Invoicing", "Proyectos, órdenes de cambio y gastos", "Hasta 10 usuarios"], en: ["Everything in Invoicing", "Projects, change orders and costs", "Up to 10 users"] },
 };
@@ -64,7 +63,8 @@ export function SignupWizard({
   async function finish(whatsapp: boolean) {
     setBusy(true);
     setError(null);
-    const profile = { birthday: v.birthday || null, phone: v.phone, company: v.company, plan: team ? "free" : v.plan, whatsapp };
+    // Someone joining a team picks no plan: the business already has one.
+    const profile = { birthday: v.birthday || null, phone: v.phone, company: v.company, ...(team ? {} : { plan: v.plan }), whatsapp };
     // With a proven phone there is no email or password to send: the proof stands in for them.
     const body = phone ? { name: v.name, email: "", lang, profile, phoneProof: phone.proof } : { name: v.name, email: v.email, password: v.password, invite, lang, profile };
     const res = await fetch("/api/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
@@ -169,20 +169,27 @@ export function SignupWizard({
 
       {step === "plan" && (
         <div className="stack auth-step">
-          {head(es ? "Escoge tu plan" : "Choose your plan", es ? "Puedes cambiarlo cuando quieras." : "You can change it any time.")}
-          {SIGNUP_PLANS.map((p) => (
-            <button key={p} type="button" className="wz-opt wz-plan" aria-pressed={v.plan === p} onClick={() => set("plan", p)} data-testid={`plan-${p}`}>
-              <span className="wz-plan-top">
-                <b>{PLANS[p].name[lang]}</b>
-                {p === "invoicing" && <span className="wz-tag">{es ? "Más popular" : "Most popular"}</span>}
-                <span className="wz-price">${PLANS[p].priceCents / 100}<small>{p === "free" ? (es ? "para empezar" : "to start") : es ? "al mes" : "a month"}</small></span>
-              </span>
-              <ul>{PERKS[p][lang].map((x) => <li key={x}>{x}</li>)}</ul>
-            </button>
-          ))}
-          {v.plan !== "free" && (
-            <p className="muted small" style={{ margin: 0 }}>{es ? "Empiezas con 14 días gratis. El equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app." : "You start with 14 free days. The Loro team switches your plan on; card payments aren't in the app yet."}</p>
-          )}
+          {head(es ? "Escoge tu plan" : "Choose your plan", es ? `Los dos empiezan con ${TRIAL_DAYS} días gratis. Puedes cambiarlo cuando quieras.` : `Both start with ${TRIAL_DAYS} free days. You can change it any time.`)}
+          {SIGNUP_PLANS.map((p) => {
+            const dollars = PLANS[p].priceCents / 100;
+            return (
+              <button key={p} type="button" className="wz-opt wz-plan" aria-pressed={v.plan === p} onClick={() => set("plan", p)} data-testid={`plan-${p}`}>
+                <span className="wz-plan-top">
+                  <b>{PLANS[p].name[lang]}</b>
+                  {p === "invoicing" && <span className="wz-tag">{es ? "Más popular" : "Most popular"}</span>}
+                </span>
+                <span className="wz-trial" data-testid={`plan-${p}-price`}>
+                  {es ? `${TRIAL_DAYS} días gratis, luego $${dollars} al mes` : `${TRIAL_DAYS} days free, then $${dollars} a month`}
+                </span>
+                <ul>{PERKS[p][lang].map((x) => <li key={x}>{x}</li>)}</ul>
+              </button>
+            );
+          })}
+          <p className="muted small" style={{ margin: 0 }} data-testid="plan-note">
+            {es
+              ? "Sin tarjeta. Al terminar la prueba, el equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app."
+              : "No card needed. When the trial ends, the Loro team switches your plan on; card payments aren't in the app yet."}
+          </p>
           <button type="button" className="btn primary block" onClick={next}>{es ? "Siguiente" : "Next"}</button>
         </div>
       )}
@@ -197,6 +204,9 @@ export function SignupWizard({
           {phone && (error === "proof_expired" || error === "phone_taken") && <Link className="btn block" href={phone.again}>{t.confirmPhoneAgain}</Link>}
           <button type="button" className="btn primary block" onClick={() => finish(true)} disabled={busy} aria-busy={busy || undefined} data-testid="wz-whatsapp-yes">{busy ? t.creating : es ? "Sí, quiero Loro en WhatsApp" : "Yes, I want Loro on WhatsApp"}</button>
           <button type="button" className="btn block" onClick={() => finish(false)} disabled={busy} data-testid="wz-whatsapp-no">{es ? "Ahora no" : "Not now"}</button>
+          <p className="door-legal" data-testid="signup-legal">
+            {t.legalCreate} <Link href={es ? "/terms" : "/terms?lang=en"} target="_blank">{t.legalTerms}</Link> {t.legalAnd} <Link href={es ? "/privacy" : "/privacy?lang=en"} target="_blank">{t.legalLink}</Link>.
+          </p>
         </div>
       )}
     </div>

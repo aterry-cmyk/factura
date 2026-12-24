@@ -21,7 +21,9 @@ export function AuthDoor({ lang, phoneHref, emailHref }: { lang: Lang; phoneHref
         </Link>
         <Link className="door-email" href={emailHref} data-testid="door-email">{t.withEmail}</Link>
       </div>
-      <p className="door-legal">{t.legalBefore} <Link href={lang === "en" ? "/privacy?lang=en" : "/privacy"}>{t.legalLink}</Link>.</p>
+      <p className="door-legal" data-testid="door-legal">
+        {t.legalBefore} <Link href={lang === "en" ? "/terms?lang=en" : "/terms"}>{t.legalTerms}</Link> {t.legalAnd} <Link href={lang === "en" ? "/privacy?lang=en" : "/privacy"}>{t.legalLink}</Link>.
+      </p>
     </div>
   );
 }

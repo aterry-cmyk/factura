@@ -143,10 +143,30 @@ private func runOnboardingChecks() async {
 
   // MARK: The fixed lists
 
-  check(PlanOption.all.map(\.id) == ["free", "invoicing", "crm"] && PlanOption.all.map(\.price) == ["$0", "$49", "$250"], "three plans, at the web's prices")
+  // The plans: no free one to pick; both start with the 14-day trial (the server's SIGNUP_PLANS).
+  check(PlanOption.all.map(\.id) == ["invoicing", "crm"] && PlanOption.all.map(\.price) == ["$49", "$250"], "two plans, at the web's prices, and no free one")
+  check(PlanOption.find("free") == nil && Signup.problem(.plan, SignupAnswers(plan: "free")) == "plan_invalid", "\"free\" is no longer something to pick")
+  check(PlanOption.defaultId == "invoicing" && SignupAnswers().plan == "invoicing" && Signup.problem(.plan, SignupAnswers()) == nil, "Invoicing is picked to begin with")
   check(PlanOption.all.allSatisfy { $0.perksEs.count == 3 && $0.perksEn.count == 3 }, "three lines each, in both languages")
-  check(PlanOption.all.filter(\.popular).map(\.id) == ["invoicing"] && !PlanOption.free.paid && PlanOption.crm.paid, "Invoicing is the popular one; Free isn't paid")
-  check(PlanOption.free.priceNote(es) == "para empezar" && PlanOption.crm.priceNote(.en) == "a month", "the words under the price")
+  check(PlanOption.all.filter(\.popular).map(\.id) == ["invoicing"], "Invoicing is the popular one")
+  check(PlanOption.trialDays == 14 && PlanOption.invoicing.offer(es) == "14 días gratis, luego $49 al mes" && PlanOption.crm.offer(es) == "14 días gratis, luego $250 al mes", "each plan says the trial and the price after it")
+  check(PlanOption.invoicing.offer(.en) == "14 days free, then $49 a month" && PlanOption.crm.offer(.en) == "14 days free, then $250 a month", "and in English")
+  check(PlanOption.trialNote(es) == "Sin tarjeta. Al terminar la prueba, el equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app.", "the note under the plans, as the contract words it")
+  check(PlanOption.trialNote(.en).hasPrefix("No card needed.") && PlanOption.trialNote(.en).contains("card payments aren't in the app yet"), "the note in English")
+  do {
+    var picked = SignupAnswers(name: "José Hernández", company: "Pintura Hernández LLC", phone: "(301) 555-0199", email: "jose@pinturahernandez.com", password: "pintura2026")
+    check(Signup.body(picked, lang: es, whatsapp: false).profile.plan == "invoicing", "the body carries the plan picked to begin with")
+    picked.plan = "crm"
+    check(Signup.body(picked, lang: es, whatsapp: false).profile.plan == "crm", "and the other one when he picks it")
+    let service = SampleService()
+    let model = SignupModel(service: service, lang: es, step: .whatsapp, answers: picked, today: today)
+    _ = await model.finish(whatsapp: false)
+    check(service.lastSignup?.profile.plan == "crm", "what reaches the server is the picked plan, never \"free\"")
+  }
+  // The terms and the privacy page
+  check(LegalPage.terms.path(es) == "/terms" && LegalPage.terms.path(.en) == "/terms?lang=en", "the terms page, in the person's language")
+  check(LegalPage.privacy.path(es) == "/privacy" && LegalPage.privacy.path(.en) == "/privacy?lang=en" && DoorLinks.terms(.en) == "/terms?lang=en", "the privacy page too")
+  check(LegalPage.terms.linkWords(es) == "Términos" && LegalPage.privacy.linkWords(es) == "Política de privacidad" && LegalPage.privacy.linkWords(.en) == "Privacy Policy", "the words that are the links")
   check(Places.states.count == 52 && Set(Places.states.map(\.code)).count == 52 && Places.state("PR") != nil && Places.state("DC") != nil, "50 states, DC and Puerto Rico, no repeats")
   check(Places.countries.count == 14 && Places.countries.first?.code == "US" && Places.country("MX")?.es == "México", "14 countries, the US first")
   check(Places.search(Places.states, "new", lang: es).map(\.code) == ["NH", "NJ", "NM", "NY"], "searching states by name")

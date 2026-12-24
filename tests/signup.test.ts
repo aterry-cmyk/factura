@@ -21,6 +21,16 @@ describe("the step-by-step sign-up", () => {
     expect(readSignupProfile({ phone: "7035550123", company: "X", plan: "free", birthday: "nope" }, { needsCompany: true })).toEqual({ ok: false, error: "birthday_invalid" });
   });
   it("someone joining a team names no business or plan", () => {
-    expect(readSignupProfile({ phone: "7035550123" }, { needsCompany: false })).toMatchObject({ ok: true, value: { company: "", plan: "free" } });
+    expect(readSignupProfile({ phone: "7035550123" }, { needsCompany: false })).toMatchObject({ ok: true, value: { company: "", plan: null } });
+  });
+  it("offers two plans, and still takes \"free\" from an older app build as no plan asked for", () => {
+    const base = { phone: "7035550123", company: "X" };
+    expect(readSignupProfile({ ...base, plan: "invoicing" }, { needsCompany: true })).toMatchObject({ ok: true, value: { plan: "invoicing" } });
+    expect(readSignupProfile({ ...base, plan: "crm" }, { needsCompany: true })).toMatchObject({ ok: true, value: { plan: "crm" } });
+    expect(readSignupProfile({ ...base, plan: "free" }, { needsCompany: true })).toMatchObject({ ok: true, value: { plan: null } });
+    // No plan at all, or one that was never offered, is still refused for a new business.
+    expect(readSignupProfile(base, { needsCompany: true })).toEqual({ ok: false, error: "plan_invalid" });
+    expect(readSignupProfile({ ...base, plan: "trial" }, { needsCompany: true })).toEqual({ ok: false, error: "plan_invalid" });
+    expect(readSignupProfile({ ...base, plan: "comped" }, { needsCompany: true })).toEqual({ ok: false, error: "plan_invalid" });
   });
 });

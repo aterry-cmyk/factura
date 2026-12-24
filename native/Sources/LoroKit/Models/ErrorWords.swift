@@ -51,7 +51,9 @@ public extension Words {
     case "email_setup": self("El correo todavía no está conectado.", "Email isn't connected yet.")
     // Plan limits
     case "suspended": self("Tu cuenta está pausada. Puedes ver y descargar tus facturas, pero no crear nuevas.", "Your account is paused. You can see and download your invoices, but not make new ones.")
-    case "trial_over": self("Tu prueba gratis terminó. Para seguir creando facturas, tu plan tiene que pasar a Loro Invoicing o Loro CRM (mira Mi cuenta).", "Your free trial ended. To keep making invoices, your plan needs to move to Loro Invoicing or Loro CRM (see My account).")
+    // Card payments aren't in the app yet: the team switches the plan on, so the way forward is to
+    // write to them. The server's own words (lib/plans.ts).
+    case "trial_over": self("Tu prueba gratis de 14 días terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y activamos tu plan (Loro Invoicing o Loro CRM).", "Your 14-day free trial ended. To keep making invoices, write to us from More → Support and we'll switch your plan on (Loro Invoicing or Loro CRM).")
     case "limit_documents": self("Llegaste al límite de facturas de tu plan este mes. Mira tu uso en Mi cuenta.", "You've reached your plan's invoice limit this month. See your use in My account.")
     case "limit_ai": self("Llegaste al límite de pedidos al asistente de tu plan este mes. Puedes escribir la factura a mano.", "You've reached your plan's assistant limit this month. You can still type the invoice yourself.")
     case "demo_ai": self("En la demo, el asistente tiene un límite diario y ya se usó.", "In the demo, the assistant has a daily limit and it's been used up.")

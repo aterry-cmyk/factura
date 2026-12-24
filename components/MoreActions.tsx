@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Lang } from "@/lib/types";
 
-/** Help in "Más": see Loro's guide again, support, sign out. */
+/** Help in "Más": see Loro's guide again, write to support, the terms, sign out. */
 export function MoreActions({ lang }: { lang: Lang }) {
   const es = lang === "es";
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,9 +34,16 @@ export function MoreActions({ lang }: { lang: Lang }) {
         </button>
       </li>
       <li>
-        <Link href={es ? "/support" : "/support?lang=en"}>
-          {ic("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17.5h.01", "#f1ecdf", "#5d6b62")}
-          <span className="mo-txt"><b>{es ? "Ayuda y soporte" : "Help and support"}</b><small>{es ? "Preguntas y privacidad" : "Questions and privacy"}</small></span>
+        <Link href="/support" data-testid="more-support">
+          {ic("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17.5h.01", "#e7f0ff", "#2f5bd3")}
+          <span className="mo-txt"><b>{es ? "Soporte" : "Support"}</b><small>{es ? "Cuéntanos qué pasó y te respondemos" : "Tell us what happened and we'll answer"}</small></span>
+          <span className="mo-end">{chev}</span>
+        </Link>
+      </li>
+      <li>
+        <Link href={es ? "/terms" : "/terms?lang=en"} data-testid="more-terms">
+          {ic("M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6", "#f1ecdf", "#5d6b62")}
+          <span className="mo-txt"><b>{es ? "Términos y privacidad" : "Terms and privacy"}</b><small>{es ? "Las reglas de Loro y tus datos" : "Loro's rules and your data"}</small></span>
           <span className="mo-end">{chev}</span>
         </Link>
       </li>

@@ -163,7 +163,7 @@ func docsChecks() {
   // More.
   check(L.roleName(owner: true, es) == "Dueño" && L.roleName(owner: false, es) == "Equipo", "role")
   check(L.trialLine(daysLeft: 11, es) == "Te quedan 11 días de prueba" && L.trialLine(daysLeft: 1, es) == "Te queda 1 día de prueba", "trial days")
-  check(L.trialLine(daysLeft: nil, es) == nil && L.trialLine(daysLeft: 0, es) == "Tu prueba termina hoy", "no trial, last day")
+  check(L.trialLine(daysLeft: nil, es) == nil && L.trialLine(daysLeft: 0, es) == "Tu prueba terminó" && L.trialLine(daysLeft: 0, Words(.en)) == "Your trial has ended", "no trial; zero days means it is over")
   check(L.usageLine(used: 7, limit: 20, es) == "7 de 20 facturas este mes" && L.usageLine(used: 7, limit: nil, es) == nil, "usage only with a limit")
   check(L.usageFraction(used: 7, limit: 20) == 0.35 && L.usageFraction(used: 30, limit: 20) == 1 && L.usageFraction(used: 3, limit: nil) == 0, "usage bar")
 

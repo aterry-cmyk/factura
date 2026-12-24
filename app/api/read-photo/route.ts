@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { MAX_PHOTO_BYTES, MAX_PHOTOS, photoType, readPhotos, type PhotoType } from "@/lib/ai/read-photo";
 import { aiErrorCode, fail } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
@@ -33,8 +34,10 @@ export async function POST(req: Request) {
 
   try {
     const { lang } = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const result = await readPhotos({ photos, lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "read_photo", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail(result.error === "unreadable" ? "unreadable" : "read_failed", result.error === "unreadable" ? 422 : 502);
     return Response.json({ text: result.text, kindHint: result.kindHint });
   } catch (err) {

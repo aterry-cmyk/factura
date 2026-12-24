@@ -1,3 +1,4 @@
+import { noteRequestActivity } from "@/lib/activity";
 import { sessionCookie } from "@/lib/auth";
 import { clientIp, fail, readJson } from "@/lib/http";
 import { checkPhoneCode, phoneOwner, phoneProof } from "@/lib/phone-auth";
@@ -18,6 +19,7 @@ export async function POST(req: Request) {
     }
     const who = await phoneOwner(r.phone);
     if (who.status === "signed_in") {
+      await noteRequestActivity(req, who, "signed_in", "phone");
       const res = Response.json({ status: "signed_in" });
       res.headers.append("Set-Cookie", sessionCookie(await startSession(who.userId, who.accountId)));
       return res;

@@ -69,6 +69,8 @@ public final class PushCenter {
 public enum AppLink: Equatable {
   case document(String)
   case documents
+  /// Writing to the Loro team: where "Loro te respondió" lands.
+  case support
   case web(String)
 
   public init(path: String) {
@@ -78,6 +80,10 @@ public enum AppLink: Equatable {
       self = .document(parts[1])
     } else if parts == ["documents"] {
       self = .documents
+    } else if parts == ["support"] {
+      // The server's notification for an answered ticket points at the website's /support; in the
+      // app that is the Soporte screen, where the answer is.
+      self = .support
     } else {
       self = .web(clean.hasPrefix("/") ? clean : "/" + clean)
     }

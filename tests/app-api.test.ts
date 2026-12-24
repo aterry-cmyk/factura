@@ -26,7 +26,7 @@ describe("who am I (GET /api/me)", () => {
     const es = meBody({ ctx: ctx(), settings: settings(), usage: { documents: 3, ai: 12 }, counts: { clients: 4, prices: 9 }, whatsappLinked: true, flags, now: NOW });
     expect(es.user).toEqual({ id: "u-1", name: "José Hernández", email: "jose@example.com", isAdmin: false, role: "owner" });
     expect(es.account).toEqual({ id: "a-1", name: "Pintura Hernández", plan: "trial", planName: "Prueba gratis", status: "active", trialDaysLeft: 7 });
-    expect(es.usage).toEqual({ documents: 3, ai: 12, documentsLimit: 20, aiLimit: 60 });
+    expect(es.usage).toEqual({ documents: 3, ai: 12, documentsLimit: 150, aiLimit: 500 });
     expect(es.counts).toEqual({ clients: 4, prices: 9, whatsappLinked: true });
     expect(es.flags).toEqual(flags);
     expect(es.tourDone).toBe(true);

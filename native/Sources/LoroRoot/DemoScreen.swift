@@ -52,6 +52,8 @@ struct DemoScreen: View {
       ChatView(model: ChatModel(service: service, lang: .es, turns: Sample.chat, suggestions: Sample.suggestions), onClose: {})
     case "prices":
       MyPricesView(model: MyPricesModel(service: service, lang: .es, preloaded: Sample.prices), onBack: {})
+    case "support":
+      SupportView(model: SupportModel(service: service, lang: .es, preloaded: Sample.tickets), onBack: {})
     case "setup-prices":
       SetupFlow(model: SetupModel(service: service, settings: Sample.settings, ownerName: Sample.me.user.name, lang: .es, step: .prices), onDone: {})
     case "more":

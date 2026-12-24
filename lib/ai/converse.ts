@@ -17,7 +17,8 @@ export interface TurnReading {
   value: string;
 }
 
-export type TurnResult = { ok: true; turn: TurnReading; usage: TokenUsage } | { ok: false; error: string; usage: TokenUsage };
+/** `attempts`: how many times the model was asked (1 = its first answer was usable), for the console. */
+export type TurnResult = { ok: true; turn: TurnReading; usage: TokenUsage; attempts?: number } | { ok: false; error: string; usage: TokenUsage; attempts?: number };
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -87,14 +88,14 @@ export async function readTurn(c: TurnContext, client: AiClient = anthropicClien
     if (!call) {
       // He answered in plain words without the tool: those words are a conversational reply.
       const text = chatText(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n"));
-      if (text) return { ok: true, turn: { intent: "chat", reply: c.channel === "call" ? spokenText(text) : text, change: "", value: "" }, usage };
+      if (text) return { ok: true, turn: { intent: "chat", reply: c.channel === "call" ? spokenText(text) : text, change: "", value: "" }, usage, attempts: attempt };
       problems = ["You didn't call read_turn."];
       messages.push({ role: "assistant", content: res.content.length ? res.content : "(no answer)" });
       messages.push({ role: "user", content: "Answer with the read_turn tool." });
       continue;
     }
     const checked = checkTurn(call.input, c);
-    if (checked.value) return { ok: true, turn: checked.value, usage };
+    if (checked.value) return { ok: true, turn: checked.value, usage, attempts: attempt };
     problems = checked.problems;
     messages.push({ role: "assistant", content: res.content });
     messages.push({
@@ -102,5 +103,5 @@ export async function readTurn(c: TurnContext, client: AiClient = anthropicClien
       content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content: `Fix these and call read_turn again:\n- ${problems.join("\n- ")}` }],
     });
   }
-  return { ok: false, error: problems.join(" "), usage };
+  return { ok: false, error: problems.join(" "), usage, attempts: TURN_ATTEMPTS };
 }

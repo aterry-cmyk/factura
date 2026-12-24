@@ -408,7 +408,9 @@ public enum DocsLogic {
   /// "Te quedan 11 días de prueba"; nil when the account isn't on a trial.
   public static func trialLine(daysLeft: Int?, _ w: Words) -> String? {
     guard let d = daysLeft else { return nil }
-    if d <= 0 { return w("Tu prueba termina hoy", "Your trial ends today") }
+    // The server rounds what is left up to whole days (lib/plans.ts), so the last day reads 1 and
+    // zero only comes once the trial is over.
+    if d <= 0 { return w("Tu prueba terminó", "Your trial has ended") }
     return w(d == 1 ? "Te queda 1 día de prueba" : "Te quedan \(d) días de prueba", d == 1 ? "1 day left in your trial" : "\(d) days left in your trial")
   }
 

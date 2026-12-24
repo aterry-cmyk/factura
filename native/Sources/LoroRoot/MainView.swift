@@ -153,6 +153,8 @@ struct MainView: View {
       ChatView(model: chat, onClose: back)
     case .web(let p) where p == MoreView.pricesPath:
       MyPricesScreen(app: app, onBack: back)
+    case .web(let p) where p == MoreView.supportPath:
+      SupportScreen(app: app, onBack: back)
     case .web(let p) where p == MoreView.storyPath:
       IntroStoryView(lang: app.lang, onDone: back)
     case .web(let p):
@@ -204,6 +206,9 @@ struct MainView: View {
     case .documents:
       path = []
       tab = .invoices
+    case .support:
+      tab = .more
+      path = [.web(MoreView.supportPath)]
     case .web(let p):
       path = [.web(p)]
     }
@@ -273,6 +278,21 @@ struct MyPricesScreen: View {
       app.update { $0.counts.prices = saved }
       onBack()
     })
+  }
+}
+
+/// Writing to the Loro team, holding on to its own model: what he is typing survives a redraw.
+struct SupportScreen: View {
+  let onBack: () -> Void
+  @State private var model: SupportModel
+
+  init(app: AppModel, onBack: @escaping () -> Void) {
+    self.onBack = onBack
+    _model = State(initialValue: SupportModel(service: app.service, lang: app.lang, explain: { [weak app] in app?.handle($0) ?? "" }))
+  }
+
+  var body: some View {
+    SupportView(model: model, onBack: onBack)
   }
 }
 

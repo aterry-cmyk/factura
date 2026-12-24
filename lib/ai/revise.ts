@@ -18,10 +18,11 @@ export interface Revision {
   missingPrice: string[];
 }
 
+/** `attempts`: how many times the model was asked (1 = the checks accepted its first answer), for the console. */
 export type ReviseResult =
-  | { ok: true; value: Revision; model: string; promptVersion: string; usage: TokenUsage }
+  | { ok: true; value: Revision; model: string; promptVersion: string; usage: TokenUsage; attempts?: number }
   /** `reply` is set when the model said the change can't be made on a draft. */
-  | { ok: false; error: string; reply?: string; usage: TokenUsage };
+  | { ok: false; error: string; reply?: string; usage: TokenUsage; attempts?: number };
 
 export interface ReviseInput {
   kind: DocKind;
@@ -130,10 +131,10 @@ export async function reviseDraft(cur: ReviseInput, client: AiClient = anthropic
     usage.input += res.usage?.input_tokens ?? 0;
     usage.output += res.usage?.output_tokens ?? 0;
     const cannot = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === CANNOT_REVISE_TOOL.name);
-    if (cannot) return { ok: false, error: "cannot", reply: asString((cannot.input as { reply?: unknown })?.reply, 500), usage };
+    if (cannot) return { ok: false, error: "cannot", reply: asString((cannot.input as { reply?: unknown })?.reply, 500), usage, attempts: attempt };
     const call = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === REVISION_TOOL.name);
     const checked = call ? checkRevision(call.input, cur) : { problems: ["You didn't call record_revision."] };
-    if (checked.value) return { ok: true, value: checked.value, model: MODEL, promptVersion: REVISE_PROMPT_VERSION, usage };
+    if (checked.value) return { ok: true, value: checked.value, model: MODEL, promptVersion: REVISE_PROMPT_VERSION, usage, attempts: attempt };
     problems = checked.problems;
     if (call) {
       messages.push({ role: "assistant", content: res.content });
@@ -146,5 +147,5 @@ export async function reviseDraft(cur: ReviseInput, client: AiClient = anthropic
       messages.push({ role: "user", content: "Answer with the record_revision tool." });
     }
   }
-  return { ok: false, error: problems.join(" "), usage };
+  return { ok: false, error: problems.join(" "), usage, attempts: REVISE_ATTEMPTS };
 }

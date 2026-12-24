@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { searchPrices } from "@/lib/ai/costs";
 import { ownPrices, saveLookup } from "@/lib/costs-store";
 import { onebuildConfigured, searchOnebuild } from "@/lib/prices/onebuild";
@@ -30,8 +31,10 @@ export async function POST(req: Request) {
   const block = await blockForCtx(ctx, "ai");
   if (block) return Response.json({ error: block }, { status: 402 });
   try {
+    const aiStarted = Date.now();
     const result = await searchPrices({ query, zip: zip0, lang: settings0.lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "price_search", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return Response.json({ own, rates, options: [], search: result.error, feed: feed ? (feed.ok ? "ok" : feed.error) : "setup" });
     if (result.options.length) await saveLookup(ctx.accountId, query, result.options);
     return Response.json({ own, rates, options: result.options, search: "ok", feed: feed ? (feed.ok ? "ok" : feed.error) : "setup", foundOn: new Date().toISOString().slice(0, 10) });

@@ -38,6 +38,11 @@ final class GalleryService: LoroService, @unchecked Sendable {
     return try await base.readMyPrices(text)
   }
 
+  /// What he has written to the team, as a picture needs it.
+  var tickets: [SupportTicket] = Sample.tickets
+  func supportTickets() async throws -> [SupportTicket] { tickets }
+  func sendSupport(_ body: SupportBody) async throws -> SupportSent { try await base.sendSupport(body) }
+
   func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList {
     var out = list
     out.docs = list.docs.filter { row in
@@ -180,6 +185,26 @@ enum G {
     return m
   }()
 
+  static let supportProblem = "Mandé la factura F-0012 por WhatsApp y a mi clienta no le llegó el enlace."
+  static let supportIdea = "Me gustaría poner fotos del trabajo en el estimado, para que el cliente vea cómo va a quedar."
+  /// The list a moment after sending: the new one on top, waiting.
+  static let justSent: [SupportTicket] = [SupportTicket(id: "t0", number: "S-0013", topic: .problem, message: supportProblem, status: .open, createdAt: "2026-12-21T12:29:00.000Z")] + Array(Sample.tickets.dropFirst())
+  static let longTickets: [SupportTicket] = [
+    SupportTicket(
+      id: "l1", number: "S-0021", topic: .problem,
+      message: "Ayer hice un estimado para \(longName) del \(longCompany) por la remodelación completa de la cocina y el salón, con permisos y demolición, y cuando lo quise convertir en factura me salió un total distinto: en el estimado decía $1,250,000.00 y en la factura $1,325,000.00. Creo que es el impuesto, pero en el estimado no lo había puesto. ¿Me pueden decir cuál es el correcto antes de que se lo mande al cliente? No quiero que piense que le estoy cobrando de más.",
+      status: .answered,
+      reply: "Hola, José. Tienes razón: la diferencia es el impuesto. Tu negocio tiene 6% guardado en Ajustes, y la factura lo suma siempre; el estimado lo hiciste antes de guardar ese ajuste, por eso no lo tenía. El total correcto con impuesto es $1,325,000.00. Si a este cliente no le cobras impuesto, abre la factura, toca Editar y pon el impuesto en 0 antes de enviarla.",
+      createdAt: "2026-12-19T23:40:00.000Z", answeredAt: "2026-12-20T14:02:00.000Z"),
+    SupportTicket(id: "l2", number: "S-0002", topic: .question, message: "¿Loro funciona sin internet?", status: .closed, reply: "Todavía no: necesita conexión para escucharte y escribir.", createdAt: "2025-11-30T16:00:00.000Z", answeredAt: "2025-12-01T15:00:00.000Z"),
+  ]
+  static let englishTickets: [SupportTicket] = [
+    SupportTicket(
+      id: "e1", number: "S-0031", topic: .question, message: "Can I send the same estimate to two people?", status: .answered,
+      reply: "Yes. Open the estimate, tap Send, and share the link with as many people as you like.", createdAt: "2026-12-20T15:10:00.000Z", answeredAt: "2026-12-21T09:42:00.000Z"),
+    SupportTicket(id: "e2", number: "S-0030", topic: .idea, message: "A dark logo option for the PDF would be great.", status: .open, createdAt: "2026-12-12T22:05:00.000Z"),
+  ]
+
   static let conversation: [ChatTurn] = Sample.chat + [
     ChatTurn(role: "user", text: "¿Y cuánto cobré este mes?"),
     ChatTurn(role: "assistant", text: "Este mes cobraste $6,120 en 3 facturas. La más grande fue la de Carlos Gómez, por $3,500."),
@@ -297,6 +322,21 @@ struct ChatHost: View {
   var body: some View { ChatView(model: model, onClose: {}, frozenAt: G.t) }
 }
 
+/// "Soporte" in a given state: the list as given, and whatever is in the box or just happened.
+struct SupportHost: View {
+  @State var model: SupportModel
+  var startAt: UnitPoint?
+  init(_ tickets: [SupportTicket]? = Sample.tickets, lang: Lang = .es, topic: SupportTopic = .problem, text: String = "", sending: Bool = false, boxError: String? = nil, notice: SupportModel.Notice? = nil, startAt: UnitPoint? = nil, service: LoroService? = nil) {
+    let gallery = GalleryService()
+    gallery.tickets = tickets ?? []
+    _model = State(initialValue: SupportModel(
+      service: service ?? gallery, lang: lang, client: SupportClient(appVersion: "2.0 (17)", device: "iPhone15,2 · iOS 18.2"),
+      preloaded: service == nil ? tickets : nil, topic: topic, text: text, sending: sending, boxError: boxError, notice: notice, now: { G.now }))
+    self.startAt = startAt
+  }
+  var body: some View { SupportView(model: model, onBack: {}, frozenAt: G.t, startAt: startAt) }
+}
+
 struct MoreHost: View {
   @State var app: AppModel
   @State var tab: LoroKit.Tab = .more
@@ -381,10 +421,27 @@ struct MoreHost: View {
   // Más
   Shot("70-more-owner-trial", dark: true) { MoreHost(Sample.me) },
   Shot("70c-more-owner-end", dark: true) { MoreHost(Sample.me, startAt: .bottom) },
+  Shot("70d-more-trial-over") { MoreHost({ var m = Sample.me; m.account.trialDaysLeft = 0; m.usage = .init(documents: 150, ai: 80, documentsLimit: 150, aiLimit: 500); return m }()) },
   Shot("71-more-member") { MoreHost(G.member) },
   Shot("72-more-admin-english") { MoreHost(G.admin) },
   Shot("72c-more-admin-english-end") { MoreHost(G.admin, startAt: .bottom) },
   // Una página web dentro de la app
+  // Soporte
+  Shot("90-support-empty", dark: true) { SupportHost([]) },
+  Shot("91-support-tickets", dark: true) { SupportHost() },
+  Shot("91c-support-tickets-end", dark: true) { SupportHost(startAt: .bottom) },
+  Shot("92-support-writing") { SupportHost(topic: .idea, text: G.supportIdea) },
+  Shot("93-support-sending") { SupportHost(text: G.supportProblem, sending: true) },
+  Shot("94-support-sent", dark: true) { SupportHost(G.justSent, notice: .init(ok: true, text: SupportLogic.received(Words(.es)))) },
+  Shot("95-support-send-failed") { SupportHost(text: G.supportProblem, notice: .init(ok: false, text: Words(.es).message(for: "offline"))) },
+  Shot("95b-support-too-many") { SupportHost(text: G.supportProblem, notice: .init(ok: false, text: SupportLogic.failure(APIError(code: "too_many", status: 429), Words(.es))!.text)) },
+  Shot("95c-support-too-short") { SupportHost(text: "Hola", boxError: SupportLogic.failure(APIError(code: "message_missing", status: 400), Words(.es))!.text) },
+  Shot("96-support-list-failed") { SupportHost(nil, service: SampleService(failWith: .offline)) },
+  Shot("96b-support-loading") { SupportHost(nil, service: SampleService(delay: 30)) },
+  Shot("97-support-long") { SupportHost(G.longTickets, text: String(repeating: "La factura no sale con el logo nuevo. ", count: 53), boxError: SupportLogic.failure(APIError(code: "message_long", status: 400), Words(.es))!.text) },
+  Shot("97c-support-long-end") { SupportHost(G.longTickets, startAt: .bottom) },
+  Shot("98-support-english", dark: true) { SupportHost(G.englishTickets, lang: .en, topic: .question) },
+
   Shot("80-web-screen") { WebScreen(path: "/settings#pagos", title: "Cobros en línea", web: nil, onClose: {}) },
 ]
 

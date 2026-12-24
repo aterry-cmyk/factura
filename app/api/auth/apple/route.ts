@@ -1,3 +1,4 @@
+import { noteRequestActivity } from "@/lib/activity";
 import { appleOwner, appleProof, verifyAppleToken } from "@/lib/apple-auth";
 import { cleanName, sessionCookie } from "@/lib/auth";
 import { isDemo } from "@/lib/demo";
@@ -17,6 +18,7 @@ export async function POST(req: Request) {
     if (!checked.ok) return fail(checked.error, checked.error === "apple_unavailable" ? 503 : 401);
     const who = await appleOwner(checked.identity);
     if (who.status === "signed_in") {
+      await noteRequestActivity(req, who, "signed_in", "apple");
       const res = Response.json({ status: "signed_in" });
       res.headers.append("Set-Cookie", sessionCookie(await startSession(who.userId, who.accountId)));
       return res;

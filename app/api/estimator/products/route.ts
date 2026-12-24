@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { listProducts } from "@/lib/ai/estimator";
 import { DESIGN } from "@/lib/estimator/catalog";
 import { isFalUrl } from "@/lib/estimator/images";
@@ -27,8 +28,10 @@ export async function POST(req: Request) {
   });
   try {
     const { lang } = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const result = await listProducts({ previewUrl: body.preview as string, space, chosen, lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "estimator_products", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail("products_failed", 502);
     return Response.json({ products: result.products, notes: result.notes });
   } catch (err) {

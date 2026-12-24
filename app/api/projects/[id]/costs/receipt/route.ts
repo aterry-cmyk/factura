@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { readReceipt } from "@/lib/ai/costs";
 import { photoType } from "@/lib/ai/read-photo";
 import { aiErrorCode, fail } from "@/lib/http";
@@ -29,8 +30,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!type || type === "image/gif") return fail("photo_type", 400);
   try {
     const { lang } = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const result = await readReceipt({ photo: { type, base64: Buffer.from(bytes).toString("base64") }, lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "read_receipt", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail(result.error, result.error === "unreadable" ? 422 : 502);
     const photoId = await addPhoto(ctx.accountId, view.project.id, null, { bytes: Buffer.from(bytes), type });
     return Response.json({ reading: result.value, photoId });

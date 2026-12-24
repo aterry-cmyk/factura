@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { recordCosts } from "@/lib/ai/costs";
 import { getBurden, listWorkers } from "@/lib/costs-store";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
@@ -24,8 +25,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!(await getProject(ctx.accountId, id))) return fail("not_found", 404);
   try {
     const [settings, workers, burden] = await Promise.all([getSettings(ctx.accountId), listWorkers(ctx.accountId, true), getBurden(ctx.accountId)]);
+    const aiStarted = Date.now();
     const result = await recordCosts({ text, workers, burden, lang: settings.lang, today: todayIso() });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "costs_parse", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail(result.error === "nothing_found" ? "nothing_found" : "parse_failed", result.error === "nothing_found" ? 422 : 502);
     return Response.json({ entries: result.entries });
   } catch (err) {

@@ -6,7 +6,7 @@ import { readAppleProof } from "./apple-auth";
 import { sql } from "./db";
 import { readPhoneProof } from "./phone-auth";
 import { DEMO_AI_PER_DAY, DEMO_AI_PER_VISITOR, isDemo } from "./demo";
-import { blockFor, monthRange, NO_USAGE, type Block, type MonthUsage } from "./plans";
+import { blockFor, monthRange, NO_USAGE, TRIAL_DAYS, type Block, type MonthUsage } from "./plans";
 import { teamInvite } from "./team";
 import { readSignupProfile, type SignupProblem, type SignupProfile } from "./signup";
 import type { Ctx } from "./session";
@@ -142,12 +142,11 @@ export async function signUp(input: {
     return await sql().begin(async (tx) => {
       const [u] = await tx`insert into users (email, name, password_hash, birthday, phone, whatsapp_wanted, phone_verified_at, apple_sub)
         values (${email}, ${name}, ${hash}, ${profile?.birthday ?? null}, ${phone}, ${profile?.whatsapp ?? false}, ${verifiedAt}, ${sub}) returning id`;
-      // Free starts free. A paid plan starts on the trial and is switched on by the Loro team
-      // (cards aren't connected yet); what they asked for is kept for the admin console.
-      const plan = profile?.plan === "free" ? "free" : "trial";
-      const requested = profile && profile.plan !== "free" ? profile.plan : null;
-      const [a] = await tx`insert into accounts (name, billing_email, plan, requested_plan)
-        values (${profile?.company ?? ""}, ${email ?? ""}, ${plan}, ${requested}) returning id`;
+      // Every new business starts on the free trial. The plan they picked is switched on by the Loro
+      // team when it ends (cards aren't connected yet); what they asked for is kept for the admin console.
+      const requested = profile?.plan ?? null;
+      const [a] = await tx`insert into accounts (name, billing_email, plan, requested_plan, trial_ends_at)
+        values (${profile?.company ?? ""}, ${email ?? ""}, 'trial', ${requested}, now() + ${`${TRIAL_DAYS} days`}::interval) returning id`;
       await tx`insert into memberships (account_id, user_id, role) values (${a.id}, ${u.id}, 'owner')`;
       await tx`insert into settings (account_id, owner_name, email, lang, business_name, phone)
         values (${a.id}, ${name}, ${email ?? ""}, ${input.lang ?? "es"}, ${profile?.company ?? ""}, ${phone})`;

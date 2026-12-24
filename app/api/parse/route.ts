@@ -1,4 +1,5 @@
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAi, parseEvent, surfaceOf } from "@/lib/ai/events";
 import { cleanAnswers, parseRequest } from "@/lib/ai/parse";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
@@ -19,8 +20,10 @@ export async function POST(req: Request) {
   const body = (await readJson(req)) as { transcript?: unknown; answers?: unknown } | null;
   const transcript = typeof body?.transcript === "string" ? body.transcript : "";
   if (transcript.trim().length < 3) return fail("empty", 400);
+  const began = Date.now();
   try {
     const [settings, past, prices] = await Promise.all([getSettings(ctx.accountId), catalog(ctx.accountId), listPrices(ctx.accountId)]);
+    const started = Date.now();
     const result = await parseRequest({
       transcript,
       lang: settings.lang,
@@ -34,12 +37,17 @@ export async function POST(req: Request) {
       voice: toneFor(settings, ctx.name),
     });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    // For the console: how the writing went, with his words and the draft, kept after he has his answer.
+    const event = parseEvent({ accountId: ctx.accountId, userId: ctx.userId, surface: surfaceOf(req) }, result, { ms: Date.now() - started, transcript });
+    if (event) await noteAi(event);
     // His words weren't a job at all (a thank-you, a comment): Loro's own answer goes back with the
     // usual code, so the screen can say that instead of "I couldn't make out the items".
     if (!result.ok && result.error === "not_a_job") return Response.json({ error: "not_understood", reply: result.reply ?? "" }, { status: 422 });
     if (!result.ok) return fail("not_understood", 422, result.error);
     return Response.json(result.value);
   } catch (err) {
+    // The provider failed: the console counts it, without his words.
+    await noteAi({ accountId: ctx.accountId, userId: ctx.userId, task: "parse", surface: surfaceOf(req), model: MODEL, ms: Date.now() - began, usage: { input: 0, output: 0 }, attempts: 0, result: "error" });
     return fail(aiErrorCode(err) ?? "ai_failed", aiErrorCode(err) ? 501 : 502, err);
   }
 }

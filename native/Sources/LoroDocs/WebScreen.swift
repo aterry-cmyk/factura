@@ -54,7 +54,9 @@ public struct WebScreen: View {
     case "/estimator": return w("Estimador", "Estimator")
     case "/prices": return w("Precios de materiales", "Material prices")
     case "/admin": return "Admin"
-    case "/support": return w("Ayuda y soporte", "Help and support")
+    case "/support": return w("Preguntas frecuentes", "Common questions")
+    case "/terms": return w("Términos de servicio", "Terms of service")
+    case "/privacy": return w("Política de privacidad", "Privacy policy")
     case "/projects/new": return w("Nuevo proyecto", "New project")
     default:
       if plain.hasPrefix("/clients/") { return w("Cliente", "Client") }

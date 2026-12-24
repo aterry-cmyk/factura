@@ -1,4 +1,5 @@
 import { signIn } from "@/lib/accounts";
+import { noteRequestActivity } from "@/lib/activity";
 import { sessionCookie } from "@/lib/auth";
 import { clientIp, fail, readJson } from "@/lib/http";
 import { connectPhone } from "@/lib/phone-auth";
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
     }
     // He proved a phone number a moment ago and this account is his: from now on the number signs him in.
     const phoneConnected = body?.phoneProof ? await connectPhone(r.userId, body.phoneProof) : false;
+    await noteRequestActivity(req, r, "signed_in", "email");
     const res = Response.json(body?.phoneProof ? { ok: true, phoneConnected } : { ok: true });
     res.headers.append("Set-Cookie", sessionCookie(await startSession(r.userId, r.accountId)));
     return res;

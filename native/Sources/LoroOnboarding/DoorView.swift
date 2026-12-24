@@ -17,7 +17,8 @@ public struct DoorView: View {
   @State private var shown = false
   @State private var appleBusy: Bool
   @State private var errorCode: String?
-  @State private var showPrivacy = false
+  /// The terms or the privacy page, open in a sheet.
+  @State private var legalPage: LegalPage?
   @Environment(\.colorScheme) private var scheme
 
   /// `onApple` gets the server's answer once Apple has vouched for the person: signed in (the caller
@@ -78,7 +79,7 @@ public struct DoorView: View {
                 }
                 .buttonStyle(PressScale())
                 .disabled(appleBusy)
-                legal(w)
+                LegalLine(lang: lang) { legalPage = $0 }
               }
             }
             .arrives(1, shown: arrived)
@@ -96,7 +97,7 @@ public struct DoorView: View {
     .onAppear { shown = true }
     .motion(Motion.quick, value: lang)
     .motion(Motion.quick, value: errorCode)
-    .sheet(isPresented: $showPrivacy) { PrivacySheet(service: service, lang: lang) { showPrivacy = false } }
+    .sheet(item: $legalPage) { page in LegalSheet(page: page, service: service, lang: lang) { legalPage = nil } }
   }
 
   /// The second line of the headline, in Loro's yellow. On the light page the plain yellow is too
@@ -140,23 +141,6 @@ public struct DoorView: View {
     .allowsHitTesting(!appleBusy)
   }
 
-  /// One line, the whole of it tappable: it opens the privacy page.
-  private func legal(_ w: Words) -> some View {
-    Button {
-      showPrivacy = true
-    } label: {
-      (Text(w("Al continuar aceptas nuestra ", "By continuing you accept our "))
-        + Text(w("Política de privacidad", "Privacy Policy")).underline().foregroundStyle(Palette.ink)
-        + Text("."))
-        .loroText(.caption, color: Palette.muted)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: Size.tap)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(PressScale(0.98))
-  }
-
   /// Apple vouched for the person: ask Loro's server who that is.
   private func appleToken(_ token: String, _ nonce: String, _ name: String?) {
     guard !appleBusy else { return }
@@ -179,33 +163,4 @@ public struct DoorView: View {
     errorCode = code
     Haptic.error()
   }
-}
-
-/// The privacy page from Loro's site, in a sheet with a way to close it.
-struct PrivacySheet: View {
-  let service: LoroService
-  let lang: Lang
-  let close: () -> Void
-  var body: some View {
-    let w = Words(lang)
-    Screen {
-      VStack(spacing: 0) {
-        HStack(spacing: Space.xs) {
-          Text(w("Privacidad", "Privacy")).loroText(.title).lineLimit(1).minimumScaleFactor(0.7)
-            .accessibilityAddTraits(.isHeader)
-          Spacer(minLength: Space.xs)
-          IconButton("xmark", label: w("Cerrar", "Close"), action: close)
-        }
-        .padding(.horizontal, Space.screen)
-        .padding(.vertical, Space.sm)
-        Rectangle().fill(Palette.line).frame(height: 1)
-        WebPage(path: DoorLinks.privacy(lang), web: service.web, lang: lang)
-      }
-    }
-  }
-}
-
-public enum DoorLinks {
-  /// The privacy page on Loro's own server, in the person's language (app/privacy/page.tsx).
-  public static func privacy(_ lang: Lang) -> String { lang == .es ? "/privacy" : "/privacy?lang=en" }
 }

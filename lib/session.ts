@@ -1,9 +1,11 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { looksLikeToken, newToken, SESSION_COOKIE, SESSION_DAYS, tokenId } from "./auth";
 import { sql } from "./db";
+import { noteActivity } from "./activity";
 import { fail } from "./http";
+import { appVersionOf, platformOf } from "./platform";
 import type { AccountStatus, PlanId } from "./plans";
 
 // Who is signed in, read from the session cookie and the database. Every page and route asks this
@@ -25,6 +27,8 @@ export interface Ctx {
   tourDone: boolean;
   /** They asked for Loro on WhatsApp when they signed up. */
   whatsappWanted: boolean;
+  /** This is their first request in ten minutes or more (set by lookupSession when it refreshes "last active"). */
+  backAfterAWhile?: boolean;
 }
 
 export async function lookupSession(token: string | undefined): Promise<Ctx | null> {
@@ -40,10 +44,10 @@ export async function lookupSession(token: string | undefined): Promise<Ctx | nu
     where s.id = ${id} and s.expires_at > now()`;
   if (!r) return null;
   // Keep "last active" fresh without writing on every request.
-  if (Date.now() - new Date(r.last_seen_at as string).getTime() > 10 * 60_000) {
-    await sql()`update sessions set last_seen_at = now() where id = ${id}`;
-  }
+  const back = Date.now() - new Date(r.last_seen_at as string).getTime() > 10 * 60_000;
+  if (back) await sql()`update sessions set last_seen_at = now() where id = ${id}`;
   return {
+    ...(back ? { backAfterAWhile: true } : {}),
     sessionId: String(r.sid),
     userId: String(r.uid),
     email: String(r.email),
@@ -67,6 +71,12 @@ export const getCtx = cache(async (): Promise<Ctx | null> => lookupSession((awai
 export async function pageCtx(): Promise<Ctx> {
   const ctx = await getCtx();
   if (!ctx) redirect("/login");
+  // The website has no "app opened" request of its own (the apps ask /api/me): a page opened after
+  // ten quiet minutes counts as opening it, once a day per person and platform, for the console.
+  if (ctx.backAfterAWhile) {
+    const h = await headers();
+    await noteActivity({ accountId: ctx.accountId, userId: ctx.userId, kind: "app_open", platform: platformOf(h.get("user-agent")), appVersion: appVersionOf(h) });
+  }
   return ctx;
 }
 

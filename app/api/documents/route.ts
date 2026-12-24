@@ -1,6 +1,8 @@
 import { fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { blockForCtx, recordUsage } from "@/lib/accounts";
+import { noteDocumentMade } from "@/lib/activity";
+import { noteDraftSaved } from "@/lib/ai/events";
 import { createDocument, saveDefaults } from "@/lib/store";
 import { clearWip } from "@/lib/wip";
 import { validateDraft } from "@/lib/validate";
@@ -25,6 +27,9 @@ export async function POST(req: Request) {
     await saveDefaults(ctx.accountId, checked.value);
     // Saved: what he was in the middle of is done.
     await clearWip(ctx.userId);
+    // For the console: who made it and from where, and which of Loro's drafts it came from.
+    await noteDocumentMade(req, ctx, doc.id);
+    await noteDraftSaved(ctx.accountId, doc.id, checked.value.transcript);
     return Response.json({ id: doc.id });
   } catch (err) {
     return fail("save_failed", 500, err);

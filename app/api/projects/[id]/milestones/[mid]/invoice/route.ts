@@ -1,4 +1,5 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
+import { noteDocumentMade } from "@/lib/activity";
 import { fail } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { canInvoice } from "@/lib/projects";
@@ -7,7 +8,7 @@ import { routeCtx } from "@/lib/session";
 import { getSettings } from "@/lib/store";
 
 /** The milestone's work is done: make its invoice and send it to the customer's link. */
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string; mid: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string; mid: string }> }) {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
   const block = await blockForCtx(ctx, "document");
@@ -22,6 +23,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const doc = await invoiceMilestone(ctx.accountId, view, mid, await getSettings(ctx.accountId), todayIso());
     if (!doc) return fail("not_allowed", 409);
     await recordUsage(ctx.accountId, "document");
+    await noteDocumentMade(req, ctx, doc.id);
     return Response.json({ id: doc.id, number: doc.number, token: doc.publicToken });
   } catch (err) {
     return fail("save_failed", 500, err);

@@ -81,10 +81,19 @@ export const heardText = (transcript: string, answers: DetailAnswer[]): string =
 
 /** Tokens the model used across every attempt (for the account's usage). */
 export type TokenUsage = { input: number; output: number };
+/**
+ * For the console's quality numbers: how many times the model was asked (1 = the checks accepted its
+ * first answer), and what became of the line Loro says out loud (true = kept, false = thrown away
+ * by the amounts check, null = the model wrote none).
+ */
+export interface CallNotes {
+  attempts?: number;
+  sayOk?: boolean | null;
+}
 export type ParseResult =
-  | { ok: true; value: ParsedRequest; usage: TokenUsage }
+  | ({ ok: true; value: ParsedRequest; usage: TokenUsage } & CallNotes)
   /** `reply` comes with error "not_a_job": what Loro says to words that weren't a job at all. */
-  | { ok: false; error: string; usage: TokenUsage; reply?: string };
+  | ({ ok: false; error: string; usage: TokenUsage; reply?: string } & CallNotes);
 
 const SPOKEN_NUMBERS: Record<string, number> = {
   un: 1, uno: 1, una: 1, one: 1, a: 1,
@@ -310,7 +319,7 @@ export async function parseRequest(opts: {
 }): Promise<ParseResult> {
   const transcript = opts.transcript.trim().slice(0, 5000);
   const usage: TokenUsage = { input: 0, output: 0 };
-  if (transcript.length < 3) return { ok: false, error: "empty", usage };
+  if (transcript.length < 3) return { ok: false, error: "empty", usage, attempts: 0 };
   const answers = cleanAnswers(opts.answers, MAX_ANSWERS);
   const heard = heardText(transcript, answers);
   const client = opts.client ?? anthropicClient();
@@ -337,7 +346,7 @@ export async function parseRequest(opts: {
     usage.input += res.usage?.input_tokens ?? 0;
     usage.output += res.usage?.output_tokens ?? 0;
     const notJob = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === NOT_A_JOB_TOOL.name);
-    if (notJob) return { ok: false, error: "not_a_job", usage, reply: asString((notJob.input as { reply?: unknown })?.reply, 600) };
+    if (notJob) return { ok: false, error: "not_a_job", usage, reply: asString((notJob.input as { reply?: unknown })?.reply, 600), attempts: attempt };
     const call = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     const checked = call
       ? checkParsed(call.input, heard, history, opts.lang, prices)
@@ -349,7 +358,10 @@ export async function parseRequest(opts: {
       // to ask again but the line is a question, it is dropped too.
       const said = asString((call!.input as { say?: unknown })?.say, 600);
       const say = said && !(opts.answers && checked.value.questions.length) ? checkSay(said, checked.value.items, heard) : "";
-      return { ok: true, value: { ...checked.value, questions, ...(say ? { say } : {}), model: MODEL, promptVersion: PARSE_PROMPT_VERSION }, usage };
+      return {
+        ok: true, value: { ...checked.value, questions, ...(say ? { say } : {}), model: MODEL, promptVersion: PARSE_PROMPT_VERSION }, usage,
+        attempts: attempt, sayOk: said ? Boolean(say) : null,
+      };
     }
     lastProblems = checked.problems;
     if (call) {
@@ -370,5 +382,5 @@ export async function parseRequest(opts: {
       messages.push({ role: "user", content: "Answer with the record_request tool." });
     }
   }
-  return { ok: false, error: lastProblems.join(" "), usage };
+  return { ok: false, error: lastProblems.join(" "), usage, attempts: MAX_ATTEMPTS };
 }

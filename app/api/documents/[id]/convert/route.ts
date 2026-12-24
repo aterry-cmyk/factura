@@ -1,3 +1,4 @@
+import { noteDocumentMade } from "@/lib/activity";
 import { fail } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { blockForCtx, recordUsage } from "@/lib/accounts";
@@ -5,7 +6,7 @@ import { createDocument, getDocument, getSettings, setStatus } from "@/lib/store
 import { routeCtx } from "@/lib/session";
 
 /** An accepted estimate becomes an invoice: same customer and items, today's saved terms. */
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
@@ -36,6 +37,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       { today: todayIso(), convertedFrom: est.id },
     );
     await recordUsage(ctx.accountId, "document");
+    await noteDocumentMade(req, ctx, inv.id);
     if (est.status !== "accepted") await setStatus(ctx.accountId, est.id, "accepted");
     return Response.json({ id: inv.id });
   } catch (err) {

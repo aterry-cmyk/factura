@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { readPriceList } from "@/lib/ai/my-prices";
 import { aiErrorCode, fail, fresh, readJson } from "@/lib/http";
 import { ownerOnly, routeCtx } from "@/lib/session";
@@ -24,8 +25,10 @@ export async function POST(req: Request) {
   if (text.trim().length < 3) return fail("empty", 400);
   try {
     const settings = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const result = await readPriceList({ text, lang: settings.lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "my_prices_parse", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail("not_understood", 422);
     return fresh({ items: result.items });
   } catch (err) {

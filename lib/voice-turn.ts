@@ -79,13 +79,24 @@ export async function voiceTurn(input: VoiceTurnInput): Promise<{
   usage: { reading: TokenUsage; writing: TokenUsage | null };
   /** Writing that was started early and not needed: its tokens, once it ends, for the usage record. */
   unused?: Promise<TokenUsage | null>;
+  /**
+   * For the console: each model call of this turn as it went (how long, how many tries, what came
+   * back). `early` is the writing that was let go, once it ends.
+   */
+  calls: {
+    reading: { ms: number; ok: boolean; attempts: number; usage: TokenUsage } | null;
+    writing: { ms: number; result: ParseResult } | null;
+    early?: Promise<{ ms: number; result: ParseResult } | null>;
+  };
 }> {
   const none: TokenUsage = { input: 0, output: 0 };
-  const write = (): Promise<ParseResult> =>
-    parseRequest({
+  const write = (): Promise<{ ms: number; result: ParseResult }> => {
+    const started = Date.now();
+    return parseRequest({
       transcript: input.transcript, lang: input.lang, catalog: input.catalog, prices: input.prices, today: input.today,
       answers: input.answers, ask: "necessary", voice: input.tone, client: input.client,
-    });
+    }).then((result) => ({ ms: Date.now() - started, result }));
+  };
   const fromWriter = (r: ParseResult): VoiceTurn =>
     r.ok ? { intent: "job", parsed: r.value }
     : r.error === "not_a_job" && r.reply ? { intent: "chat", say: r.reply }
@@ -93,14 +104,15 @@ export async function voiceTurn(input: VoiceTurnInput): Promise<{
 
   // Answers to Loro's own questions are always about the job: straight to the writer.
   if (input.answers) {
-    const r = await write();
-    return { turn: fromWriter(r), usage: { reading: none, writing: r.usage } };
+    const w = await write();
+    return { turn: fromWriter(w.result), usage: { reading: none, writing: w.result.usage }, calls: { reading: null, writing: w } };
   }
 
   // The writer starts early on words that look like work; a failure there surfaces only if it is used.
   const early = likelyJob(input.said) ? write() : null;
   early?.catch(() => {});
   let reading: Awaited<ReturnType<typeof readTurn>> | null = null;
+  const readStarted = Date.now();
   try {
     reading = await readTurn(
       { lang: input.lang, business: input.business, owner: input.tone.owner, friend: input.tone.friend, waiting: "", draft: null, log: input.log, message: input.said, voice: true, channel: "call" },
@@ -109,17 +121,19 @@ export async function voiceTurn(input: VoiceTurnInput): Promise<{
   } catch (err) {
     console.error("[voice turn]", err);
   }
+  const read = reading ? { ms: Date.now() - readStarted, ok: reading.ok, attempts: reading.attempts ?? 1, usage: reading.usage } : null;
   if (reading?.ok && reading.turn.intent === "chat") {
     // The early writing, if any, is let go: he gets his answer now, and its tokens are recorded when it ends.
     return {
       turn: { intent: "chat", say: reading.turn.reply },
       usage: { reading: reading.usage, writing: null },
-      ...(early ? { unused: early.then((r) => r.usage, () => null) } : {}),
+      ...(early ? { unused: early.then((w) => w.result.usage, () => null) } : {}),
+      calls: { reading: read, writing: null, ...(early ? { early: early.then((w) => w, () => null) } : {}) },
     };
   }
   // Work (or a reading that couldn't be had: then his words are treated as work, as before).
-  const r = await (early ?? write());
-  return { turn: fromWriter(r), usage: { reading: reading?.usage ?? none, writing: r.usage } };
+  const w = await (early ?? write());
+  return { turn: fromWriter(w.result), usage: { reading: reading?.usage ?? none, writing: w.result.usage }, calls: { reading: read, writing: w } };
 }
 
 export { cleanAnswers };

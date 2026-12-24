@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { planProject } from "@/lib/ai/plan-project";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { routeCtx } from "@/lib/session";
@@ -22,8 +23,10 @@ export async function POST(req: Request) {
   const items = est?.kind === "estimate" ? est.items.map((i) => ({ description: i.description, quantity: i.quantity })) : [];
   try {
     const settings = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const result = await planProject({ name, description, items, trade: settings.trade, lang: settings.lang });
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
+    await noteAiCall(req, ctx, { task: "plan_project", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail("plan_failed", 502, result.error);
     return Response.json({ plan: result.plan, ai: { model: result.model, promptVersion: result.promptVersion } });
   } catch (err) {

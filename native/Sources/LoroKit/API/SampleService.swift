@@ -15,6 +15,10 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public private(set) var lastCode: [String] = []
   public private(set) var lastApple: [String] = []
   public private(set) var codesAsked = 0
+  public private(set) var lastSupport: SupportBody?
+  /// The messages to the team that are "already there". The ones sent in this run go on top.
+  public var tickets: [SupportTicket] = Sample.tickets
+  private var sentTickets: [SupportTicket] = []
   public init(delay: Double = 0, failWith: APIError? = nil, phoneCheck: PhoneCheck? = nil) { self.delay = delay; self.failWith = failWith; self.phoneCheck = phoneCheck }
 
   private func step() async throws {
@@ -81,6 +85,15 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public func readMyPrices(_ text: String) async throws -> [PriceDraft] {
     try await step()
     return [PriceDraft(description: "Pintura interior", unit: .sqft, unitPriceCents: 300), PriceDraft(description: "Mano de obra", unit: .hour, unitPriceCents: 6500)]
+  }
+  public func supportTickets() async throws -> [SupportTicket] { try await step(); return sentTickets + tickets }
+  public func sendSupport(_ body: SupportBody) async throws -> SupportSent {
+    lastSupport = body
+    try await step()
+    let n = tickets.count + sentTickets.count + 13
+    let sent = SupportSent(id: "sample-ticket-\(n)", number: String(format: "S-%04d", n))
+    sentTickets.insert(SupportTicket(id: sent.id, number: sent.number, topic: body.topic, message: body.message, createdAt: ISO8601DateFormatter().string(from: Date())), at: 0)
+    return sent
   }
   public func chat(path: String, messages: [ChatTurn]) async throws -> String { try await step(); return Sample.chat[1].text }
   public func chatSuggestions(path: String) async throws -> [String] { Sample.suggestions }
@@ -158,6 +171,17 @@ public enum Sample {
       PriceStarter(key: "drywall.patch", description: "Reparación de drywall", unit: .each, trade: "drywall"),
       PriceStarter(key: "drywall.hang", description: "Instalación de drywall", unit: .sqft, trade: "drywall"),
     ])
+  /// What he has written to the team: one answered, one waiting, one closed.
+  public static let tickets: [SupportTicket] = [
+    SupportTicket(
+      id: "t1", number: "S-0012", topic: .problem, message: "Mandé la factura F-0012 por WhatsApp y a mi clienta no le llegó el enlace.", status: .answered,
+      reply: "Hola, José. Ya lo revisamos: el número de María tenía un dígito de más. Lo corregimos y la factura le llegó hoy a las 9:30. Si vuelve a pasar, escríbenos aquí.",
+      createdAt: "2026-12-20T15:10:00.000Z", answeredAt: "2026-12-21T09:42:00.000Z"),
+    SupportTicket(id: "t2", number: "S-0009", topic: .idea, message: "Me gustaría poner fotos del trabajo en el estimado.", status: .open, createdAt: "2026-12-18T22:05:00.000Z"),
+    SupportTicket(
+      id: "t3", number: "S-0004", topic: .question, message: "¿Puedo cambiar mi logo después?", status: .closed,
+      reply: "Sí. Ve a Más → Ajustes del negocio y toca tu logo para cambiarlo.", createdAt: "2026-12-02T18:30:00.000Z", answeredAt: "2026-12-02T19:05:00.000Z"),
+  ]
   public static let suggestions = ["¿Cuánto me deben?", "¿Qué facturas están vencidas?", "¿Cómo hago una factura por voz?"]
   public static let chat: [ChatTurn] = [
     ChatTurn(role: "user", text: "¿Cuánto me deben?"),

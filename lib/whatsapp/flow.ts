@@ -1,10 +1,14 @@
 import { errorText } from "../error-text";
 import { blockForCtx, recordUsage } from "../accounts";
+import { noteActivity } from "../activity";
+import { MODEL } from "../ai/config";
+import { parseEvent, readingEvent, saveAi, saveDraftLink } from "../ai/events";
 import { readTurn, type TurnReading } from "../ai/converse";
 import { MAX_ANSWERS, parseRequest, type AiClient, type FollowUp, type ParsedRequest, type ParseResult } from "../ai/parse";
 import type { ConvTurn, DraftOnTable, TurnContext } from "../ai/prompts/converse";
 import type { DetailAnswer } from "../ai/prompts/parse-request";
 import { reviseDraft } from "../ai/revise";
+import { REVISE_PROMPT_VERSION } from "../ai/prompts/revise";
 import { sql } from "../db";
 import { appBase, bestChannel, deliver, type Channel } from "../deliver";
 import { publicUrl } from "../document-text";
@@ -123,6 +127,8 @@ export async function handleMessage(link: WaLink, heard: string | null, deps: Fl
   if (heard === null || !heard.trim())
     return [{ body: es(lang) ? "Por ahora entiendo notas de voz y mensajes de texto. Cuéntame por ahí." : "For now I understand voice notes and text messages. Tell me that way." }];
   const text = heard.trim().slice(0, 5000);
+  // For the console's activity: he wrote to Loro (not what he wrote).
+  await noteActivity({ accountId: link.accountId, userId: link.userId, kind: "whatsapp_message", platform: "whatsapp", detail: deps.voice ? "voice" : "text" });
   const c: Conv = { link, settings, lang, deps, t: await loadThread(link), text };
   let replies: Reply[];
   try {
@@ -204,13 +210,18 @@ async function route(c: Conv): Promise<Reply[]> {
   return act(c, turn);
 }
 
+/** Who an AI call is recorded for in the console: this person, in this business, on WhatsApp. */
+const who = (link: WaLink) => ({ accountId: link.accountId, userId: link.userId, surface: "whatsapp" as const });
+
 /** What he meant, read by the model with the conversation in view; careful defaults when it can't be had. */
 async function readMeaning(c: Conv): Promise<TurnReading> {
   try {
     const ctx = await turnContext(c);
+    const started = Date.now();
     const result = await readTurn(ctx, c.deps.ai);
     // Counted by its tokens, not as one of his plan's AI requests: talking to Loro is free.
     await recordUsage(c.link.accountId, "ai_request", 0, result.usage);
+    await saveAi(readingEvent(who(c.link), "whatsapp_reading", { ms: Date.now() - started, ok: result.ok, attempts: result.attempts ?? 1, usage: result.usage }));
     if (result.ok) return result.turn;
     console.error("[whatsapp turn]", result.error);
   } catch (err) {
@@ -405,11 +416,13 @@ async function understand(c: Conv, transcript: string, answers: DetailAnswer[] |
   const account = await accountOf(link.accountId);
   const block = await blockForCtx(account, "ai");
   if (block) return [{ body: blockMessage(block, lang) ?? "" }];
+  const [past, prices] = [await catalog(link.accountId), await listPrices(link.accountId)];
+  const started = Date.now();
   const result: ParseResult = await parseRequest({
     transcript,
     lang,
-    catalog: await catalog(link.accountId),
-    prices: await listPrices(link.accountId),
+    catalog: past,
+    prices,
     today: deps.today ?? todayIso(),
     answers,
     // In a chat every question is another message: only the ones the line can't be written without.
@@ -418,6 +431,8 @@ async function understand(c: Conv, transcript: string, answers: DetailAnswer[] |
     client: deps.ai,
   });
   await recordUsage(link.accountId, "ai_request", 1, result.usage);
+  const event = parseEvent(who(link), result, { ms: Date.now() - started, transcript });
+  if (event) await saveAi(event);
   if (!result.ok) {
     // It wasn't a job after all: Loro just answers, and nothing that was open is lost.
     if (result.error === "not_a_job") return [{ body: result.reply || "👍" }];
@@ -484,8 +499,10 @@ async function makeDraft(c: Conv, p: ParsedRequest, transcript: string, accepted
     const why = checked.errors.map((e) => `• ${errorText(e, lang)}`).join("\n");
     return [{ body: es(lang) ? `No la pude guardar todavía:\n${why}\n\nTermina tus datos en la app (Ajustes) y mándamela otra vez.` : `I couldn't save it yet:\n${why}\n\nFinish your details in the app (Settings) and send it again.` }];
   }
-  const doc = await createDocument(link.accountId, checked.value, { today: deps.today ?? todayIso(), model: p.model, promptVersion: p.promptVersion });
+  const doc = await createDocument(link.accountId, checked.value, { today: deps.today ?? todayIso(), model: p.model, promptVersion: p.promptVersion, platform: "whatsapp", userId: link.userId });
   await recordUsage(link.accountId, "document");
+  // The draft Loro wrote from these words became this document: the console compares the two.
+  await saveDraftLink(link.accountId, doc.id, checked.value.transcript);
   await saveDefaults(link.accountId, checked.value);
   await recordEvent(doc.id, "whatsapp_created", link.name || link.phone);
   c.t.st = { step: "decide", docId: doc.id };
@@ -528,8 +545,15 @@ async function revise(c: Conv, change: string): Promise<Reply[]> {
   // His own words for this document, so the new wording can lean on what he actually said.
   const [row] = await sql()`select transcript from documents where account_id = ${link.accountId} and id = ${doc.id}`;
   const saidBefore = typeof row?.transcript === "string" ? row.transcript : "";
+  const started = Date.now();
   const result = await reviseDraft({ kind: doc.kind, lang: doc.lang, customerName: doc.customer.name, items: doc.items, notes: doc.notes, saidBefore, change }, deps.ai);
   await recordUsage(link.accountId, "ai_request", 1, result.usage);
+  // For the console: the change he asked for and the draft as Loro rewrote it.
+  await saveAi({
+    ...who(link), task: "revise", model: MODEL, promptVersion: REVISE_PROMPT_VERSION, ms: Date.now() - started, usage: result.usage, attempts: result.attempts ?? 1,
+    result: result.ok ? "ok" : result.error === "cannot" ? "cannot" : "failed", transcript: change, documentId: doc.id,
+    ...(result.ok ? { output: { kind: doc.kind, customerName: result.value.customerName, items: result.value.items, notes: result.value.notes } } : {}),
+  });
   if (!result.ok) return [{ body: result.reply ? result.reply : es(lang) ? `Ese cambio no lo pude hacer desde aquí. ${inApp}` : `I couldn't make that change from here. ${inApp}` }];
   const v = result.value;
   if (v.missingPrice.length) {

@@ -192,8 +192,20 @@ suite("accounts", () => {
 
     const ctx = { accountId: r.accountId, plan: "trial" as const, status: "active" as const, trialEndsAt: new Date(Date.now() + 86_400_000).toISOString() };
     expect(await accounts.blockForCtx(ctx, "document")).toBeNull();
-    await accounts.recordUsage(r.accountId, "document", 20);
+    // The trial's limits are roomy (150 documents, 500 AI requests a month): one short of it still works.
+    await accounts.recordUsage(r.accountId, "document", 149);
+    expect(await accounts.blockForCtx(ctx, "document")).toBeNull();
+    await accounts.recordUsage(r.accountId, "document", 1);
     expect(await accounts.blockForCtx(ctx, "document")).toBe("limit_documents");
+    expect(await accounts.blockForCtx(ctx, "ai")).toBeNull();
+    await accounts.recordUsage(r.accountId, "ai_request", 498);
+    expect(await accounts.blockForCtx(ctx, "ai")).toBe("limit_ai");
+    // Talking to Loro is recorded by its tokens with a quantity of zero: it never uses up the limit.
+    await db`delete from usage_events where account_id = ${r.accountId} and kind = 'ai_request' and quantity = 498`;
+    await accounts.recordUsage(r.accountId, "ai_request", 0, { input: 700, output: 60 });
+    expect(await accounts.blockForCtx(ctx, "ai")).toBeNull();
+    // When the 14 days are over, nothing new can be made, whatever was used.
+    expect(await accounts.blockForCtx({ ...ctx, trialEndsAt: new Date(Date.now() - 1000).toISOString() }, "ai")).toBe("trial_over");
   });
 
   it("shows the admin every account with its owner, plan and this month's use", async () => {

@@ -8,9 +8,10 @@ import type { Lang } from "./types";
 // The emails Loro sends people about their own account: a link to change a forgotten password, and a
 // welcome when they sign up (which also tells the Loro team someone new joined). Never about a client.
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-function layout(lines: string[], button?: { label: string; url: string }, after: string[] = []): string {
+/** The plain Loro email: a few lines, one button, small print. Shared with the other emails the team sends (lib/support.ts). */
+export function layout(lines: string[], button?: { label: string; url: string }, after: string[] = []): string {
   const p = (l: string) => `<p style="margin:0 0 12px">${esc(l)}</p>`;
   return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2128;max-width:520px;line-height:1.5">
 <p style="margin:0 0 16px"><strong style="font-size:18px">Loro AI</strong></p>

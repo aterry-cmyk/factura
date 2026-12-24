@@ -192,7 +192,9 @@ test("my account: plan and use, a password change, and signing out other devices
   await expect(page.getByRole("heading", { name: "Mi cuenta" })).toBeVisible();
   await expect(page.getByTestId("plan-badge")).toHaveText("Prueba gratis");
   await expect(page.getByTestId("trial-note")).toHaveText(/Te quedan 1[34] días de prueba gratis/);
-  await expect(page.getByText("0 / 20")).toBeVisible();
+  // The trial's month: 150 documents and 500 requests to the assistant.
+  await expect(page.getByText("0 / 150")).toBeVisible();
+  await expect(page.getByText("0 / 500")).toBeVisible();
 
   await page.getByLabel("Contraseña actual").fill("Equivocada1");
   await page.getByLabel("Contraseña nueva").fill("Nueva2026x");

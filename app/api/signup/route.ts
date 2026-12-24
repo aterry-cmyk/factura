@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { signUp } from "@/lib/accounts";
 import { sendWelcome } from "@/lib/account-emails";
+import { noteRequestActivity } from "@/lib/activity";
 import { appBase } from "@/lib/deliver";
 import { sessionCookie } from "@/lib/auth";
 import { clientIp, fail, readJson } from "@/lib/http";
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
     // A welcome email, and a heads-up to the Loro team: after the answer, so sign-up never waits on it.
     const base = appBase(req.url);
     after(() => sendWelcome(r.userId, r.accountId, base));
+    // For the console: a sign-up, and which of the three doors it came through.
+    await noteRequestActivity(req, r, "signed_up", body?.phoneProof ? "phone" : body?.appleProof ? "apple" : "email");
     const res = Response.json({ ok: true });
     res.headers.append("Set-Cookie", sessionCookie(await startSession(r.userId, r.accountId)));
     return res;

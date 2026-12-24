@@ -25,6 +25,8 @@ public struct MoreView: View {
   public static let storyPath = "app:story"
   /// What `onOpenWeb` receives for "Mis precios": show `MyPricesView` instead of opening a page.
   public static let pricesPath = "app:prices"
+  /// What `onOpenWeb` receives for "Soporte": show `SupportView` instead of opening a page.
+  public static let supportPath = "app:support"
 
   public init(app: AppModel, onClients: @escaping () -> Void, onOpenWeb: @escaping (String) -> Void, onSignOut: @escaping () -> Void, frozenAt: Double? = nil, startAt: UnitPoint? = nil) {
     self.app = app; self.onClients = onClients; self.onOpenWeb = onOpenWeb; self.onSignOut = onSignOut; self.frozenAt = frozenAt; self.startAt = startAt
@@ -208,7 +210,7 @@ struct UsageBar: View {
 
 /// What "Más" lists for this person: owners see the team and payments, admins see Admin.
 enum MoreRows {
-  enum Key: String { case clients, estimator, prices, materials, team, payments, whatsapp, settings, voice, account, language, admin, help, story }
+  enum Key: String { case clients, estimator, prices, materials, team, payments, whatsapp, settings, voice, account, language, admin, support, help, terms, privacy, story }
 
   struct Row: Identifiable {
     let key: Key
@@ -268,7 +270,12 @@ enum MoreRows {
       Group(id: "money", title: w("Equipo y cobros", "Team and payments"), rows: money),
       Group(id: "account", title: w("Tu cuenta", "Your account"), rows: account),
       Group(id: "help", title: w("Ayuda", "Help"), rows: [
-        Row(key: .help, icon: "questionmark.circle", tint: .neutral, title: w("Ayuda y soporte", "Help and support"), detail: w("Preguntas y privacidad", "Questions and privacy"), path: w.es ? "/support" : "/support?lang=en"),
+        // Writing to the team is a screen of the app (`MoreView.supportPath` isn't a web page). The
+        // page of common questions keeps its own row, under a name that doesn't also say "soporte".
+        Row(key: .support, icon: "lifepreserver", tint: .sun, title: w("Soporte", "Support"), detail: w("Escríbele al equipo de Loro", "Write to the Loro team"), path: MoreView.supportPath),
+        Row(key: .help, icon: "questionmark.circle", tint: .neutral, title: w("Preguntas frecuentes", "Common questions"), detail: w("Respuestas rápidas", "Quick answers"), path: w.es ? "/support" : "/support?lang=en"),
+        Row(key: .terms, icon: "doc.text", tint: .neutral, title: w("Términos de servicio", "Terms of service"), detail: "", path: w.es ? "/terms" : "/terms?lang=en"),
+        Row(key: .privacy, icon: "hand.raised", tint: .neutral, title: w("Política de privacidad", "Privacy policy"), detail: "", path: w.es ? "/privacy" : "/privacy?lang=en"),
         // The opening story, to watch again. `MoreView.storyPath` isn't a web page: the app plays it.
         Row(key: .story, icon: "play.circle", tint: .neutral, title: w("La historia de Loro", "Loro's story"), detail: w("Verla otra vez", "Watch it again"), path: MoreView.storyPath),
       ]),

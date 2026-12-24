@@ -1,3 +1,4 @@
+import { noteRequestActivity } from "@/lib/activity";
 import { fail, fresh, readJson } from "@/lib/http";
 import { starterJobs, validatePriceLines } from "@/lib/my-prices";
 import { listPrices, savePrices } from "@/lib/my-prices-store";
@@ -24,6 +25,7 @@ export async function PUT(req: Request) {
   try {
     const saved = await savePrices(ctx.accountId, checked.value);
     if (!saved.ok) return Response.json({ error: "invalid", errors: saved.errors }, { status: 400 });
+    await noteRequestActivity(req, ctx, "prices_saved", String(checked.value.length));
     return fresh({ items: saved.items });
   } catch (err) {
     return fail("save_failed", 500, err);

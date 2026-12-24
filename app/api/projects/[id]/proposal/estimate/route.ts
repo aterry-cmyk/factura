@@ -1,4 +1,5 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
+import { noteDocumentMade } from "@/lib/activity";
 import { fail, readJson } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { proposalItems, proposalProblems, proposalTotals, scopeText, validateProposal } from "@/lib/proposal";
@@ -35,6 +36,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }, { today: todayIso() });
     await markSent(doc.id);
     await recordUsage(ctx.accountId, "document");
+    await noteDocumentMade(req, ctx, doc.id);
     const { resplit } = await adoptEstimate(ctx.accountId, id, doc.id, doc.totalCents);
     return Response.json({ id: doc.id, number: doc.number, token: doc.publicToken, totalCents: doc.totalCents, priceCents: proposalTotals(checked.value).totalCents, resplit });
   } catch (err) {

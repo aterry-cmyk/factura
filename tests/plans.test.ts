@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { platformTotals, validateAccountChange, type AccountRow } from "@/lib/admin";
-import { blockFor, monthRange, NO_USAGE, PLANS, trialDaysLeft } from "@/lib/plans";
+import { blockFor, blockMessage, monthRange, NO_USAGE, PLANS, SIGNUP_PLANS, TRIAL_DAYS, trialDaysLeft } from "@/lib/plans";
 
 const NOW = Date.parse("2026-10-08T12:00:00Z");
 const trial = { plan: "trial" as const, status: "active" as const, trialEndsAt: "2026-10-20T23:59:59.000Z" };
@@ -11,6 +11,30 @@ describe("plans", () => {
     expect(blockFor(trial, { ...NO_USAGE, documents: PLANS.trial.documentsPerMonth! }, "document", NOW)).toBe("limit_documents");
     expect(blockFor(trial, { ...NO_USAGE, documents: 999 }, "ai", NOW)).toBeNull();
     expect(blockFor(trial, { ...NO_USAGE, ai: PLANS.trial.aiPerMonth! }, "ai", NOW)).toBe("limit_ai");
+  });
+
+  it("offers two paid plans, each after a 14-day trial with room to really work", () => {
+    expect([...SIGNUP_PLANS]).toEqual(["invoicing", "crm"]);
+    expect(TRIAL_DAYS).toBe(14);
+    expect([PLANS.trial.documentsPerMonth, PLANS.trial.aiPerMonth]).toEqual([150, 500]);
+    expect([PLANS.invoicing.priceCents, PLANS.crm.priceCents]).toEqual([4_900, 25_000]);
+    expect(blockFor(trial, { ...NO_USAGE, documents: 149, ai: 499 }, "document", NOW)).toBeNull();
+    expect(blockFor(trial, { ...NO_USAGE, documents: 149, ai: 499 }, "ai", NOW)).toBeNull();
+    expect(blockFor(trial, { ...NO_USAGE, documents: 150 }, "document", NOW)).toBe("limit_documents");
+    expect(blockFor(trial, { ...NO_USAGE, ai: 500 }, "ai", NOW)).toBe("limit_ai");
+  });
+
+  it("keeps the old free plan working for the businesses already on it", () => {
+    const free = { plan: "free" as const, status: "active" as const, trialEndsAt: "2026-01-01T00:00:00Z" };
+    expect(blockFor(free, NO_USAGE, "document", NOW)).toBeNull();
+    expect(blockFor(free, { ...NO_USAGE, documents: 5 }, "document", NOW)).toBe("limit_documents");
+    expect(blockFor(free, { ...NO_USAGE, ai: 30 }, "ai", NOW)).toBe("limit_ai");
+  });
+
+  it("tells someone whose trial ended to write from Más → Soporte", () => {
+    expect(blockMessage("trial_over", "es")).toBe("Tu prueba gratis de 14 días terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y activamos tu plan (Loro Invoicing o Loro CRM).");
+    expect(blockMessage("trial_over", "en")).toContain("More → Support");
+    expect(blockMessage("something_else", "es")).toBeNull();
   });
 
   it("stops an ended trial and a paused account, but never courtesy for usage", () => {

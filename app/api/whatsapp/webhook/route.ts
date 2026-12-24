@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { catalog, getSettings } from "@/lib/store";
 import { MAX_AUDIO_BYTES, audioExtension, transcribe, voiceNotesConfigured, vocabularyHint } from "@/lib/transcribe";
 import { forwardClientReply } from "@/lib/whatsapp/clients";
+import { noteActivity } from "@/lib/activity";
 import { handleMessage } from "@/lib/whatsapp/flow";
 import { codeIn, finishLink, linkForPhone, noteCodeTry, tooManyCodeTries, type WaLink } from "@/lib/whatsapp/links";
 import { notLinked } from "@/lib/whatsapp/text";
@@ -66,6 +67,7 @@ async function work(msg: Inbound, base: string): Promise<void> {
         : "Ese código no sirve o ya venció. Pide uno nuevo en la app (Ajustes → WhatsApp).\n\nThat code is wrong or expired. Get a new one in the app (Settings → WhatsApp).");
     }
     if (msg.channel === "whatsapp") await sql()`update whatsapp_links set last_inbound_at = now() where user_id = ${done.link.userId}`;
+    await noteActivity({ accountId: done.link.accountId, userId: done.link.userId, kind: "whatsapp_linked", platform: "whatsapp", detail: msg.channel });
     const s = await getSettings(done.link.accountId);
     return reply(s.lang === "es"
       ? `✅ Listo${done.link.name ? `, ${done.link.name.split(" ")[0]}` : ""}. Este WhatsApp ya está conectado a ${s.name || "tu cuenta"}.\n\nMándame una nota de voz o escríbeme, por ejemplo: "Factura para Juan Pérez, pintura exterior, 1,200". Te muestro el borrador y nada se envía hasta que digas *Enviar*.`

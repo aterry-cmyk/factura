@@ -8,7 +8,8 @@ export interface SignupProfile {
   birthday: string | null;
   phone: string;
   company: string;
-  plan: SignupPlan;
+  /** The paid plan they asked for, to be switched on after the trial; null when none was picked. */
+  plan: SignupPlan | null;
   whatsapp: boolean;
 }
 
@@ -32,7 +33,10 @@ export function readSignupProfile(raw: Record<string, unknown>, opts: { needsCom
   if (!phone) return { ok: false, error: "phone_invalid" };
   const company = typeof raw.company === "string" ? raw.company.replace(/\s+/g, " ").trim().slice(0, 120) : "";
   if (opts.needsCompany && !company) return { ok: false, error: "company_missing" };
-  const plan = (SIGNUP_PLANS as readonly string[]).includes(raw.plan as string) ? (raw.plan as SignupPlan) : opts.needsCompany ? null : "free";
-  if (!plan) return { ok: false, error: "plan_invalid" };
-  return { ok: true, value: { birthday, phone, company, plan, whatsapp: raw.whatsapp === true } };
+  const picked = (SIGNUP_PLANS as readonly string[]).includes(raw.plan as string) ? (raw.plan as SignupPlan) : null;
+  // "free" isn't offered any more, but app builds from before the trial still send it: it is accepted
+  // and starts the same trial, with no plan asked for. Someone joining a team picks no plan at all.
+  const legacyFree = raw.plan === "free";
+  if (opts.needsCompany && !picked && !legacyFree) return { ok: false, error: "plan_invalid" };
+  return { ok: true, value: { birthday, phone, company, plan: picked, whatsapp: raw.whatsapp === true } };
 }

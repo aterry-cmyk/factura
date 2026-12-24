@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { askLoro, readTurns } from "@/lib/ai/loro";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { pageContext, type PlannerDraft } from "@/lib/loro/context";
@@ -35,7 +36,9 @@ export async function POST(req: Request) {
   try {
     const settings = await getSettings(ctx.accountId);
     const page = await pageContext(ctx.accountId, settings, path, draft);
+    const aiStarted = Date.now();
     const result = await askLoro({ lang: settings.lang, facts: page.facts, canPlan: page.canPlan, turns });
+    await noteAiCall(req, ctx, { task: "chat", model: MODEL, started: aiStarted, usage: result.usage, ok: result.ok });
     if (!result.ok) return fail("loro_failed", 502, result.error);
     await recordUsage(ctx.accountId, "ai_request", 1, result.usage);
     return Response.json({ reply: result.reply, plan: result.plan, kind: page.kind });

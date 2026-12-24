@@ -5,7 +5,7 @@ import { supportEmail } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Privacidad · Privacy", robots: { index: true, follow: true } };
 
-const UPDATED = "2026-12-21";
+const UPDATED = "2026-12-24";
 
 /** What Loro keeps, why, who helps run it, and how to delete it. Public (the app stores link here). */
 export default async function PrivacyPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -26,7 +26,9 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
         <li>{T("Lo que creas: clientes y sus datos de contacto, estimados, facturas, proyectos, gastos y fotos que subes.", "What you create: clients and their contact details, estimates, invoices, projects, costs and photos you upload.")}</li>
         <li>{T("Lo que dices o escribes para hacer un documento: guardamos el texto con el documento. El audio de tu voz se convierte en texto y no lo guardamos.", "What you say or type to make a document: the text is kept with the document. Your voice audio is turned into text and not kept.")}</li>
         <li>{T("Si conectas WhatsApp: tu número y los mensajes que le mandas a Loro.", "If you connect WhatsApp: your number and the messages you send Loro.")}</li>
-        <li>{T("Cuánto usas la app (para los límites de tu plan).", "How much you use the app (for your plan's limits).")}</li>
+        <li>{T("Cuánto usas la app (para los límites de tu plan) y qué haces en ella en general: cuándo entras, desde qué aparato, y cuándo creas, envías o cobras un documento.", "How much you use the app (for your plan's limits) and what you do in it in general: when you sign in, from which device, and when you make, send or get paid for a document.")}</li>
+        <li>{T("Lo que le pides a Loro y lo que Loro te escribió, aunque no guardes el documento. El equipo de Loro lo revisa para corregir errores y mejorar a Loro; nadie más lo ve.", "What you ask Loro for and what Loro wrote back, even if you don't save the document. The Loro team reviews it to fix mistakes and make Loro better; nobody else sees it.")}</li>
+        <li>{T("Los mensajes que le mandas al equipo de Loro desde Soporte, y nuestras respuestas.", "The messages you send the Loro team from Support, and our answers.")}</li>
       </ul>
 
       <h2>{T("Para qué", "Why")}</h2>
@@ -51,7 +53,9 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
           <p><a href={`mailto:${email}`}>{email}</a></p>
         </>
       )}
-      <p className="muted small"><Link href={en ? "/support?lang=en" : "/support"}>{T("Ayuda", "Support")}</Link></p>
+      <p className="muted small">
+        <Link href={en ? "/terms?lang=en" : "/terms"}>{T("Términos", "Terms")}</Link> · <Link href={en ? "/support?lang=en" : "/support"}>{T("Ayuda", "Support")}</Link>
+      </p>
     </main>
   );
 }

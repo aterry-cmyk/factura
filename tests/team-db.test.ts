@@ -92,7 +92,7 @@ suite("team logins", () => {
     expect(await team.teamInvite(inv.token)).toBeNull();
   });
 
-  it("a new business from the step-by-step sign-up starts on the plan it chose", async () => {
+  it("a new business from the step-by-step sign-up starts on a 14-day trial, with the plan it chose kept", async () => {
     await accounts.setSignupsOpen(true);
     const free = await accounts.signUp({ name: "Ana", email: "ana@example.com", password: "Prueba2026x", ip: "9.9.9.1",
       profile: { birthday: "1990-05-01", phone: "7035550111", company: "Ana Remodeling", plan: "free", whatsapp: true } });
@@ -101,14 +101,37 @@ suite("team logins", () => {
       profile: { phone: "7035550112", company: "Beto Roofing", plan: "crm" } });
     if (!free.ok || !crm.ok) throw new Error("sign-up failed");
     const [a] = await db`select a.plan, a.requested_plan, a.name, s.business_name, s.phone from accounts a join settings s on s.account_id = a.id where a.id = ${free.accountId}`;
-    expect(a).toMatchObject({ plan: "free", requested_plan: null, name: "Ana Remodeling", business_name: "Ana Remodeling", phone: "+17035550111" });
+    // "free" is what app builds from before the trial send: the same trial, with no plan asked for.
+    expect(a).toMatchObject({ plan: "trial", requested_plan: null, name: "Ana Remodeling", business_name: "Ana Remodeling", phone: "+17035550111" });
     const [b] = await db`select plan, requested_plan from accounts where id = ${crm.accountId}`;
     expect(b).toMatchObject({ plan: "trial", requested_plan: "crm" });
+    const inv = await accounts.signUp({ name: "Inés", email: "ines@example.com", password: "Prueba2026x", ip: "9.9.9.4",
+      profile: { phone: "7035550113", company: "Inés Painting", plan: "invoicing" } });
+    if (!inv.ok) throw new Error("sign-up failed");
+    expect((await db`select plan, requested_plan from accounts where id = ${inv.accountId}`)[0]).toMatchObject({ plan: "trial", requested_plan: "invoicing" });
+    // All three end in 14 days: more than 13 days and 23 hours from now, and no more than 14 days.
+    const ends = await db`select trial_ends_at > now() + interval '13 days 23 hours' as long_enough, trial_ends_at <= now() + interval '14 days' as not_longer
+      from accounts where id in ${db([free.accountId, crm.accountId, inv.accountId])}`;
+    expect(ends.map((e) => [e.long_enough, e.not_longer])).toEqual([[true, true], [true, true], [true, true]]);
+    // A plan that was never offered is refused; nothing is created.
+    expect(await accounts.signUp({ name: "Dan", email: "dan@example.com", password: "Prueba2026x", ip: "9.9.9.5", profile: { phone: "7035550114", company: "Dan", plan: "comped" } }))
+      .toEqual({ ok: false, error: "plan_invalid" });
+    expect((await db`select count(*)::int as n from users where email = 'dan@example.com'`)[0].n).toBe(0);
     const [u] = await db`select birthday::text as birthday, phone, whatsapp_wanted, tour_done_at from users where email = 'ana@example.com'`;
     expect(u).toMatchObject({ birthday: "1990-05-01", phone: "+17035550111", whatsapp_wanted: true, tour_done_at: null });
     expect(await accounts.signUp({ name: "Cy", email: "cy@example.com", password: "Prueba2026x", ip: "9.9.9.3", profile: { phone: "1", company: "C", plan: "free" } }))
       .toEqual({ ok: false, error: "phone_invalid" });
     await accounts.setSignupsOpen(false);
+  });
+
+  it("leaves a business that is already on the old free plan working as before", async () => {
+    const [a] = await db`insert into accounts (name, plan, trial_ends_at) values ('De antes', 'free', now() - interval '60 days') returning id`;
+    const ctx = { accountId: String(a.id), plan: "free" as const, status: "active" as const, trialEndsAt: new Date(Date.now() - 60 * 86_400_000).toISOString() };
+    // Its old trial date doesn't stop it, and its own limits (5 documents a month) still apply.
+    expect(await accounts.blockForCtx(ctx, "document")).toBeNull();
+    await accounts.recordUsage(ctx.accountId, "document", 5);
+    expect(await accounts.blockForCtx(ctx, "document")).toBe("limit_documents");
+    expect(await accounts.blockForCtx(ctx, "ai")).toBeNull();
     // Other suites re-apply the whole schema, whose older plan check doesn't know "free".
     await db`delete from accounts where plan = 'free'`;
   });

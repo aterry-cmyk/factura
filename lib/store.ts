@@ -183,7 +183,11 @@ export const newToken = (): string => randomBytes(18).toString("base64url");
 export async function createDocument(
   acct: string,
   d: DraftInput,
-  meta: { today: string; model?: string; promptVersion?: string; convertedFrom?: string },
+  meta: {
+    today: string; model?: string; promptVersion?: string; convertedFrom?: string;
+    /** Who made it and from where (an app, the website, WhatsApp), for the console's activity. */
+    platform?: "ios" | "android" | "web" | "whatsapp"; userId?: string;
+  },
 ): Promise<Doc> {
   const t = totals(d.items, d.taxRate);
   return sql().begin(async (tx) => {
@@ -213,7 +217,8 @@ export async function createDocument(
         ${tx.json(d.lateFee as never)}, ${tx.json(d.paymentMethods as never)}, ${d.notes}, ${d.transcript},
         ${meta.model ?? null}, ${meta.promptVersion ?? null}, ${newToken()}, ${meta.convertedFrom ?? null})
       returning *`;
-    await tx`insert into events (document_id, kind, detail) values (${s(row.id)}, 'created', ${number})`;
+    await tx`insert into events (document_id, kind, detail, platform, user_id)
+      values (${s(row.id)}, 'created', ${number}, ${meta.platform ?? null}, ${meta.userId ?? null})`;
     return toDoc(row);
   });
 }

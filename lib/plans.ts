@@ -6,9 +6,14 @@ import type { Lang } from "./types";
 export type PlanId = "trial" | "free" | "invoicing" | "crm" | "comped";
 export type AccountStatus = "active" | "suspended";
 export const PLAN_IDS: PlanId[] = ["free", "trial", "invoicing", "crm", "comped"];
-/** The plans a new business picks from when it signs up. */
-export const SIGNUP_PLANS = ["free", "invoicing", "crm"] as const;
+/**
+ * The plans a new business picks from when it signs up. Whichever it picks, it starts on a free
+ * trial (TRIAL_DAYS) and the Loro team switches the plan on afterwards; "free" is no longer offered.
+ */
+export const SIGNUP_PLANS = ["invoicing", "crm"] as const;
 export type SignupPlan = (typeof SIGNUP_PLANS)[number];
+/** How long every new business's free trial lasts. */
+export const TRIAL_DAYS = 14;
 /** The paid plans, the ones that count toward monthly revenue. */
 export const PAID_PLANS: PlanId[] = ["invoicing", "crm"];
 
@@ -24,9 +29,11 @@ export interface Plan {
 }
 
 // Documents and AI are fair-use ceilings, high enough that a busy contractor never meets them.
+// "free" is kept only for the businesses that signed up on it before the trial replaced it.
+// The trial lets a contractor really work for two weeks (talking to Loro doesn't count as a request).
 export const PLANS: Record<PlanId, Plan> = {
   free: { documentsPerMonth: 5, aiPerMonth: 30, seats: 1, priceCents: 0, name: { es: "Gratis", en: "Free" } },
-  trial: { documentsPerMonth: 20, aiPerMonth: 60, seats: 3, priceCents: 0, name: { es: "Prueba gratis", en: "Free trial" } },
+  trial: { documentsPerMonth: 150, aiPerMonth: 500, seats: 3, priceCents: 0, name: { es: "Prueba gratis", en: "Free trial" } },
   invoicing: { documentsPerMonth: 500, aiPerMonth: 1500, seats: 1, priceCents: 4_900, name: { es: "Loro Invoicing", en: "Loro Invoicing" } },
   crm: { documentsPerMonth: 2000, aiPerMonth: 5000, seats: 10, priceCents: 25_000, name: { es: "Loro CRM", en: "Loro CRM" } },
   comped: { documentsPerMonth: null, aiPerMonth: null, seats: null, priceCents: 0, name: { es: "Cortesía", en: "Courtesy" } },
@@ -82,7 +89,9 @@ export function blockMessage(code: string | undefined, lang: Lang): string | nul
     case "suspended":
       return es ? "Tu cuenta está pausada. Puedes ver y descargar tus facturas, pero no crear nuevas." : "Your account is paused. You can see and download your invoices, but not make new ones.";
     case "trial_over":
-      return es ? "Tu prueba gratis terminó. Para seguir creando facturas, tu plan tiene que pasar a Loro Invoicing o Loro CRM (mira Mi cuenta)." : "Your free trial ended. To keep making invoices, your plan needs to move to Loro Invoicing or Loro CRM (see My account).";
+      return es
+        ? `Tu prueba gratis de ${TRIAL_DAYS} días terminó. Para seguir creando facturas, escríbenos desde Más → Soporte y activamos tu plan (Loro Invoicing o Loro CRM).`
+        : `Your ${TRIAL_DAYS}-day free trial ended. To keep making invoices, write to us from More → Support and we'll switch your plan on (Loro Invoicing or Loro CRM).`;
     case "limit_documents":
       return es ? "Llegaste al límite de facturas de tu plan este mes. Mira tu uso en Mi cuenta." : "You've reached your plan's invoice limit this month. See your use in My account.";
     case "demo_ai":

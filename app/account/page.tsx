@@ -44,8 +44,9 @@ export default async function AccountPage() {
         ) : ctx.plan === "trial" ? (
           <p className={`note ${trialOver ? "bad" : "warn"}`} data-testid="trial-note">
             {trialOver
-              ? es ? "Tu prueba gratis terminó. Puedes ver tus facturas; para crear nuevas, tu plan tiene que pasar a Loro Invoicing o Loro CRM." : "Your free trial ended. You can see your invoices; to make new ones, your plan needs to move to Loro Invoicing or Loro CRM."
-              : es ? `Te quedan ${days} ${days === 1 ? "día" : "días"} de prueba gratis.` : `${days} ${days === 1 ? "day" : "days"} left in your free trial.`}
+              ? es ? "Tu prueba gratis terminó. Puedes ver tus facturas; para crear nuevas, escríbenos y activamos tu plan (Loro Invoicing o Loro CRM)." : "Your free trial ended. You can see your invoices; to make new ones, write to us and we'll switch your plan on (Loro Invoicing or Loro CRM)."
+              : es ? `Te quedan ${days} ${days === 1 ? "día" : "días"} de prueba gratis. Sin tarjeta: al terminar, el equipo de Loro activa tu plan.` : `${days} ${days === 1 ? "day" : "days"} left in your free trial. No card needed: when it ends, the Loro team switches your plan on.`}
+            {trialOver && <> <a href="/support">{es ? "Ir a Soporte" : "Go to Support"}</a></>}
           </p>
         ) : null}
         <div className="stack">
@@ -83,7 +84,7 @@ export default async function AccountPage() {
         <DeleteAccount lang={lang} owner={ctx.role === "owner"} business={settings.name || ctx.accountName} />
       </section>
       <p className="muted small" style={{ textAlign: "center" }}>
-        <a href={es ? "/privacy" : "/privacy?lang=en"}>{es ? "Privacidad" : "Privacy"}</a> · <a href={es ? "/support" : "/support?lang=en"}>{es ? "Ayuda" : "Support"}</a>
+        <a href={es ? "/terms" : "/terms?lang=en"}>{es ? "Términos" : "Terms"}</a> · <a href={es ? "/privacy" : "/privacy?lang=en"}>{es ? "Privacidad" : "Privacy"}</a> · <a href="/support">{es ? "Soporte" : "Support"}</a>
       </p>
     </main>
   );

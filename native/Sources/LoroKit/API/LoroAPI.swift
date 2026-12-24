@@ -71,6 +71,11 @@ public protocol LoroService: Sendable {
   func deleteMyPrice(_ id: String) async throws
   /// Turns what he said or typed ("cobro 3 el pie de pintura, 65 la hora") into lines. Saves nothing.
   func readMyPrices(_ text: String) async throws -> [PriceDraft]
+  // Writing to the Loro team
+  /// His own messages to the team, newest first, each with its answer when there is one.
+  func supportTickets() async throws -> [SupportTicket]
+  /// Sends a message to the team. Answers with the number it goes by ("S-0012").
+  func sendSupport(_ body: SupportBody) async throws -> SupportSent
   // Loro
   func chat(path: String, messages: [ChatTurn]) async throws -> String
   func chatSuggestions(path: String) async throws -> [String]
@@ -81,7 +86,7 @@ public protocol LoroService: Sendable {
   var web: WebSession? { get }
 }
 
-// A stand-in that doesn't do price lists or the phone and Apple doors says so, rather than each one having to.
+// A stand-in that doesn't do price lists, support or the phone and Apple doors says so, rather than each one having to.
 public extension LoroService {
   func voiceTurn(said: String, transcript: String, log: [SpokenTurn]) async throws -> VoiceReply { throw APIError(code: "setup", status: 501) }
   func startPhoneCode(phone: String, lang: Lang) async throws -> PhoneCodeSent { throw APIError(code: "setup", status: 501) }
@@ -92,6 +97,8 @@ public extension LoroService {
   func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] { throw APIError(code: "setup", status: 501) }
   func deleteMyPrice(_ id: String) async throws { throw APIError(code: "setup", status: 501) }
   func readMyPrices(_ text: String) async throws -> [PriceDraft] { throw APIError(code: "setup", status: 501) }
+  func supportTickets() async throws -> [SupportTicket] { throw APIError(code: "setup", status: 501) }
+  func sendSupport(_ body: SupportBody) async throws -> SupportSent { throw APIError(code: "setup", status: 501) }
 }
 
 /// What a web page opened inside the app needs: the site, and the sign-in cookie.
@@ -413,6 +420,13 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
   public func readMyPrices(_ text: String) async throws -> [PriceDraft] {
     (try await send("POST", "api/my-prices/parse", ["text": String(text.prefix(2000))], as: DraftsReply.self)).items
   }
+
+  // MARK: Writing to the Loro team
+
+  private struct TicketsReply: Decodable { var tickets: [SupportTicket] }
+  public func supportTickets() async throws -> [SupportTicket] { (try await get("api/support", as: TicketsReply.self)).tickets }
+  // The server reads which app this is (iOS) from the User-Agent every request already carries.
+  public func sendSupport(_ body: SupportBody) async throws -> SupportSent { try await send("POST", "api/support", body) }
 
   // MARK: Loro
 

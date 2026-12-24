@@ -53,11 +53,11 @@ export async function signIn(page: Page, who: { email: string; password: string 
 
 /**
  * Goes through the step-by-step email sign-up in Spanish. A team invite skips the business and the
- * plan. Without an invitation, /signup opens on the front door: tap "Continuar con correo" first.
+ * plan (a new business picks Loro Invoicing or Loro CRM; both start on the 14-day trial). Without an invitation, /signup opens on the front door: tap "Continuar con correo" first.
  */
 export async function wizardSignup(
   page: Page,
-  v: { name: string; phone: string; company?: string; email?: string; password: string; plan?: "free" | "invoicing" | "crm"; birthday?: string; whatsapp?: boolean },
+  v: { name: string; phone: string; company?: string; email?: string; password: string; plan?: "invoicing" | "crm"; birthday?: string; whatsapp?: boolean },
 ) {
   const next = page.getByRole("button", { name: /^(Siguiente|Saltar)$/ });
   await page.getByTestId("lang-es").click();
@@ -75,7 +75,7 @@ export async function wizardSignup(
   await page.getByLabel("Contraseña", { exact: true }).fill(v.password);
   await next.click();
   if (v.company !== undefined) {
-    await page.getByTestId(`plan-${v.plan ?? "free"}`).click();
+    await page.getByTestId(`plan-${v.plan ?? "invoicing"}`).click();
     await next.click();
   }
   await page.getByTestId(v.whatsapp ? "wz-whatsapp-yes" : "wz-whatsapp-no").click();

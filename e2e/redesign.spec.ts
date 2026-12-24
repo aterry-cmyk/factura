@@ -5,7 +5,7 @@ import { db, resetDb, signIn, wizardSignup } from "./helpers";
 // guide, the four icons at the bottom and the ☰ menu (like Claude's app), and estimates in Proyectos.
 test.describe.configure({ mode: "serial" });
 
-test("a new contractor sees the front door, signs up step by step on the free plan and meets Loro's guide", async ({ browser }) => {
+test("a new contractor sees the front door, signs up step by step onto the 14-day trial and meets Loro's guide", async ({ browser }) => {
   await resetDb();
   const sql = db();
   await sql`update platform set signups_open = true`;
@@ -25,7 +25,7 @@ test("a new contractor sees the front door, signs up step by step on the free pl
   await page.getByRole("link", { name: "Crear cuenta" }).click();
   await expect(page).toHaveURL(/\/signup\?via=email/);
 
-  await wizardSignup(page, { name: "Mario Vega", birthday: "1988-03-14", company: "Vega Drywall", phone: "(571) 555-0190", email: "mario@example.com", password: "Prueba2026x", plan: "free", whatsapp: true });
+  await wizardSignup(page, { name: "Mario Vega", birthday: "1988-03-14", company: "Vega Drywall", phone: "(571) 555-0190", email: "mario@example.com", password: "Prueba2026x", plan: "invoicing", whatsapp: true });
   await expect(page).toHaveURL(/\/welcome$/);
   const s2 = db();
   const [r] = await s2`select a.plan, a.requested_plan, a.name, u.phone, u.birthday::text as birthday, u.whatsapp_wanted
@@ -34,7 +34,7 @@ test("a new contractor sees the front door, signs up step by step on the free pl
   await s2`update settings set onboarded = true, payment_methods = ${s2.json({ cash: { enabled: true } })} where business_name = 'Vega Drywall'`;
   await s2`update platform set signups_open = false`;
   await s2.end();
-  expect(r).toMatchObject({ plan: "free", requested_plan: null, name: "Vega Drywall", phone: "+15715550190", birthday: "1988-03-14", whatsapp_wanted: true });
+  expect(r).toMatchObject({ plan: "trial", requested_plan: "invoicing", name: "Vega Drywall", phone: "+15715550190", birthday: "1988-03-14", whatsapp_wanted: true });
 
   await page.goto("/");
   const tour = page.getByTestId("loro-tour");

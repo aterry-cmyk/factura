@@ -310,6 +310,32 @@ suite("WhatsApp", () => {
       expect(sent.body).toContain("https://wa.me/17035550123");
     });
 
+    it("leaves the console a record of each model call, the draft it became and that he wrote", async () => {
+      const link = await linkOwner();
+      const ai = model({ job: [painted], turn: [means("revise", { change: "Hacer la descripción más corta" })], revise: [shorter] });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200", { ai, base });
+      await flow.handleMessage(link, "hazla más corta", { ai, base, voice: true });
+      const [doc] = await docs();
+      const calls = await db`select task, surface, model, user_id, result, attempts, input_tokens, output_tokens, transcript, document_id, output from ai_events order by id`;
+      expect(calls.map((c) => [c.task, c.surface, c.model, c.result, c.attempts, c.input_tokens, c.output_tokens, c.user_id, c.document_id])).toEqual([
+        // The draft, linked to the document it was saved as; the quick reading of "hazla más corta"; the change itself.
+        ["parse", "whatsapp", "claude-sonnet-5-5", "ok", 1, 10, 5, owner, doc.id],
+        ["whatsapp_reading", "whatsapp", "claude-haiku-5-5", "ok", 1, 10, 5, owner, null],
+        ["revise", "whatsapp", "claude-sonnet-5-5", "ok", 1, 10, 5, owner, doc.id],
+      ]);
+      expect(calls[0].transcript).toBe("Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200");
+      expect(calls[0].output).toMatchObject({ kind: "invoice", customerName: "Ana Ruiz", questions: 0, items: [{ description: "Pintura interior de sala y retoque de pared", unitPriceCents: 120000, source: "said" }] });
+      // A reading keeps no words of his; a change keeps what he asked for and the lines as rewritten.
+      expect(calls[1].transcript).toBeNull();
+      expect(calls[2].transcript).toBe("Hacer la descripción más corta");
+      expect(calls[2].output.items[0].detail).toBe("Pintura interior de la sala con retoque de las áreas afectadas de la pared.");
+      // He wrote twice (once by voice note), and the document's history says it was made on WhatsApp, by him.
+      const acts = await db`select kind, platform, detail, user_id from activity_events order by id`;
+      expect(acts.map((a) => [a.kind, a.platform, a.detail, a.user_id])).toEqual([["whatsapp_message", "whatsapp", "text", owner], ["whatsapp_message", "whatsapp", "voice", owner]]);
+      const [made] = await db`select platform, user_id from events where document_id = ${doc.id} and kind = 'created'`;
+      expect(made).toMatchObject({ platform: "whatsapp", user_id: owner });
+    });
+
     it("changes a price only to what he said, and asks when a new line has no price", async () => {
       const link = await linkOwner();
       const cheaper = { ...shorter, summary: "Listo, quedó en $1,000.", items: [{ ...shorter.items[0], unit_price: 1000, price_source: "said" }] };

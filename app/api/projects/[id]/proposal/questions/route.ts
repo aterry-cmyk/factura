@@ -1,5 +1,6 @@
 import { blockForCtx, recordUsage } from "@/lib/accounts";
-import { aiConfigured } from "@/lib/ai/config";
+import { aiConfigured, MODEL } from "@/lib/ai/config";
+import { noteAiCall } from "@/lib/ai/events";
 import { scopeQuestions, type Answer } from "@/lib/ai/proposal";
 import { aiErrorCode, fail, readJson } from "@/lib/http";
 import { getProject } from "@/lib/projects-store";
@@ -30,8 +31,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const description = typeof body?.description === "string" ? body.description.trim().slice(0, 4000) : view.project.description;
   try {
     const settings = await getSettings(ctx.accountId);
+    const aiStarted = Date.now();
     const r = await scopeQuestions({ name: view.project.name, description, trade: settings.trade, answers: cleanAnswers(body?.answers), lang: settings.lang });
     await recordUsage(ctx.accountId, "ai_request", 1, r.usage);
+    await noteAiCall(req, ctx, { task: "proposal_questions", model: MODEL, started: aiStarted, usage: r.usage, ok: r.ok });
     if (!r.ok) return fail("questions_failed", 502, r.error);
     return Response.json({ ready: r.ready, questions: r.questions });
   } catch (err) {

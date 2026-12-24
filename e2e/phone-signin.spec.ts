@@ -68,7 +68,10 @@ test("the door: a moving collage, the headline, phone and email, and no Apple bu
   await expect(page.getByRole("link", { name: "Continuar con teléfono" })).toHaveAttribute("href", "/login?via=phone");
   await expect(page.getByRole("link", { name: "Continuar con correo" })).toHaveAttribute("href", "/login?via=email");
   await expect(page.getByText(/Apple/)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "política de privacidad" })).toHaveAttribute("href", "/privacy");
+  // "Al continuar aceptas los Términos y la Política de privacidad", each a link.
+  await expect(page.getByTestId("door-legal")).toHaveText("Al continuar aceptas los Términos y la Política de privacidad.");
+  await expect(page.getByRole("link", { name: "Términos" })).toHaveAttribute("href", "/terms");
+  await expect(page.getByRole("link", { name: "Política de privacidad" })).toHaveAttribute("href", "/privacy");
   // The opening story no longer plays here, and Loro is never one of the files with a white background.
   await expect(page.getByTestId("intro")).toHaveCount(0);
   const pictures = await page.locator("main.auth img, main.auth video").evaluateAll((els) => els.map((el) => el.getAttribute("src") ?? ""));
@@ -124,16 +127,18 @@ test("a new number: the code, a wrong code first, then the sign-up questions and
   await page.getByLabel("Negocio").fill("Torres Roofing");
   await next.click();
   await expect(wizard).toHaveAttribute("data-step", "plan");
-  await page.getByTestId("plan-free").click();
+  // No free plan to pick any more: two plans, each after the 14-day trial.
+  await expect(page.getByTestId("plan-free")).toHaveCount(0);
+  await page.getByTestId("plan-crm").click();
   await next.click();
   await expect(wizard).toHaveAttribute("data-step", "whatsapp");
   await expect(page.locator("input[type=password], input[type=email], input[type=tel]")).toHaveCount(0);
   await page.getByTestId("wz-whatsapp-no").click();
   await expect(page).toHaveURL(/\/welcome$/);
 
-  const [row] = (await run((sql) => sql`select u.email, u.phone, u.phone_verified_at is not null as proven, a.plan, a.name, s.lang
+  const [row] = (await run((sql) => sql`select u.email, u.phone, u.phone_verified_at is not null as proven, a.plan, a.requested_plan, a.name, s.lang
     from users u join memberships m on m.user_id = u.id join accounts a on a.id = m.account_id join settings s on s.account_id = a.id where u.name = 'Ana Torres'`)) as Record<string, unknown>[];
-  expect(row).toMatchObject({ email: null, phone: NEW.e164, proven: true, plan: "free", name: "Torres Roofing", lang: "es" });
+  expect(row).toMatchObject({ email: null, phone: NEW.e164, proven: true, plan: "trial", requested_plan: "crm", name: "Torres Roofing", lang: "es" });
 });
 
 test("the same number later signs in with a code, after waiting out the countdown for a new one", async ({ page, request }) => {

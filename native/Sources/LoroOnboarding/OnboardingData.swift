@@ -5,7 +5,8 @@ import LoroKit
 // plans (lib/plans.ts + SignupWizard's perks), US states (lib/i18n.ts), countries (lib/voice.ts),
 // trades (lib/waitlist.ts), ways to get paid (lib/i18n.ts), due and reminder choices (lib/setup.ts).
 
-/// A plan someone can pick while signing up.
+/// A plan someone can pick while signing up. Every new business starts with the same free trial;
+/// the plan picked is the one the Loro team switches on when it ends.
 public struct PlanOption: Identifiable, Equatable, Sendable {
   public let id: String
   public let nameEs: String
@@ -15,21 +16,24 @@ public struct PlanOption: Identifiable, Equatable, Sendable {
   public let perksEn: [String]
   public let popular: Bool
 
-  public var paid: Bool { priceCents > 0 }
+  /// How long every new business tries Loro for free.
+  public static let trialDays = 14
+
   public func name(_ lang: Lang) -> String { lang == .es ? nameEs : nameEn }
   public func perks(_ lang: Lang) -> [String] { lang == .es ? perksEs : perksEn }
   /// "$49"
   public var price: String { "$\(priceCents / 100)" }
-  /// "para empezar" under $0, "al mes" under the others.
-  public func priceNote(_ lang: Lang) -> String {
-    let w = Words(lang)
-    return paid ? w("al mes", "a month") : w("para empezar", "to start")
+  /// "14 días gratis": the part of the offer that matters today.
+  public static func trialWords(_ lang: Lang) -> String {
+    Words(lang)("\(trialDays) días gratis", "\(trialDays) days free")
   }
+  /// ", luego $49 al mes": what comes after it.
+  public func afterTrial(_ lang: Lang) -> String {
+    Words(lang)(", luego \(price) al mes", ", then \(price) a month")
+  }
+  /// "14 días gratis, luego $49 al mes"
+  public func offer(_ lang: Lang) -> String { PlanOption.trialWords(lang) + afterTrial(lang) }
 
-  public static let free = PlanOption(
-    id: "free", nameEs: "Gratis", nameEn: "Free", priceCents: 0,
-    perksEs: ["5 facturas o estimados al mes", "Voz y WhatsApp", "1 usuario"],
-    perksEn: ["5 invoices or estimates a month", "Voice and WhatsApp", "1 user"], popular: false)
   public static let invoicing = PlanOption(
     id: "invoicing", nameEs: "Loro Invoicing", nameEn: "Loro Invoicing", priceCents: 4_900,
     perksEs: ["Facturas y estimados sin límite", "Cobros en línea y recordatorios", "1 usuario"],
@@ -39,16 +43,17 @@ public struct PlanOption: Identifiable, Equatable, Sendable {
     perksEs: ["Todo lo de Invoicing", "Proyectos, órdenes de cambio y gastos", "Hasta 10 usuarios"],
     perksEn: ["Everything in Invoicing", "Projects, change orders and costs", "Up to 10 users"], popular: false)
 
-  /// In the order the web shows them. Invoicing is the one picked to begin with.
-  public static let all: [PlanOption] = [.free, .invoicing, .crm]
+  /// The two plans a new business picks between (the server's SIGNUP_PLANS). There is no free
+  /// plan to pick any more: both start with the trial. Invoicing is the one picked to begin with.
+  public static let all: [PlanOption] = [.invoicing, .crm]
   public static let defaultId = "invoicing"
   public static func find(_ id: String) -> PlanOption? { all.first { $0.id == id } }
 
-  /// The line under the plans when a paid one is picked.
-  public static func paidNote(_ lang: Lang) -> String {
+  /// The line under the plans: nothing to pay today, and how the plan gets switched on.
+  public static func trialNote(_ lang: Lang) -> String {
     Words(lang)(
-      "Empiezas con 14 días gratis. El equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app.",
-      "You start with 14 free days. The Loro team switches your plan on; card payments aren't in the app yet.")
+      "Sin tarjeta. Al terminar la prueba, el equipo de Loro activa tu plan; el pago con tarjeta todavía no está en la app.",
+      "No card needed. When the trial ends, the Loro team switches your plan on; card payments aren't in the app yet.")
   }
 }
 

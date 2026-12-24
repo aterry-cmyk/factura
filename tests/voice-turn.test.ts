@@ -127,6 +127,22 @@ describe("a turn of the conversation", () => {
     // The early writing did run; its tokens are handed back to be recorded.
     expect(ai.jobs.length).toBe(1);
     expect(await r.unused).toEqual({ input: 9, output: 4 });
+    // For the console: the reading that answered him, and the writing that was let go, once it ends.
+    expect(r.calls.reading).toMatchObject({ ok: true, attempts: 1, usage: { input: 9, output: 4 } });
+    expect(r.calls.writing).toBeNull();
+    expect(await r.calls.early).toMatchObject({ ms: expect.any(Number), result: { ok: true, attempts: 1 } });
+  });
+  it("hands the console each model call of a turn: the reading and the writing, with their tries", async () => {
+    const ai = model({ turn: [{ intent: "job", reply: "", change: "", value: "" }], job: [{}, job("Ya quedó la de Ana: la pintura de la sala, $1,200.")] });
+    const r = await voiceTurn(base({ said: "pinté la sala de Ana, mil doscientos", transcript: "pinté la sala de Ana, mil doscientos 1200", client: ai }));
+    expect(r.calls.reading).toMatchObject({ ok: true, attempts: 1 });
+    // The writer's first answer had no items, so it was asked again: two tries, and the line he says was kept.
+    expect(r.calls.writing).toMatchObject({ ms: expect.any(Number), result: { ok: true, attempts: 2, sayOk: true, usage: { input: 18, output: 8 } } });
+    expect(r.calls.early).toBeUndefined();
+    // Answers to Loro's own questions go straight to the writer: there is no reading to record.
+    const answered = await voiceTurn(base({ said: "una", transcript: "puerta para Ana 900", answers: [{ question: "¿Cuántas puertas?", answer: "1" }], client: model({ job: [job("")] }) }));
+    expect(answered.calls.reading).toBeNull();
+    expect(answered.calls.writing?.result).toMatchObject({ ok: true, attempts: 1, sayOk: null });
   });
   it("when the writer says the words weren't a job, Loro just answers; when it can't read them, he asks again like a person", async () => {
     const notJob = await voiceTurn(base({ said: "oye una pregunta", transcript: "oye una pregunta", client: model({ turn: [{ intent: "job", reply: "", change: "", value: "" }], job: [{ tool: "not_a_job", reply: "Claro, dime." }] }) }));

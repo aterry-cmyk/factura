@@ -82,6 +82,8 @@ struct SignupPage: View {
   let onSignIn: () -> Void
   /// Back to the first screen, when the proof they came in with can't be used any more.
   let onStartOver: () -> Void
+  /// The terms or the privacy page, open over the last step.
+  @State private var legal: LegalPage?
 
   var body: some View {
     let w = model.words
@@ -134,19 +136,16 @@ struct SignupPage: View {
           note
         }
       case .plan:
-        QuestionStep(mood: mood, title: w("Escoge tu plan", "Choose your plan"), support: w("Puedes cambiarlo cuando quieras.", "You can change it any time."), next: next, frozenAt: frozenAt, onNext: go) {
+        QuestionStep(mood: mood, title: w("Escoge tu plan", "Choose your plan"), support: w("Los dos empiezan con \(PlanOption.trialDays) días gratis.", "Both start with \(PlanOption.trialDays) days free."), next: next, frozenAt: frozenAt, onNext: go) {
           note
           VStack(alignment: .leading, spacing: Space.xs) {
             ForEach(PlanOption.all) { plan in
               PlanCard(plan: plan, lang: model.lang, on: model.answers.plan == plan.id) { model.answers.plan = plan.id }
             }
             if let e = model.error(under: .plan) { IssueLine(e) }
-            if PlanOption.find(model.answers.plan)?.paid == true {
-              Text(PlanOption.paidNote(model.lang)).loroText(.caption, color: Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Space.xxs)
-                .transition(.opacity)
-            }
+            Text(PlanOption.trialNote(model.lang)).loroText(.caption, color: Palette.muted)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.horizontal, Space.xxs)
           }
         }
       case .whatsapp:
@@ -166,16 +165,23 @@ struct SignupPage: View {
           }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          LoroButton(w("Ahora no", "Not now"), kind: .quiet, size: .regular) { finish(false) }
-            .disabled(model.busy)
-            .padding(.horizontal, Space.screen)
-            .padding(.bottom, Space.sm)
-            .background(Palette.page)
+          VStack(spacing: 0) {
+            LoroButton(w("Ahora no", "Not now"), kind: .quiet, size: .regular) { finish(false) }
+              .disabled(model.busy)
+            // Either button makes the account, so the terms are named right under them, always in
+            // view (inside the scrolling part, a short phone hid them below the fold).
+            LegalLine(lang: model.lang) { legal = $0 }
+              .disabled(model.busy)
+          }
+          .padding(.horizontal, Space.screen)
+          .padding(.bottom, Space.xxs)
+          .background(Palette.page)
         }
       }
     }
     .motion(Motion.quick, value: model.errorCode)
     .motion(Motion.quick, value: model.answers.plan)
+    .sheet(item: $legal) { page in LegalSheet(page: page, service: model.service, lang: model.lang) { legal = nil } }
   }
 
   @ViewBuilder private var note: some View {
@@ -263,7 +269,7 @@ struct BirthdayPicker: View {
   }
 }
 
-/// A plan to choose: its name, its price, and what it gives.
+/// A plan to choose: its name, the free trial and the price after it, and what it gives.
 struct PlanCard: View {
   let plan: PlanOption
   let lang: Lang
@@ -276,33 +282,35 @@ struct PlanCard: View {
       Haptic.select()
       action()
     } label: {
-      VStack(alignment: .leading, spacing: Space.xxs) {
-        HStack(alignment: .center, spacing: Space.xs) {
-          Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 22, weight: .semibold))
-            .foregroundStyle(on ? Palette.green : Palette.line)
-            .contentTransition(.symbolEffect(.replace))
-          VStack(alignment: .leading, spacing: 2) {
+      HStack(alignment: .top, spacing: Space.xs) {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+          .font(.system(size: 22, weight: .semibold))
+          .foregroundStyle(on ? Palette.green : Palette.line)
+          .contentTransition(.symbolEffect(.replace))
+        VStack(alignment: .leading, spacing: Space.xxs) {
+          // The name and "Más popular" side by side; the pill drops under the name when narrow.
+          Flow(spacing: Space.xs, lineSpacing: Space.xxs) {
             Text(plan.name(lang)).loroText(.bodyStrong).lineLimit(1).minimumScaleFactor(0.8)
             if plan.popular { StatusPill(w("Más popular", "Most popular"), tone: .good) }
           }
-          Spacer(minLength: Space.xs)
-          VStack(alignment: .trailing, spacing: 0) {
-            Text(plan.price).loroText(.heading)
-            Text(plan.priceNote(lang)).loroText(.caption, color: Palette.muted)
-          }
-          .fixedSize()
-        }
-        VStack(alignment: .leading, spacing: 2) {
-          ForEach(plan.perks(lang), id: \.self) { perk in
-            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-              Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Palette.green)
-              Text(perk).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+          // Free today comes first and in green; the price after it is said just as plainly.
+          (Text(PlanOption.trialWords(lang)).fontWeight(.bold).foregroundStyle(Palette.green)
+            + Text(plan.afterTrial(lang)))
+            .loroText(.support)
+            .fixedSize(horizontal: false, vertical: true)
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(plan.perks(lang), id: \.self) { perk in
+              HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                Image(systemName: "checkmark")
+                  .font(.system(size: 11, weight: .bold))
+                  .foregroundStyle(Palette.green)
+                Text(perk).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+              }
             }
           }
+          .padding(.top, Space.xxs)
         }
+        Spacer(minLength: 0)
       }
       .padding(.horizontal, Space.md)
       .padding(.vertical, Space.sm)
