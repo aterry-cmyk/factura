@@ -1,0 +1,51 @@
+# TestFlight for testers outside the team: look at what Apple has, set it up, and send a build to
+# Apple's beta review. Run from GitHub → Actions → "TestFlight: outside testers" → Run workflow.
+# The work is in scripts/testflight-external.rb; the App Store Connect key is the one the builds use.
+name: "TestFlight: outside testers"
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "inspect (look only), prepare (group, texts, reviewer details), submit (newest build to review)"
+        type: choice
+        options: [inspect, prepare, submit]
+        default: inspect
+      contact_first:
+        description: "prepare: reviewer contact, first name"
+        type: string
+      contact_last:
+        description: "prepare: reviewer contact, last name"
+        type: string
+      contact_phone:
+        description: "prepare: reviewer contact, phone (with +1)"
+        type: string
+      contact_email:
+        description: "prepare: reviewer contact and feedback email"
+        type: string
+      review_login:
+        description: "prepare: make a login for Apple's reviewer on the live site"
+        type: choice
+        options: [none, create]
+        default: none
+
+jobs:
+  testflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: App Store Connect key
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > ~/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+      - name: ${{ inputs.action }}
+        env:
+          ACTION: ${{ inputs.action }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          CONTACT_FIRST: ${{ inputs.contact_first }}
+          CONTACT_LAST: ${{ inputs.contact_last }}
+          CONTACT_PHONE: ${{ inputs.contact_phone }}
+          CONTACT_EMAIL: ${{ inputs.contact_email }}
+          REVIEW_LOGIN: ${{ inputs.review_login }}
+        run: ruby scripts/testflight-external.rb
