@@ -126,7 +126,13 @@ if action == "prepare"
   attrs = { contactFirstName: first, contactLastName: last, contactPhone: phone, contactEmail: email }.reject { |_, v| v.empty? }
   attrs.merge!(notes: "Loro AI makes invoices and estimates for contractors by voice. Sign in with \"Continuar con correo\" (Continue with email) using the login provided. Phone sign-in texts a code to US/Canada numbers; Sign in with Apple also works. The microphone and speech recognition permissions are used to dictate a job. Language: Spanish by default, English with the switch on the first screen.")
   if ENV["REVIEW_LOGIN"] == "create"
-    abort "Making the reviewer's login needs an email and a phone typed in this run." if email.empty? || phone.empty?
+    # Registered under the reviewer contact Apple already has, unless other details were typed here.
+    email = had["contactEmail"].to_s.strip if email.empty?
+    phone = had["contactPhone"].to_s.strip if phone.empty?
+    abort "Making the reviewer's login needs an email and a phone: Apple has none on file and none was typed." if email.empty? || phone.empty?
+    # The site takes US and Canada cells: ten digits, or eleven starting with 1.
+    digits = phone.gsub(/\D/, "")
+    abort "The reviewer contact's phone isn't a US or Canada number, so the site won't take it: type one in this run." unless digits.length == 10 || (digits.length == 11 && digits.start_with?("1"))
     # A login only Apple's reviewer uses. Its password is made here, goes to Apple and is never shown.
     password = "Lr#{SecureRandom.alphanumeric(14)}7x"
     puts "::add-mask::#{password}"
