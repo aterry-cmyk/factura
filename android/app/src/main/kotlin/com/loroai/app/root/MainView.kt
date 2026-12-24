@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
@@ -28,7 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.loroai.app.create.CreateFlow
 import com.loroai.app.create.CreateModel
 import com.loroai.app.create.CreateStart
@@ -61,7 +59,6 @@ import com.loroai.app.kit.Palette
 import com.loroai.app.kit.Screen
 import com.loroai.app.kit.Space
 import com.loroai.app.kit.Tab
-import com.loroai.app.kit.TabBar
 import com.loroai.app.kit.TopBar
 import com.loroai.app.kit.TypeStyle
 import com.loroai.app.kit.WebPage
@@ -192,46 +189,42 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
   BackHandler(enabled = making == null && path.isNotEmpty()) { back() }
   BackHandler(enabled = making == null && path.isEmpty() && tab != Tab.Loro) { tab = Tab.Loro }
 
-  val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-  Box(Modifier.fillMaxSize().background(Palette.surface)) {
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).background(Palette.page)) {
-      // The tabs stay alive underneath whatever is pushed on top of them.
-      Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-          when (tab) {
-            Tab.Loro -> HomeView(
-              state = home,
-              onState = { home = it },
-              actions = HomeActions(
-                talk = { talk() },
-                send = { text -> review(CreateStart.Typed(text)) },
-                attach = { byHand = true },
-                account = { push(Route.Web("/account")) },
-                chat = { push(Route.Chat) },
-              ),
-            )
-            Tab.Invoices -> DocumentsView(model = documents, onOpen = { push(Route.Document(it)) }, onCreate = { tab = Tab.Loro })
-            Tab.Projects -> Screen {
-              Column(Modifier.fillMaxSize()) {
-                TopBar(w("Proyectos", "Projects")) {
-                  LoroIconButton(LoroIcon.Refresh, label = w("Actualizar", "Refresh"), onClick = { projectsToken += 1 }, look = IconLook.Plain)
-                }
-                androidx.compose.runtime.key(projectsToken) {
-                  WebPage(path = "/projects", web = app.service.web, lang = lang, modifier = Modifier.weight(1f))
-                }
-              }
-            }
-            Tab.More -> MoreView(
-              app = app,
-              onClients = { push(Route.Clients) },
-              onOpenWeb = { push(Route.Web(it)) },
-              onSignOut = { scope.launch { app.signOut() } },
-            )
+  Box(Modifier.fillMaxSize().background(Palette.page)) {
+    // The tabs stay alive underneath whatever is pushed on top of them.
+    TabScaffold(tab = tab, onTab = { tab = it }, es = lang == Lang.ES) {
+    when (tab) {
+      Tab.Loro -> HomeView(
+        state = home,
+        onState = { home = it },
+        actions = HomeActions(
+          talk = { talk() },
+          send = { text -> review(CreateStart.Typed(text)) },
+          attach = { byHand = true },
+          account = { push(Route.Web("/account")) },
+          chat = { push(Route.Chat) },
+        ),
+      )
+      Tab.Invoices -> DocumentsView(model = documents, onOpen = { push(Route.Document(it)) }, onCreate = { tab = Tab.Loro })
+      Tab.Projects -> Screen {
+        Column(Modifier.fillMaxSize()) {
+          TopBar(w("Proyectos", "Projects")) {
+            LoroIconButton(LoroIcon.Refresh, label = w("Actualizar", "Refresh"), onClick = { projectsToken += 1 }, look = IconLook.Plain)
+          }
+          androidx.compose.runtime.key(projectsToken) {
+            WebPage(path = "/projects", web = app.service.web, lang = lang, modifier = Modifier.weight(1f))
           }
         }
-        if (!keyboardUp) TabBar(tab = tab, onTab = { tab = it }, es = lang == Lang.ES)
       }
+      Tab.More -> MoreView(
+        app = app,
+        onClients = { push(Route.Clients) },
+        onOpenWeb = { push(Route.Web(it)) },
+        onSignOut = { scope.launch { app.signOut() } },
+      )
+    }
+    }
 
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
       // What is pushed on top of the tabs.
       AnimatedContent(
         targetState = path.lastOrNull()?.let { path.size to it },

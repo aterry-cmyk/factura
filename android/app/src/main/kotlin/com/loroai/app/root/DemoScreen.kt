@@ -1,15 +1,10 @@
 package com.loroai.app.root
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -19,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.loroai.app.create.CreateDraft
+import com.loroai.app.create.CreateFlow
+import com.loroai.app.create.CreateOutcome
+import com.loroai.app.create.CreateStart
 import com.loroai.app.create.CreateModel
 import com.loroai.app.create.CreatePhase
 import com.loroai.app.create.QuestionsScreen
@@ -58,7 +56,6 @@ import com.loroai.app.kit.Space
 import com.loroai.app.kit.StatusPill
 import com.loroai.app.kit.StepProgress
 import com.loroai.app.kit.Tab
-import com.loroai.app.kit.TabBar
 import com.loroai.app.kit.TypeStyle
 import com.loroai.app.voice.HomeActions
 import com.loroai.app.voice.HomeState
@@ -90,6 +87,13 @@ fun DemoScreen(name: String, app: AppModel) {
         CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null), phase = CreatePhase.Questions, questions = Sample.parsed.questions)
       }
       QuestionsScreen(model = model, onClose = {})
+    }
+    "review" -> {
+      val summary = "Listo. Una factura para María: pintura interior de sala y comedor, \$450; materiales, \$120, precio sugerido. Total: \$570. Revisa los precios sugeridos antes de seguir."
+      val model = remember {
+        CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null).copy(transcript = Sample.transcript), summary = summary)
+      }
+      CreateFlow(model = model, start = CreateStart.Outcome(CreateOutcome.Ready(summary)), onSaved = {}, onClose = {})
     }
     "review-terms" -> {
       val model = remember { CreateModel(service, Sample.settings, lang, draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null)) }
@@ -148,12 +152,7 @@ private fun DemoHome() {
 
 @Composable
 private fun DemoTabs(which: Tab, content: @Composable () -> Unit) {
-  Box(Modifier.fillMaxSize().background(Palette.surface)) {
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).background(Palette.page)) {
-      Box(Modifier.weight(1f)) { content() }
-      TabBar(tab = which, onTab = {})
-    }
-  }
+  TabScaffold(tab = which, onTab = {}, es = true, content = content)
 }
 
 /** The design system on one page: type, colour, buttons, fields, pills. */

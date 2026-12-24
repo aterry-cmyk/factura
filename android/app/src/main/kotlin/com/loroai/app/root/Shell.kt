@@ -1,6 +1,18 @@
 package com.loroai.app.root
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.loroai.app.data.Lang
@@ -20,6 +33,8 @@ import com.loroai.app.kit.Mascot
 import com.loroai.app.kit.Palette
 import com.loroai.app.kit.Screen
 import com.loroai.app.kit.Space
+import com.loroai.app.kit.Tab
+import com.loroai.app.kit.TabBar
 import com.loroai.app.kit.TypeStyle
 
 /** Loro breathing while the app finds out who's here. */
@@ -54,6 +69,36 @@ fun Offline(lang: Lang, retry: () -> Unit) {
       LoroText(w("Revisa tu internet e intenta otra vez.", "Check your internet and try again."), TypeStyle.Body, Palette.muted, align = TextAlign.Center)
       Spacer(Modifier.weight(1f))
       LoroButton(w("Intentar otra vez", "Try again"), onClick = retry)
+    }
+  }
+}
+
+/**
+ * A tab's screen with the tab bar under it. The page colour runs up behind the status bar, the
+ * tab bar's own colour runs down behind the system's navigation bar, and while the keyboard is up
+ * the tab bar steps aside so the screen keeps its room.
+ */
+@Composable
+fun TabScaffold(tab: Tab, onTab: (Tab) -> Unit, es: Boolean, content: @Composable () -> Unit) {
+  val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+  Column(Modifier.fillMaxSize().background(Palette.page)) {
+    Box(
+      Modifier
+        .weight(1f)
+        .fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        // What is below the content (tab bar, navigation bar, keyboard) is dealt with here, not inside it.
+        .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+    ) {
+      content()
+    }
+    if (keyboardUp) {
+      Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
+    } else {
+      Column(Modifier.fillMaxWidth().background(Palette.surface)) {
+        TabBar(tab = tab, onTab = onTab, es = es)
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+      }
     }
   }
 }

@@ -16,14 +16,14 @@ adb shell settings put system screen_off_timeout 1800000 || true
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true
 
-SCREENS="door phone code signin signup-name signup-plan setup-business setup-place setup-pay setup-voice setup-prices home main-review review-terms questions thinking prices documents estimates document clients chat more voice-listening voice-speaking main-voice system"
+SCREENS="door phone code signin signup-name signup-plan setup-business setup-place setup-pay setup-voice setup-prices home main-review review review-terms questions thinking prices documents estimates document clients chat more voice-listening voice-speaking main-voice system"
 
-shoot() { # tag, dark (true|false), list of screens
-  local tag="$1" dark="$2"; shift 2
+shoot() { # tag, list of screens
+  local tag="$1"; shift
   local first=1
   for s in "$@"; do
     adb shell am force-stop $PKG
-    adb shell am start -W -n $PKG/.MainActivity --es LoroScreen "$s" --ez LoroDark "$dark" >/dev/null 2>&1
+    adb shell am start -W -n $PKG/.MainActivity --es LoroScreen "$s" >/dev/null 2>&1
     # The first launch after installing is slow.
     if [ $first = 1 ]; then sleep 12; first=0; else sleep 4; fi
     adb exec-out screencap -p > "$OUT/$tag--$s.png"
@@ -33,13 +33,16 @@ shoot() { # tag, dark (true|false), list of screens
 }
 
 # A current phone (as the emulator starts), light and dark.
-shoot phone false $SCREENS
-shoot dark true door home main-review document more voice-speaking system
+shoot phone $SCREENS
+# The phone's own dark mode.
+adb shell cmd uimode night yes
+shoot dark door home review document more voice-speaking system
+adb shell cmd uimode night no
 
 # A small phone: 320 x 568 dp, the smallest the design promises.
 adb shell wm size 640x1136
 adb shell wm density 320
-shoot small false $SCREENS
+shoot small $SCREENS
 adb shell wm size reset
 adb shell wm density reset
 
