@@ -45,6 +45,9 @@ sealed class CreateStart {
 
   /** "Escribir a mano": straight to review with one empty line. */
   data class ByHand(val kind: DocKind? = null) : CreateStart()
+
+  /** A saved document being changed: the model already holds it, on the review page. */
+  data object Editing : CreateStart()
 }
 
 private enum class Stage { Thinking, Questions, Review, Terms }
@@ -108,6 +111,8 @@ fun CreateFlow(model: CreateModel, start: CreateStart, onSaved: (String) -> Unit
       is CreateStart.Typed -> if (model.phase == CreatePhase.Idle) model.understand(start.text, start.kind, spoken = false)
       is CreateStart.Outcome -> if (model.phase == CreatePhase.Idle || model.phase == CreatePhase.Thinking) model.adopt(start.outcome)
       is CreateStart.ByHand -> if (model.phase == CreatePhase.Idle) model.startByHand(start.kind)
+      // The model was made with the document on it: nothing to ask Loro.
+      CreateStart.Editing -> {}
     }
   }
   // Moving on puts the keyboard away.

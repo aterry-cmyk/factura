@@ -52,7 +52,14 @@ import kotlinx.coroutines.withContext
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> Unit, onOpenWeb: (String) -> Unit) {
+fun DocumentView(
+  model: DocumentModel,
+  onBack: () -> Unit,
+  onOpen: (String) -> Unit,
+  onOpenWeb: (String) -> Unit,
+  /** "Editar": open the review screen filled in from this document. */
+  onEdit: (DocDetail) -> Unit = {},
+) {
   val w = Words(model.lang)
   val scope = rememberCoroutineScope()
   val haptics = rememberHaptics()
@@ -88,8 +95,9 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
     val d = model.detail ?: return
     when (action) {
       DocsLogic.Action.SEND, DocsLogic.Action.RESEND -> {
-        model.notice = null
-        model.showSend = true
+        // With no way to reach the client, his number or email is asked for first.
+        model.askResend = false
+        model.startSend()
       }
       DocsLogic.Action.MARK_PAID, DocsLogic.Action.MARK_UNPAID, DocsLogic.Action.MARK_ACCEPTED -> {
         scope.launch { feel(model.perform(action)) }
@@ -109,7 +117,8 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
         }
       }
       DocsLogic.Action.EDIT -> {
-        // Changing a draft happens in the creator, which this page has no way into yet: the row isn't shown.
+        model.notice = null
+        onEdit(d)
       }
       DocsLogic.Action.COPY_LINK -> {
         scope.launch {
@@ -222,6 +231,27 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
                   onNo = { model.askShared = false },
                 )
               }
+              // He just changed one that was already sent: offer to send the new version.
+              AnimatedVisibility(visible = model.askResend && detail.doc.status == DocStatus.SENT, enter = Motion.riseIn(), exit = Motion.riseOut()) {
+                ResendQuestion(detail.doc.kind, w, onYes = { act(DocsLogic.Action.RESEND) }, onNo = { model.askResend = false })
+              }
+              // Loro will send it by itself: when, how, and the way to change or cancel that.
+              val scheduled = LaterLogic.scheduledLine(detail.doc, model.lang, model.nowInstant(), model.zone())
+              if (scheduled != null) {
+                ScheduledCard(
+                  line = scheduled, w = w, cancelling = model.cancelling, enabled = !model.working,
+                  onChange = { model.openSchedule() },
+                  onCancel = { scope.launch { feel(model.cancelSchedule()) } },
+                )
+              }
+              val followUps = detail.followUps
+              if (followUps != null && FollowUpLogic.shows(detail)) {
+                FollowUpCard(
+                  followUps = followUps, doc = detail.doc, lang = model.lang, today = model.clock().toLocalDate(),
+                  busy = model.switchingFollowUps, enabled = !model.working,
+                  onSwitch = { on -> scope.launch { if (model.setFollowUps(on)) haptics.select() else haptics.error() } },
+                )
+              }
               if (detail.doc.kind == DocKind.ESTIMATE && detail.doc.status == DocStatus.ACCEPTED) {
                 ProjectOffer(detail, w, onOpenWeb)
               }
@@ -235,8 +265,7 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
                   busy = model.busy == strong, enabled = !model.working || model.busy == strong,
                 )
               }
-              // "Editar" opens the creator on the iPhone; this page has no way into it yet, so it isn't offered.
-              val quiet = plan.quiet.filter { it != DocsLogic.Action.EDIT }
+              val quiet = plan.quiet
               if (quiet.isNotEmpty()) {
                 RowGroup(quiet) { a ->
                   NavRow(
@@ -295,6 +324,22 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
         model = model,
         onSend = { way -> scope.launch { feel(model.send(way)) } },
         onOwnWhatsApp = openOwnWhatsApp,
+        onLater = { model.openSchedule() },
+        onContact = { model.askContact(DocumentModel.After.SEND) },
+      )
+    }
+  }
+  if (model.showContact) {
+    ModalBottomSheet(onDismissRequest = { model.showContact = false }, containerColor = Palette.page) {
+      ContactSheet(model = model, onSave = { scope.launch { if (model.saveContact()) haptics.select() else haptics.error() } })
+    }
+  }
+  if (model.showSchedule) {
+    ModalBottomSheet(onDismissRequest = { model.showSchedule = false }, containerColor = Palette.page) {
+      ScheduleSheet(
+        model = model,
+        onSchedule = { scope.launch { feel(model.schedule()) } },
+        onAddContact = { model.askContact(DocumentModel.After.LATER) },
       )
     }
   }
@@ -471,7 +516,15 @@ internal fun DocHero(detail: DocDetail, w: Words, now: Instant, modifier: Modifi
 
 /** The sheet behind "Enviar": each way to send, where it goes, or why it can't go that way. */
 @Composable
-internal fun SendSheet(model: DocumentModel, onSend: (DocsLogic.SendWay) -> Unit, onOwnWhatsApp: () -> Unit) {
+internal fun SendSheet(
+  model: DocumentModel,
+  onSend: (DocsLogic.SendWay) -> Unit,
+  onOwnWhatsApp: () -> Unit,
+  /** "Enviar más tarde". */
+  onLater: () -> Unit = {},
+  /** Add or change the client's cell number or email. */
+  onContact: () -> Unit = {},
+) {
   val w = Words(model.lang)
   val estimate = model.doc?.kind == DocKind.ESTIMATE
   val name = DocsLogic.firstName(model.doc?.customer?.name ?: "")
@@ -509,6 +562,24 @@ internal fun SendSheet(model: DocumentModel, onSend: (DocsLogic.SendWay) -> Unit
     }
     if (notice != null && notice.kind != DocumentModel.Notice.Kind.OK) {
       NoticeLine(noticeKind(notice.kind), notice.text)
+    }
+    // Not right now, or not to that number: the two other things he may want from here.
+    RowGroup(listOf(0, 1)) { row ->
+      if (row == 0) {
+        NavRow(
+          icon = LoroIcon.Clock, title = w("Enviar más tarde", "Send later"), onClick = onLater,
+          detail = w("Loro ${if (estimate) "lo" else "la"} manda el día y la hora que digas", "Loro sends it on the day and time you say"),
+          enabled = !model.working,
+        )
+      } else {
+        val c = model.doc?.customer
+        val has = c != null && !ContactLogic.missing(c)
+        NavRow(
+          icon = LoroIcon.Edit,
+          title = if (has) w("Cambiar su celular o correo", "Change their cell number or email") else w("Agregar su celular o correo", "Add their cell number or email"),
+          onClick = onContact, enabled = !model.working,
+        )
+      }
     }
   }
 }

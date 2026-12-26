@@ -126,7 +126,9 @@ object DocsLogic {
   fun actions(kind: DocKind, status: DocStatus): ActionPlan {
     val invoice = kind == DocKind.INVOICE
     // A draft has no client page yet: copying the link is what sends it out (as on the web).
-    val out = listOf(Action.RESEND, Action.SHARE_LINK, Action.COPY_LINK, Action.VIEW_AS_CLIENT, Action.PDF)
+    val shared = listOf(Action.RESEND, Action.SHARE_LINK, Action.COPY_LINK, Action.VIEW_AS_CLIENT, Action.PDF)
+    // A sent document can still be changed until it is paid or accepted.
+    val out = listOf(Action.EDIT) + shared
     val closed = listOf(Action.SHARE_LINK, Action.COPY_LINK, Action.VIEW_AS_CLIENT, Action.PDF)
     return when (status) {
       DocStatus.DRAFT ->
@@ -138,7 +140,7 @@ object DocsLogic {
       DocStatus.PAID -> ActionPlan(null, null, closed + (if (invoice) listOf(Action.MARK_UNPAID) else emptyList()), null)
       DocStatus.ACCEPTED ->
         if (invoice) ActionPlan(null, null, closed, null)
-        else ActionPlan(Action.CONVERT, null, out, Action.VOID)
+        else ActionPlan(Action.CONVERT, null, shared, Action.VOID)
       DocStatus.VOID -> ActionPlan(null, null, listOf(Action.PDF), null)
     }
   }

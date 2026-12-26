@@ -68,6 +68,8 @@ interface LoroService {
   suspend fun searchCustomers(q: String): List<Customer>
   /** Saves a draft and returns its id. */
   suspend fun createDocument(body: NewDocument): String
+  /** Saves changes to a draft or a sent, unpaid document (PUT). Returns its id. */
+  suspend fun updateDocument(id: String, body: NewDocument): String = throw ApiError("setup", 501)
   suspend fun wip(): Wip?
   suspend fun clearWip()
 
@@ -79,6 +81,16 @@ interface LoroService {
   suspend fun send(id: String, channel: String)
   /** Estimate → a new draft invoice; returns the invoice's id. */
   suspend fun convert(id: String): String
+  /**
+   * Saves the client's cell number and/or email on a document (and on the saved client). A field
+   * left null is not changed. Returns the client as saved.
+   */
+  suspend fun saveCustomerContact(id: String, phone: String?, email: String?): Customer = throw ApiError("setup", 501)
+  /** Has Loro send it later. `at` is an ISO time in UTC; `channel` "email", "sms" or "whatsapp". */
+  suspend fun scheduleSend(id: String, at: String, channel: String): Unit = throw ApiError("setup", 501)
+  suspend fun cancelSchedule(id: String): Unit = throw ApiError("setup", 501)
+  /** Switches Loro's automatic follow-ups on or off for one document. */
+  suspend fun setFollowUps(id: String, on: Boolean): Unit = throw ApiError("setup", 501)
   suspend fun pdf(id: String): ByteArray
   suspend fun clients(): List<ClientCard>
   /** The business's logo as the server keeps it (PNG or JPG bytes); null when it has none. */

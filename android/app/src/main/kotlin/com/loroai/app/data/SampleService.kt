@@ -56,6 +56,20 @@ class SampleService(
     step()
     return Sample.detail.doc.id
   }
+  /** What was last saved over an existing document, for tests to look at. */
+  var updated: Pair<String, NewDocument>? = null
+  override suspend fun updateDocument(id: String, body: NewDocument): String {
+    step()
+    updated = id to body
+    return id
+  }
+  override suspend fun saveCustomerContact(id: String, phone: String?, email: String?): Customer {
+    step()
+    return Sample.customer.copy(phone = phone ?: Sample.customer.phone, email = email ?: Sample.customer.email)
+  }
+  override suspend fun scheduleSend(id: String, at: String, channel: String) = step()
+  override suspend fun cancelSchedule(id: String) = step()
+  override suspend fun setFollowUps(id: String, on: Boolean) = step()
   override suspend fun wip(): Wip? = null
   override suspend fun clearWip() {}
   override suspend fun documents(kind: DocKind?, status: String, q: String, page: Int): DocList {
@@ -179,6 +193,18 @@ object Sample {
     publicUrl = "https://factura-eight.vercel.app/i/sampletoken", whatsappShare = "https://wa.me/13015550100", emailReady = true, smsReady = true, whatsappLoro = false,
     projectId = null, amountDueCents = 135_000, lateFeeCents = 0,
   )
+  /** Sent, with a send scheduled for tomorrow morning and Loro's follow-ups planned. */
+  val detailScheduled = detail.copy(
+    doc = doc.copy(scheduledSendAt = "2026-12-27T13:00:00Z", scheduledChannel = "sms"),
+    followUps = FollowUps(on = true, sent = 1, next = FollowUps.Next(on = "2027-01-03", kind = "due_soon")),
+  )
+
+  /** A draft for a client Loro has no way to reach yet. */
+  val detailNoContact = detail.copy(
+    doc = doc.copy(status = DocStatus.DRAFT, number = "F-0013", customer = Customer(name = "Sofía Ramírez"), sentAt = null, lastViewedAt = null, viewCount = 0),
+    whatsappShare = "",
+  )
+
   /** The same invoice five days late: a late charge on top, and the terms that say so. */
   val detailLate = detail.copy(
     doc = doc.copy(

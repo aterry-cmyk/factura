@@ -88,7 +88,8 @@ sealed class Route {
 /** What is covering the whole screen. */
 sealed class Making {
   data class Voice(val session: VoiceSession) : Making()
-  data class Review(val model: CreateModel, val start: CreateStart) : Making()
+  /** `wasSent`: the document being edited had already gone to the client. */
+  data class Review(val model: CreateModel, val start: CreateStart, val wasSent: Boolean = false) : Making()
 }
 
 fun homeExamples(lang: Lang): List<String> =
@@ -123,6 +124,9 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
   var projectsToken by remember { mutableIntStateOf(0) }
   val askMic = rememberMicPermissionAsker()
 
+  // Each open document's page keeps its model while it is somewhere in the path, so coming back
+  // from the editor finds the same page (and can tell it what happened).
+  val docModels = remember { mutableMapOf<String, DocumentModel>() }
   fun push(route: Route) {
     forward = true
     path.add(route)
@@ -130,12 +134,22 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
   fun back() {
     forward = false
     if (path.isNotEmpty()) path.removeAt(path.size - 1)
+    // A document page that is no longer open lets go of its model.
+    docModels.keys.retainAll(path.filterIsInstance<Route.Document>().map { it.id }.toSet())
   }
   /** Closes whatever is covering the screen; nothing keeps listening or talking behind it. */
   fun stopMaking() {
     voice?.release()
     voice = null
     making = null
+  }
+  fun documentModel(id: String): DocumentModel =
+    docModels.getOrPut(id) { DocumentModel(id = id, service = app.service, lang = lang, explain = explain, hasLogo = app.me?.settings?.hasLogo == true) }
+  /** "Editar" on a document's page: the review screen, filled in from the document. */
+  fun edit(detail: com.loroai.app.data.DocDetail) {
+    val me = app.me ?: return
+    val model = CreateModel(app.service, me.settings, app.lang, draft = com.loroai.app.create.CreateDraft.of(detail.doc), editing = detail.doc.id)
+    making = Making.Review(model, CreateStart.Editing, wasSent = detail.doc.status == com.loroai.app.data.DocStatus.SENT)
   }
   fun review(start: CreateStart) {
     val me = app.me ?: return
@@ -252,8 +266,13 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
           ) {
             when (val route = top.second) {
               is Route.Document -> {
-                val model = remember(route.id) { DocumentModel(id = route.id, service = app.service, lang = lang, explain = explain, hasLogo = app.me?.settings?.hasLogo == true) }
-                DocumentView(model = model, onBack = { back() }, onOpen = { push(Route.Document(it)) }, onOpenWeb = { push(Route.Web(it)) })
+                val model = remember(route.id) { documentModel(route.id) }
+                DocumentView(
+                  model = model,
+                  onBack = { back() },
+                  onOpen = { push(Route.Document(it)) }, onOpenWeb = { push(Route.Web(it)) },
+                  onEdit = { edit(it) },
+                )
               }
               Route.Clients -> ClientsView(model = clients, onBack = { back() }, onOpenWeb = { push(Route.Web(it)) }, onCreate = {
                 path.clear()
@@ -314,11 +333,18 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
                 model = m.model,
                 start = m.start,
                 onSaved = { id ->
-                  stopMaking()
-                  home = home.copy(draft = "")
-                  tab = Tab.Invoices
-                  path.clear()
-                  push(Route.Document(id))
+                  if (m.model.editing) {
+                    // Back to the document's own page, which reads it again and offers to resend.
+                    stopMaking()
+                    val page = docModels[id]
+                    if (page != null) scope.launch { page.afterEdit(m.wasSent) }
+                  } else {
+                    stopMaking()
+                    home = home.copy(draft = "")
+                    tab = Tab.Invoices
+                    path.clear()
+                    push(Route.Document(id))
+                  }
                 },
                 onClose = { stopMaking() },
               )

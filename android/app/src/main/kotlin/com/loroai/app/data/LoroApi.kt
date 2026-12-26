@@ -149,6 +149,7 @@ class LoroApi(
   }
 
   @Serializable private data class Created(val id: String = "")
+  @Serializable private data class CustomerReply(val customer: Customer = Customer())
   @Serializable private data class Heard(val text: String = "")
   @Serializable private data class WipReply(val wip: Wip? = null)
   @Serializable private data class ClientsReply(val clients: List<ClientCard> = emptyList())
@@ -237,6 +238,9 @@ class LoroApi(
   override suspend fun createDocument(body: NewDocument): String =
     read(Created.serializer(), raw("POST", "api/documents", body = json(NewDocument.serializer(), body))).id
 
+  override suspend fun updateDocument(id: String, body: NewDocument): String =
+    read(Created.serializer(), raw("PUT", "api/documents/$id", body = json(NewDocument.serializer(), body))).id.ifEmpty { id }
+
   override suspend fun wip(): Wip? = get(WipReply.serializer(), "api/wip").wip
 
   override suspend fun clearWip() {
@@ -262,6 +266,27 @@ class LoroApi(
   }
 
   override suspend fun convert(id: String): String = read(Created.serializer(), raw("POST", "api/documents/$id/convert", body = json(buildJsonObject { }))).id
+
+  override suspend fun saveCustomerContact(id: String, phone: String?, email: String?): Customer =
+    read(
+      CustomerReply.serializer(),
+      raw("PATCH", "api/documents/$id/customer", body = json(buildJsonObject {
+        if (phone != null) put("phone", phone)
+        if (email != null) put("email", email)
+      })),
+    ).customer
+
+  override suspend fun scheduleSend(id: String, at: String, channel: String) {
+    raw("POST", "api/documents/$id/schedule", body = json(buildJsonObject { put("at", at); put("channel", channel) }))
+  }
+
+  override suspend fun cancelSchedule(id: String) {
+    raw("DELETE", "api/documents/$id/schedule")
+  }
+
+  override suspend fun setFollowUps(id: String, on: Boolean) {
+    raw("PATCH", "api/documents/$id/follow-ups", body = json(buildJsonObject { put("on", on) }))
+  }
 
   override suspend fun pdf(id: String): ByteArray = raw("GET", "api/documents/$id/pdf")
 

@@ -156,7 +156,11 @@ class CreateModel(
     suggestions: List<Customer> = emptyList(),
     saveErrors: List<String> = emptyList(),
     questionError: String? = null,
+    /** The saved document being changed; null when making a new one. */
+    editing: String? = null,
   ) : this(service, settings, lang) {
+    this.editingId = editing
+    if (editing != null) this.original = draft
     this.draftState = draft
     this.phase = phase
     this.summary = summary
@@ -165,6 +169,13 @@ class CreateModel(
     this.saveErrors = saveErrors
     this.questionError = questionError
   }
+
+  /** The id of the saved document being changed; null when this is a new one. */
+  var editingId: String? = null
+    private set
+  /** The document as it was when the editing started: closing only asks when something changed. */
+  private var original: CreateDraft? = null
+  val editing: Boolean get() = editingId != null
 
   private val text: CreateText get() = CreateText(lang)
 
@@ -351,7 +362,8 @@ class CreateModel(
   /** The details, in plain words, for the review page. */
   val terms: List<CreateRules.Term> get() = CreateRules.terms(draft, lang)
   /** True once closing would throw work away. */
-  val hasWork: Boolean get() = phase == CreatePhase.Review && savedId == null && draft.hasWork
+  val hasWork: Boolean
+    get() = phase == CreatePhase.Review && savedId == null && (if (editing) draft != original else draft.hasWork)
 
   /**
    * Call when the client's name changes (and when the review opens): looks for saved clients a
@@ -446,7 +458,8 @@ class CreateModel(
   // MARK: Saving
 
   /**
-   * Saves the document as a draft on the server and returns its id. Nothing is sent while a
+   * Saves the document on the server and returns its id: a new one as a draft, or the changes to
+   * the one being edited. Nothing is sent while a
    * problem is still open. A refusal comes back as sentences (also kept in `saveErrors`).
    */
   suspend fun save(): SaveResult {
@@ -461,13 +474,17 @@ class CreateModel(
     saving = true
     saveErrors = emptyList()
     try {
-      val id = service.createDocument(draft.newDocument())
+      val changing = editingId
+      val id = if (changing != null) service.updateDocument(changing, draft.newDocument()) else service.createDocument(draft.newDocument())
       savedId = id
       return SaveResult.Saved(id)
     } catch (e: ApiError) {
       lastError = e
       val w = Words(lang)
-      saveErrors = if (e.planBlock) {
+      val own = if (editing) com.loroai.app.docs.EditLogic.failure(e, draft.kind, w) else null
+      saveErrors = if (own != null) {
+        listOf(own)
+      } else if (e.planBlock) {
         listOf(w.message(e.code))
       } else if (e.errors.isNotEmpty()) {
         e.errors.map { CreateRules.errorText(it, lang) }.distinct()
