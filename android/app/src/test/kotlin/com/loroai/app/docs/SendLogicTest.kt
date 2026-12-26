@@ -116,7 +116,8 @@ class SendLogicTest {
     val doc = Sample.detailLate.doc
     val draft = CreateDraft.of(doc)
     assertEquals(doc.kind, draft.kind)
-    assertEquals(doc.customer, draft.customer)
+    assertEquals("the client as saved, the number as he would type it", doc.customer.copy(phone = "(301) 555-0100"), draft.customer)
+    assertEquals("a client with no number stays without one", "", CreateDraft.of(Sample.detailNoContact.doc).customer.phone)
     assertEquals(listOf("Pintura de sala y comedor, dos manos", "Materiales"), draft.lines.map { it.description })
     assertEquals("prices as he would type them", listOf("1230", "120"), draft.lines.map { it.price })
     assertEquals(listOf("1", "1"), draft.lines.map { it.quantity })

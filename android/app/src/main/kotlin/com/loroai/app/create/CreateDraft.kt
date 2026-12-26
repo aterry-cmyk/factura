@@ -120,7 +120,8 @@ data class CreateDraft(
       val days = if (issued != null && due != null) java.time.temporal.ChronoUnit.DAYS.between(issued, due).toInt() else 0
       return CreateDraft(
         kind = doc.kind,
-        customer = doc.customer,
+        // The number as he would type it, not as the server stores it ("+13015550100").
+        customer = doc.customer.copy(phone = if (doc.customer.phone.isEmpty()) "" else com.loroai.app.data.Phone.pretty(doc.customer.phone)),
         lines = doc.items.map { item ->
           Line(
             description = item.description,
