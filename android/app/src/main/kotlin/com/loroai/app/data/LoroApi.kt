@@ -267,6 +267,13 @@ class LoroApi(
 
   override suspend fun clients(): List<ClientCard> = get(ClientsReply.serializer(), "api/app/clients").clients
 
+  override suspend fun logo(): ByteArray? = try {
+    raw("GET", "api/settings/logo").takeIf { it.isNotEmpty() }
+  } catch (e: ApiError) {
+    // No logo saved: the server says so with a 404.
+    if (e.status == 404) null else throw e
+  }
+
   // MARK: His own price list
 
   override suspend fun myPrices(): MyPrices = get(MyPrices.serializer(), "api/my-prices")

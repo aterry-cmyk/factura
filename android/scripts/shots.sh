@@ -18,7 +18,7 @@ adb shell settings put global hide_error_dialogs 1 || true
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true
 
-SCREENS="door phone code signin signup-name signup-plan signup-last setup-business setup-place setup-pay setup-voice setup-prices home main-review review review-terms questions thinking prices support documents estimates document clients chat more voice-listening voice-speaking main-voice system"
+SCREENS="door phone code signin signup-name signup-plan signup-last setup-business setup-place setup-pay setup-voice setup-prices home main-review review review-terms questions thinking prices support paper paper-paid paper-long paper-end paper-long-end documents estimates document clients chat more voice-listening voice-speaking main-voice system"
 
 shoot() { # tag, list of screens
   local tag="$1"; shift
@@ -39,7 +39,7 @@ shoot() { # tag, list of screens
 shoot phone $SCREENS
 # The phone's own dark mode.
 adb shell cmd uimode night yes
-shoot dark door home review document more voice-speaking system
+shoot dark door home review document paper more voice-speaking system
 adb shell cmd uimode night no
 
 # A small phone: 320 x 568 dp, the smallest the design promises.
