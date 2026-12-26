@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { pdfSafe, renderPdf } from "@/lib/pdf";
+import { monogram, pdfSafe, renderPdf } from "@/lib/pdf";
 import { sampleDoc } from "./fixtures";
 
 // 1×1 PNG
@@ -35,5 +35,38 @@ describe("pdf", () => {
     const bytes = await renderPdf(sampleDoc({ items, lang: "en", status: "paid" }), { logo: { bytes: Buffer.from("nope"), type: "image/png" }, today: "2026-12-01" });
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBeGreaterThan(2);
+  });
+
+  it("gives a business with no logo its initials", () => {
+    expect(monogram("Pintura Hernández LLC")).toBe("PH");
+    expect(monogram("Robert")).toBe("RO");
+    expect(monogram("  ")).toBe("");
+    expect(monogram("🎨 Ñandú & Co.")).toBe("ÑC");
+  });
+
+  it("puts a link a phone can tap on an invoice still to pay, and none once it is paid", async () => {
+    const before = process.env.APP_URL;
+    process.env.APP_URL = "https://loro.example";
+    try {
+      const links = async (over: Parameters<typeof sampleDoc>[0]) => {
+        const pdf = await PDFDocument.load(await renderPdf(sampleDoc(over), { logo: null, today: "2026-10-01" }));
+        return (pdf.getPage(0).node.Annots()?.asArray() ?? []).map((a) => String(pdf.context.lookup(a)));
+      };
+      const open = await links({});
+      expect(open).toHaveLength(1);
+      expect(open[0]).toContain("https://loro.example/i/abcdefghijklmnopqrstuvwx#pagar");
+      expect(await links({ status: "paid" })).toHaveLength(0);
+      expect(await links({ kind: "estimate" })).toHaveLength(0);
+    } finally {
+      if (before === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = before;
+    }
+  });
+
+  it("keeps an everyday invoice on one page, late charge, notes and all", async () => {
+    const detail = "Preparación de superficies, resane de grietas y aplicación de dos manos de pintura acrílica en paredes y techo.";
+    const items = Array.from({ length: 4 }, (_, i) => ({ description: `Trabajo ${i + 1}`, detail, quantity: 1, unitPriceCents: 50000, source: "said" as const }));
+    const bytes = await renderPdf(sampleDoc({ items, dueDate: "2026-09-01" }), { logo: { bytes: PNG, type: "image/png" }, today: "2026-12-25" });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
   });
 });
