@@ -81,6 +81,8 @@ interface LoroService {
   suspend fun convert(id: String): String
   suspend fun pdf(id: String): ByteArray
   suspend fun clients(): List<ClientCard>
+  /** The business's logo as the server keeps it (PNG or JPG bytes); null when it has none. */
+  suspend fun logo(): ByteArray? = null
 
   // His own price list. A stand-in that doesn't do price lists says so.
   suspend fun myPrices(): MyPrices = throw ApiError("setup", 501)

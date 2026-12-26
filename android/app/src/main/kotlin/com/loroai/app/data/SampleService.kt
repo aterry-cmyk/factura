@@ -179,6 +179,52 @@ object Sample {
     publicUrl = "https://factura-eight.vercel.app/i/sampletoken", whatsappShare = "https://wa.me/13015550100", emailReady = true, smsReady = true, whatsappLoro = false,
     projectId = null, amountDueCents = 135_000, lateFeeCents = 0,
   )
+  /** The same invoice five days late: a late charge on top, and the terms that say so. */
+  val detailLate = detail.copy(
+    doc = doc.copy(
+      lateFee = LateFee.Flat(amountCents = 2_500, graceDays = 5), state = "MD", taxRate = 6.0, subtotalCents = 135_000, taxCents = 8_100, totalCents = 143_100,
+      notes = "Garantía de 1 año en mano de obra.",
+    ),
+    lateFeeCents = 2_500, amountDueCents = 145_600,
+  )
+
+  /** Paid, in English, from a business with a one-word name. */
+  val detailPaid = detail.copy(
+    doc = doc.copy(
+      status = DocStatus.PAID, lang = Lang.EN, number = "F-0010", paidAt = "2026-12-22T18:20:00Z", paidVia = "zelle",
+      business = business.copy(name = "Hernandez", ownerName = "", address = "", email = "", website = ""),
+      customer = Customer(name = "Carlos Gómez", phone = "+13015550144"), notes = "",
+    ),
+  )
+
+  /** An estimate where everything is long: the names, the lines, the amounts. */
+  val detailLong = detail.copy(
+    doc = doc.copy(
+      kind = DocKind.ESTIMATE, number = "P-0107", status = DocStatus.SENT,
+      business = Business(
+        name = "Hernández Pintura, Remodelación y Acabados Finos de Maryland LLC", ownerName = "José Guadalupe Hernández Martínez",
+        address = "12000 Old Georgetown Road, Suite 1450, North Bethesda, MD 20852", phone = "+13015550199",
+        email = "presupuestos@hernandezpinturayremodelacion.example", website = "hernandezpinturayremodelacion.example",
+      ),
+      customer = Customer(name = "María Fernanda de los Ángeles Gutiérrez Villanueva", company = "Restaurante y Cantina La Esquina del Sabor, Inc.", email = "mariafernanda.gutierrez.villanueva@laesquinadelsabor.example", phone = "+17035550142"),
+      items = listOf(
+        LineItem(
+          "Remodelación completa de cocina comercial con campana, pisos antiderrapantes y acabados", 1.0, 98_765_400, PriceSource.SAID,
+          detail = "Demolición, instalación eléctrica y de plomería, pisos epóxicos antiderrapantes, paredes de acero inoxidable, campana de extracción y pintura de todo el local.",
+        ),
+        LineItem("Pintura exterior del edificio", 12_500.0, 475, PriceSource.TYPED),
+        LineItem("Materiales", 1.0, 12_345_678, PriceSource.TYPED),
+      ),
+      state = "MD", taxRate = 6.0, subtotalCents = 117_048_578, taxCents = 7_022_915, totalCents = 124_071_493,
+      dueDate = "2027-01-31", notes = "Garantía de 1 año en mano de obra. El precio incluye limpieza final y retiro de escombros.",
+      paymentMethods = PaymentMethods(
+        zelle = PaymentMethods.Handle(true, "3015550199"),
+        check = PaymentMethods.Check(true, "Hernández Pintura, Remodelación y Acabados Finos de Maryland LLC"),
+        cash = PaymentMethods.Cash(true),
+      ),
+    ),
+    amountDueCents = 124_071_493,
+  )
   val clients = listOf(
     ClientCard(id = "c1", name = "Ana López", phone = "+13015550100", projects = 1, documents = 2, owedCents = 0, paidCents = 250_000),
     ClientCard(id = "c2", name = "Juan Pérez", phone = "+13015550111", documents = 1, owedCents = 220_000),

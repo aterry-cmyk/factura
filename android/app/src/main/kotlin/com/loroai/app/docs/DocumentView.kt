@@ -67,6 +67,10 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
   val now = remember(detail) { Instant.now() }
 
   LaunchedEffect(Unit) { model.load() }
+  // The business's logo for the sheet, when it has one; its initials stand in until (or unless) it arrives.
+  LaunchedEffect(model) { model.loadLogo() }
+  val logoBytes = model.logo
+  val logo = remember(logoBytes) { logoBytes?.let { decodeLogo(it) } }
   // Good news says its piece and leaves; a problem stays until the next thing is tried.
   LaunchedEffect(model.notice) {
     val n = model.notice
@@ -221,7 +225,7 @@ fun DocumentView(model: DocumentModel, onBack: () -> Unit, onOpen: (String) -> U
               if (detail.doc.kind == DocKind.ESTIMATE && detail.doc.status == DocStatus.ACCEPTED) {
                 ProjectOffer(detail, w, onOpenWeb)
               }
-              DocPaper(detail)
+              DocPaper(detail, logo = logo)
               val strong = plan.strong
               if (strong != null) {
                 LoroButton(
@@ -460,131 +464,6 @@ internal fun DocHero(detail: DocDetail, w: Words, now: Instant, modifier: Modifi
         LoroText(seen, TypeStyle.Caption, if (opened) Palette.onForest else Palette.onForestMuted, modifier = Modifier.weight(1f))
       }
     }
-  }
-}
-
-// MARK: The document itself
-
-/** The invoice or estimate as a clean sheet, worded in the document's own language like the PDF. */
-@Composable
-internal fun DocPaper(detail: DocDetail, modifier: Modifier = Modifier) {
-  val doc = detail.doc
-  val lang = doc.lang
-  val w = Words(lang)
-  val invoice = doc.kind == DocKind.INVOICE
-
-  // The business as it signs the document: its name, then who and where on one quiet line.
-  // Each piece stays whole (a phone number never breaks in two): lines break at the dots.
-  val under = (listOf(doc.business.ownerName) + DocsLogic.businessLines(doc.business))
-    .filter { it.isNotEmpty() }
-    .joinToString(" · ") { if (it.contains("@") || it.length > 24) it else it.replace(" ", "\u00A0") }
-
-  val extras = ArrayList<Pair<String, List<String>>>()
-  val pay = DocsLogic.paymentLines(doc.paymentMethods, lang)
-  if (pay.isNotEmpty()) extras.add(w("Cómo pagar", "How to pay") to pay)
-  val terms = DocsLogic.lateFeeTerms(doc.lateFee, doc.kind, lang)
-  if (terms.isNotEmpty()) extras.add(w("Recargo por pago tardío", "Late fee") to listOf(terms))
-  val notes = doc.notes.trim()
-  if (notes.isNotEmpty()) extras.add(w("Notas", "Notes") to listOf(notes))
-
-  val late = if (invoice && doc.status != DocStatus.PAID && doc.status != DocStatus.VOID) detail.lateFeeCents else 0
-
-  Card(modifier = modifier, padding = 0.dp) {
-    // Who it is from
-    Column(Modifier.fillMaxWidth().padding(Space.card), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-      LoroText((if (invoice) w("Factura", "Invoice") else w("Estimado", "Estimate")).uppercase(), TypeStyle.Caption, Palette.muted, weight = FontWeight.Bold)
-      LoroText(if (doc.business.name.isEmpty()) w("Tu negocio", "Your business") else doc.business.name, TypeStyle.Heading)
-      if (under.isNotEmpty()) LoroText(under, TypeStyle.Caption, Palette.muted)
-    }
-    Rule()
-    // Who it is for, and its dates
-    Column(Modifier.fillMaxWidth().padding(Space.card), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        LoroText(w("Para", "Bill to"), TypeStyle.Caption, Palette.muted, weight = FontWeight.SemiBold)
-        LoroText(doc.customer.name, TypeStyle.BodyStrong)
-        if (doc.customer.company.isNotEmpty()) LoroText(doc.customer.company, TypeStyle.Support)
-        if (doc.customer.email.isNotEmpty()) LoroText(doc.customer.email, TypeStyle.Caption, Palette.muted, maxLines = 1)
-        if (doc.customer.phone.isNotEmpty()) LoroText(Phone.pretty(doc.customer.phone), TypeStyle.Caption, Palette.muted)
-      }
-      Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-        PairRow(w("Número", "Number"), doc.number)
-        PairRow(w("Fecha", "Date"), Dates.long(doc.issueDate, lang))
-        PairRow(if (invoice) w("Vence", "Due") else w("Válido hasta", "Valid until"), Dates.long(doc.dueDate, lang))
-      }
-    }
-    Rule()
-    // The lines
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.card, vertical = Space.xs)) {
-      doc.items.forEachIndexed { index, item ->
-        if (index > 0) Rule(color = Palette.line.copy(alpha = 0.5f))
-        val about = item.detail
-        val hasDetail = about != null && about.isNotEmpty()
-        // The description gets the whole width; the sum sits under it, beside how it was worked out.
-        Column(Modifier.fillMaxWidth().padding(vertical = Space.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          LoroText(item.description, if (hasDetail) TypeStyle.BodyStrong else TypeStyle.Body)
-          if (about != null && about.isNotEmpty()) LoroText(about, TypeStyle.Support, Palette.muted)
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            LoroText(
-              DocsLogic.quantityLine(item.quantity, item.unitPriceCents, lang), TypeStyle.Caption, Palette.muted,
-              modifier = Modifier.weight(1f), maxLines = 1, shrink = true,
-            )
-            LoroText(Money.format(item.totalCents, lang), TypeStyle.BodyStrong, maxLines = 1)
-          }
-        }
-      }
-    }
-    Rule()
-    // The sums
-    Column(Modifier.fillMaxWidth().padding(Space.card), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-      AmountRow(w("Subtotal", "Subtotal"), doc.subtotalCents, lang)
-      if (doc.taxCents > 0) AmountRow(DocsLogic.taxLabel(doc.taxRate, doc.state, lang), doc.taxCents, lang)
-      if (late > 0) {
-        AmountRow(w("Total", "Total"), doc.totalCents, lang)
-        AmountRow(w("Recargo por pago tardío (hoy)", "Late fee (today)"), late, lang, Palette.bad)
-        BigRow(w("Total a pagar", "Amount due"), detail.amountDueCents, lang)
-      } else {
-        BigRow(w("Total", "Total"), doc.totalCents, lang)
-      }
-    }
-    if (extras.isNotEmpty()) {
-      Rule()
-      Column(Modifier.fillMaxWidth().padding(Space.card), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        for (extra in extras) {
-          Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-            LoroText(extra.first, TypeStyle.Caption, Palette.muted, weight = FontWeight.SemiBold)
-            for (line in extra.second) LoroText(line, TypeStyle.Support)
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun PairRow(label: String, value: String) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-    LoroText(label, TypeStyle.Support, Palette.muted, modifier = Modifier.weight(1f), maxLines = 1)
-    LoroText(value, TypeStyle.Support, maxLines = 1)
-  }
-}
-
-@Composable
-private fun AmountRow(label: String, cents: Int, lang: Lang, color: Color = Palette.ink) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-    LoroText(label, TypeStyle.Support, Palette.muted, modifier = Modifier.weight(1f))
-    LoroText(Money.format(cents, lang), TypeStyle.Support, color, maxLines = 1)
-  }
-}
-
-/**
- * The number that matters, big. On a narrow phone with a long amount it goes under its label
- * rather than shrinking.
- */
-@Composable
-private fun BigRow(label: String, cents: Int, lang: Lang) {
-  SplitRow(Modifier.fillMaxWidth().padding(top = Space.xxs).semantics(mergeDescendants = true) {}) {
-    LoroText(label, TypeStyle.BodyStrong, maxLines = 1)
-    LoroText(Money.format(cents, lang), TypeStyle.Figure, maxLines = 1)
   }
 }
 

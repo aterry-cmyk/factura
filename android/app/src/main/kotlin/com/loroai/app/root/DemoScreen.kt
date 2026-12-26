@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import com.loroai.app.create.CreateDraft
 import com.loroai.app.create.CreateFlow
 import com.loroai.app.create.CreateOutcome
@@ -121,6 +122,10 @@ fun DemoScreen(name: String, app: AppModel) {
       val model = remember { DocumentModel(id = Sample.detail.doc.id, service = service, lang = lang, explain = explain, detail = Sample.detail) }
       DocumentView(model = model, onBack = {}, onOpen = {}, onOpenWeb = {})
     }
+    // The sheet alone, top to bottom, in its different states.
+    "paper" -> DemoPaper(Sample.detailLate, logo = true)
+    "paper-paid" -> DemoPaper(Sample.detailPaid)
+    "paper-long" -> DemoPaper(Sample.detailLong)
     "clients" -> {
       val model = remember { ClientsModel(service = service, lang = lang, explain = explain, clients = Sample.clients) }
       ClientsView(model = model, onBack = {}, onOpenWeb = {}, onCreate = {})
@@ -207,4 +212,32 @@ fun SystemSheet() {
       StepProgress(step = 3, of = 8)
     }
   }
+}
+
+/** The document sheet by itself on the page, so a picture shows it from its title down. */
+@Composable
+private fun DemoPaper(detail: com.loroai.app.data.DocDetail, logo: Boolean = false) {
+  val mark = remember { if (logo) demoLogo() else null }
+  Screen {
+    Column(
+      modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen, vertical = Space.sm),
+    ) {
+      com.loroai.app.docs.DocPaper(detail, logo = mark)
+    }
+  }
+}
+
+/** A stand-in for a business's own logo: a wide navy plate with its name, drawn here. */
+private fun demoLogo(): androidx.compose.ui.graphics.ImageBitmap {
+  val bitmap = android.graphics.Bitmap.createBitmap(360, 180, android.graphics.Bitmap.Config.ARGB_8888)
+  val canvas = android.graphics.Canvas(bitmap)
+  val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+  paint.color = 0xFF1F3A5F.toInt()
+  canvas.drawRoundRect(0f, 0f, 360f, 180f, 28f, 28f, paint)
+  paint.color = 0xFFFFB81A.toInt()
+  paint.textSize = 52f
+  paint.isFakeBoldText = true
+  paint.textAlign = android.graphics.Paint.Align.CENTER
+  canvas.drawText("HERNÁNDEZ", 180f, 108f, paint)
+  return bitmap.asImageBitmap()
 }

@@ -23,6 +23,8 @@ class DocumentModel(
   showSend: Boolean = false,
   askShared: Boolean = false,
   notice: DocumentModel.Notice? = null,
+  /** The business has a logo on the server (`settings.hasLogo`): the sheet asks for it. */
+  private val hasLogo: Boolean = false,
 ) {
   /** What just happened, in words. */
   data class Notice(val kind: Kind, val text: String) {
@@ -85,6 +87,23 @@ class DocumentModel(
   suspend fun retry() {
     phase = LoadPhase.Loading
     load()
+  }
+
+  /** The logo's bytes (PNG or JPG) for the sheet; null until they arrive, or when there is none. */
+  var logo by mutableStateOf<ByteArray?>(null)
+    private set
+
+  /**
+   * Fetches the business's logo once. A business without one is never asked for it, and a logo
+   * that doesn't come is no error: the sheet shows the business's initials instead.
+   */
+  suspend fun loadLogo() {
+    if (!hasLogo || logo != null) return
+    try {
+      logo = service.logo()
+    } catch (_: ApiError) {
+      // The initials stand in.
+    }
   }
 
   // MARK: Doing

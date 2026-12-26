@@ -252,7 +252,7 @@ fun MainView(app: AppModel, autoOpen: String? = null) {
           ) {
             when (val route = top.second) {
               is Route.Document -> {
-                val model = remember(route.id) { DocumentModel(id = route.id, service = app.service, lang = lang, explain = explain) }
+                val model = remember(route.id) { DocumentModel(id = route.id, service = app.service, lang = lang, explain = explain, hasLogo = app.me?.settings?.hasLogo == true) }
                 DocumentView(model = model, onBack = { back() }, onOpen = { push(Route.Document(it)) }, onOpenWeb = { push(Route.Web(it)) })
               }
               Route.Clients -> ClientsView(model = clients, onBack = { back() }, onOpenWeb = { push(Route.Web(it)) }, onCreate = {
