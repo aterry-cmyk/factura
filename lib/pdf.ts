@@ -2,7 +2,7 @@ import { PDFDocument, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage,
 import { dict } from "./i18n";
 import { amountDueCents, formatMoney, lateFeeCents, lineTotalCents } from "./money";
 import type { Doc } from "./types";
-import { businessLines, docTitle, lateFeeTerms, paymentLines, publicUrl } from "./document-text";
+import { businessLines, docTitle, lateFeeTerms, monogram as initials, paymentLines, publicUrl, shortDate } from "./document-text";
 import { displayPhone } from "./validate";
 
 // The standard PDF fonts only know Windows-1252. Spanish (á é í ó ú ñ ü ¿ ¡) is all in it;
@@ -88,17 +88,9 @@ function wrapAtCommas(text: string, font: PDFFont, size: number, width: number):
   return lines.flatMap((l) => wrap(l, font, size, width));
 }
 
-/** "16 oct 2026" / "Oct 16, 2026": the short date for tight places. */
-function shortDate(iso: string, lang: Doc["lang"]): string {
-  return new Intl.DateTimeFormat(lang === "es" ? "es-US" : "en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })
-    .format(new Date(`${iso}T00:00:00Z`));
-}
-
-/** Two letters for a business with no logo: "Pintura Hernández LLC" → "PH". */
+/** The initials tile's letters, kept to what the PDF's font can draw. */
 export function monogram(name: string): string {
-  const words = name.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "").slice(0, 2);
-  return pdfSafe(letters.toUpperCase()).replace(/\?/g, "");
+  return pdfSafe(initials(name)).replace(/\?/g, "");
 }
 
 export async function renderPdf(

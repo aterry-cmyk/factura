@@ -371,6 +371,12 @@ public enum DocsLogic {
     return letters.isEmpty ? "?" : letters
   }
 
+  /// Whether these names can stand in half an invoice sheet on the narrowest phone without a word
+  /// being broken in two: no word longer than twelve letters ("Construcciones" is fourteen).
+  public static func namesFitSideBySide(_ names: [String]) -> Bool {
+    !names.contains { $0.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "-" }).contains { $0.count > 12 } }
+  }
+
   public static func firstName(_ name: String) -> String {
     name.split(separator: " ").first.map(String.init) ?? ""
   }

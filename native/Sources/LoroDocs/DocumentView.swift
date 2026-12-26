@@ -360,140 +360,229 @@ struct DocHero: View {
 
 // MARK: The document itself
 
-/// The invoice or estimate as a clean sheet, worded in the document's own language like the PDF.
+/// The sheet's own colours. It is paper: white with dark ink in light and dark mode alike, and one
+/// colour (Loro's ink green), the same as the PDF the client gets (lib/pdf.ts on the server).
+enum Sheet {
+  static let paper = Color(hex: 0xFFFFFF)
+  static let ink = Color(hex: 0x1A1F24)
+  static let muted = Color(hex: 0x667085)
+  static let rule = Color(hex: 0xE3E7EC)
+  static let soft = Color(hex: 0xF3F5F7)
+  static let accent = Color(hex: 0x14261D)
+  static let onAccent = Color(hex: 0xFFFFFF)
+  static let onAccentSoft = Color(hex: 0xB9C9BF)
+  static let hairline = Color(hex: 0x3A5145)
+  static let good = Color(hex: 0x087A14)
+  static let goodSoft = Color(hex: 0xE6F5E4)
+  static let bad = Color(hex: 0xB3261E)
+  static let badSoft = Color(hex: 0xFDECEA)
+}
+
+/// The invoice or estimate as the client's sheet: title and number, who it is from and for, the
+/// card with the amount, the lines, the totals, and how to pay. Worded in the document's language.
 struct DocPaper: View {
   let detail: DocDetail
   private var doc: Doc { detail.doc }
   private var w: Words { Words(doc.lang) }
   private var lang: Lang { doc.lang }
+  private var paid: Bool { doc.status == .paid }
+  private var late: Int { doc.kind == .invoice && !paid && doc.status != .void ? detail.lateFeeCents : 0 }
+  private var dueCents: Int { late > 0 ? detail.amountDueCents : doc.totalCents }
+  private var dueLabel: String { doc.kind == .invoice && !paid ? w("Total a pagar", "Amount due") : w("Total", "Total") }
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    Card(padding: 0) {
-      VStack(alignment: .leading, spacing: 0) {
-        head.padding(Space.card)
-        rule
-        parties.padding(Space.card)
-        rule
-        lines.padding(.horizontal, Space.card).padding(.vertical, Space.xs)
-        rule
-        totals.padding(Space.card)
-        if !extras.isEmpty {
-          rule
-          VStack(alignment: .leading, spacing: Space.md) {
-            ForEach(extras, id: \.title) { e in
-              VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(e.title).loroText(.caption, color: Palette.muted).fontWeight(.semibold)
-                ForEach(e.lines, id: \.self) { line in
-                  Text(line).loroText(.support).fixedSize(horizontal: false, vertical: true)
-                }
-              }
+    let shape = RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+    return VStack(alignment: .leading, spacing: 0) {
+      Rectangle().fill(Sheet.accent).frame(height: 6)
+      VStack(alignment: .leading, spacing: Space.lg) {
+        top
+        Rectangle().fill(Sheet.rule).frame(height: 1)
+        parties
+        amountCard
+        lines
+        totals
+        ForEach(extras, id: \.title) { e in
+          VStack(alignment: .leading, spacing: Space.xxs) {
+            label(e.title)
+            ForEach(e.lines, id: \.self) { line in
+              Text(line).loroText(.support, color: Sheet.ink).fixedSize(horizontal: false, vertical: true)
             }
           }
-          .padding(Space.card)
           .frame(maxWidth: .infinity, alignment: .leading)
         }
+        Text(w("¡Gracias por su preferencia!", "Thank you for your business!"))
+          .loroText(.bodyStrong, color: Sheet.accent).fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(Space.lg)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Sheet.paper)
+    .clipShape(shape)
+    .overlay(shape.strokeBorder(Palette.line.opacity(0.7), lineWidth: 1))
+    .elevation(.card)
+  }
+
+  /// A small label in capitals: "DE", "PARA", "CÓMO PAGAR".
+  private func label(_ text: String, color: Color = Sheet.muted) -> some View {
+    Text(text.uppercased()).loroText(.caption, color: color).fontWeight(.bold).tracking(0.8)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var top: some View {
+    let letters = DocsLogic.initials(doc.business.name)
+    return HStack(alignment: .top, spacing: Space.sm) {
+      VStack(alignment: .leading, spacing: Space.xxs) {
+        Text(doc.kind == .invoice ? w("Factura", "Invoice") : w("Estimado", "Estimate"))
+          .loroText(.display, color: Sheet.ink).lineLimit(1).minimumScaleFactor(0.7)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Space.xs) { number; tag }
+          VStack(alignment: .leading, spacing: Space.xxs) { number; tag }
+        }
+      }
+      Spacer(minLength: Space.xs)
+      if letters != "?" {
+        Text(letters).loroText(.heading, color: Sheet.onAccent).lineLimit(1)
+          .frame(width: 56, height: 56)
+          .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Sheet.accent))
+          .accessibilityHidden(true)
       }
     }
   }
 
-  private var rule: some View { Rectangle().fill(Palette.line.opacity(0.7)).frame(height: 1) }
+  private var number: some View {
+    Text("\(w("Número", "Number")) \(doc.number)").loroText(.support, color: Sheet.muted).lineLimit(1)
+  }
 
-  private var head: some View {
-    // The business as it signs the document: its name, then who and where on one quiet line.
-    // Each piece stays whole (a phone number never breaks in two): lines break at the dots.
-    let under = ([doc.business.ownerName] + DocsLogic.businessLines(doc.business)).filter { !$0.isEmpty }
-      .map { $0.contains("@") || $0.count > 24 ? $0 : $0.replacingOccurrences(of: " ", with: "\u{00A0}") }
-      .joined(separator: " · ")
-    return VStack(alignment: .leading, spacing: Space.xxs) {
-      Text((doc.kind == .invoice ? w("Factura", "Invoice") : w("Estimado", "Estimate")).uppercased())
-        .loroText(.caption, color: Palette.muted).fontWeight(.bold).tracking(1)
-      Text(doc.business.name.isEmpty ? w("Tu negocio", "Your business") : doc.business.name)
-        .loroText(.heading).fixedSize(horizontal: false, vertical: true)
-      if !under.isEmpty {
-        Text(under).loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
-      }
+  @ViewBuilder private var tag: some View {
+    if paid || doc.status == .void {
+      Text((paid ? w("Pagada", "Paid") : w("Anulada", "Void")).uppercased())
+        .loroText(.caption, color: paid ? Sheet.good : Sheet.bad).fontWeight(.bold).tracking(0.6).lineLimit(1).fixedSize()
+        .padding(.horizontal, Space.xs).padding(.vertical, 3)
+        .background(Capsule().fill(paid ? Sheet.goodSoft : Sheet.badSoft))
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var parties: some View {
-    VStack(alignment: .leading, spacing: Space.sm) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(w("Para", "Bill to")).loroText(.caption, color: Palette.muted).fontWeight(.semibold)
-        Text(doc.customer.name).loroText(.bodyStrong).fixedSize(horizontal: false, vertical: true)
-        if !doc.customer.company.isEmpty { Text(doc.customer.company).loroText(.support).fixedSize(horizontal: false, vertical: true) }
-        if !doc.customer.email.isEmpty { Text(doc.customer.email).loroText(.caption, color: Palette.muted).lineLimit(1).truncationMode(.middle) }
-        if !doc.customer.phone.isEmpty { Text(Phone.pretty(doc.customer.phone)).loroText(.caption, color: Palette.muted) }
+    let from = ([doc.business.ownerName] + DocsLogic.businessLines(doc.business)).filter { !$0.isEmpty }
+    var to: [String] = []
+    if !doc.customer.email.isEmpty { to.append(doc.customer.email) }
+    if !doc.customer.phone.isEmpty { to.append(Phone.pretty(doc.customer.phone)) }
+    let business = doc.business.name.isEmpty ? w("Tu negocio", "Your business") : doc.business.name
+    let de = party(w("De", "From"), business, strong: "", lines: from)
+    let para = party(w("Para", "Bill to"), doc.customer.name, strong: doc.customer.company, lines: to)
+    // Side by side like the PDF when the names can stand in half the sheet; one under the other
+    // when a long word would be broken in two, or the text is set very large.
+    return Group {
+      if DocsLogic.namesFitSideBySide([business, doc.customer.name]) && !typeSize.isAccessibilitySize {
+        HStack(alignment: .top, spacing: Space.md) { de; para }
+      } else {
+        VStack(alignment: .leading, spacing: Space.md) { de; para }
       }
-      VStack(spacing: Space.xxs) {
-        pair(w("Número", "Number"), doc.number)
-        pair(w("Fecha", "Date"), Dates.long(doc.issueDate, lang: lang))
-        pair(doc.kind == .invoice ? w("Vence", "Due") : w("Válido hasta", "Valid until"), Dates.long(doc.dueDate, lang: lang))
+    }
+  }
+
+  private func party(_ heading: String, _ name: String, strong: String, lines: [String]) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      label(heading).padding(.bottom, 2)
+      Text(name).loroText(.bodyStrong, color: Sheet.ink).fixedSize(horizontal: false, vertical: true)
+      if !strong.isEmpty { Text(strong).loroText(.caption, color: Sheet.ink).fixedSize(horizontal: false, vertical: true) }
+      ForEach(lines, id: \.self) { line in
+        // An email or a web address stays on one line (shortened in the middle if it must be)
+        // rather than breaking after "…hernandez.co".
+        if line.contains(" ") {
+          Text(line).loroText(.caption, color: Sheet.muted).fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text(line).loroText(.caption, color: Sheet.muted).lineLimit(1).truncationMode(.middle)
+        }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  private func pair(_ label: String, _ value: String) -> some View {
+  private var amountCard: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      label(paid ? w("Pagada", "Paid") : dueLabel, color: Sheet.onAccentSoft)
+      Text(Money.format(dueCents, lang: lang)).loroText(.display, color: Sheet.onAccent).lineLimit(1).minimumScaleFactor(0.5)
+      Rectangle().fill(Sheet.hairline).frame(height: 1).padding(.vertical, 2)
+      cardRow(w("Fecha", "Date"), Dates.shortWithYear(doc.issueDate, lang: lang))
+      cardRow(doc.kind == .invoice ? w("Vence", "Due") : w("Válido hasta", "Valid until"), Dates.shortWithYear(doc.dueDate, lang: lang))
+    }
+    .padding(Space.md)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Sheet.accent))
+    .accessibilityElement(children: .combine)
+  }
+
+  private func cardRow(_ name: String, _ value: String) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
-      Text(label).loroText(.support, color: Palette.muted).lineLimit(1)
+      Text(name).loroText(.caption, color: Sheet.onAccentSoft).lineLimit(1)
       Spacer(minLength: Space.xs)
-      Text(value).loroText(.support).lineLimit(1).minimumScaleFactor(0.8)
+      Text(value).loroText(.caption, color: Sheet.onAccent).fontWeight(.bold).lineLimit(1).fixedSize().layoutPriority(1)
     }
   }
 
   private var lines: some View {
     VStack(spacing: 0) {
-      ForEach(Array(doc.items.enumerated()), id: \.offset) { index, item in
-        if index > 0 { Rectangle().fill(Palette.line.opacity(0.5)).frame(height: 1) }
-        // The description gets the whole width; the sum sits under it, beside how it was worked out.
-        VStack(alignment: .leading, spacing: 2) {
-          Text(item.description).loroText(item.detail?.isEmpty == false ? .bodyStrong : .body).fixedSize(horizontal: false, vertical: true)
+      HStack(spacing: Space.sm) {
+        label(w("Descripción", "Description"))
+        Spacer(minLength: Space.xs)
+        label(w("Importe", "Amount"))
+      }
+      .padding(.horizontal, Space.sm).padding(.vertical, Space.xs)
+      .background(RoundedRectangle(cornerRadius: Space.xs, style: .continuous).fill(Sheet.soft))
+      ForEach(Array(doc.items.enumerated()), id: \.offset) { _, item in
+        // The words get the whole width (a long description never ends up in a sliver beside a
+        // long amount); the sum sits under them, beside how it was worked out ("2 × $175.00").
+        VStack(alignment: .leading, spacing: 3) {
+          Text(item.description).loroText(item.detail?.isEmpty == false ? .bodyStrong : .body, color: Sheet.ink)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if let detail = item.detail, !detail.isEmpty {
-            Text(detail).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+          if let more = item.detail, !more.isEmpty {
+            Text(more).loroText(.caption, color: Sheet.muted).fixedSize(horizontal: false, vertical: true)
               .frame(maxWidth: .infinity, alignment: .leading)
           }
           HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
             Text(DocsLogic.quantityLine(quantity: item.quantity, unitPriceCents: item.unitPriceCents, lang: lang))
-              .loroText(.caption, color: Palette.muted).lineLimit(1).minimumScaleFactor(0.7)
+              .loroText(.caption, color: Sheet.muted).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: Space.xs)
-            Text(Money.format(item.totalCents, lang: lang)).loroText(.bodyStrong).lineLimit(1).fixedSize().layoutPriority(1)
+            Text(Money.format(item.totalCents, lang: lang)).loroText(.bodyStrong, color: Sheet.ink).lineLimit(1).fixedSize().layoutPriority(1)
           }
         }
-        .padding(.vertical, Space.sm)
+        .padding(.horizontal, Space.sm).padding(.vertical, Space.sm)
+        Rectangle().fill(Sheet.rule).frame(height: 1)
       }
     }
   }
 
   private var totals: some View {
-    let late = doc.kind == .invoice && doc.status != .paid && doc.status != .void ? detail.lateFeeCents : 0
-    return VStack(spacing: Space.xs) {
+    VStack(spacing: Space.xs) {
       amount(w("Subtotal", "Subtotal"), doc.subtotalCents)
       if doc.taxCents > 0 { amount(DocsLogic.taxLabel(rate: doc.taxRate, state: doc.state, lang: lang), doc.taxCents) }
       if late > 0 {
-        amount(w("Total", "Total"), doc.totalCents)
-        amount(w("Recargo por pago tardío (hoy)", "Late fee (today)"), late, color: Palette.bad)
-        big(w("Total a pagar", "Amount due"), detail.amountDueCents)
-      } else {
-        big(w("Total", "Total"), doc.totalCents)
+        amount(w("Total", "Total"), doc.totalCents, strong: true)
+        amount(w("Recargo por pago tardío (hoy)", "Late fee (today)"), late)
       }
+      band(dueLabel, dueCents)
     }
   }
 
-  private func amount(_ label: String, _ cents: Int, color: Color = Palette.ink) -> some View {
+  private func amount(_ name: String, _ cents: Int, strong: Bool = false) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
-      Text(label).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+      Text(name).loroText(.support, color: strong ? Sheet.ink : Sheet.muted).fontWeight(strong ? .bold : .regular)
+        .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: Space.xs)
-      Text(Money.format(cents, lang: lang)).loroText(.support, color: color).lineLimit(1).fixedSize().layoutPriority(1)
+      Text(Money.format(cents, lang: lang)).loroText(.support, color: Sheet.ink).fontWeight(strong ? .bold : .regular)
+        .lineLimit(1).fixedSize().layoutPriority(1)
     }
+    .padding(.horizontal, Space.sm)
   }
 
-  /// The number that matters, big. On a narrow phone with a long amount it goes under its label
-  /// rather than shrinking.
-  private func big(_ label: String, _ cents: Int) -> some View {
-    let figure = Text(Money.format(cents, lang: lang)).loroText(.figure).lineLimit(1).fixedSize()
-    let title = Text(label).loroText(.bodyStrong).lineLimit(1).fixedSize()
+  /// The number that matters, on the band. On a narrow phone with a long amount it goes under its
+  /// label rather than shrinking.
+  private func band(_ name: String, _ cents: Int) -> some View {
+    let figure = Text(Money.format(cents, lang: lang)).loroText(.heading, color: Sheet.onAccent).lineLimit(1).fixedSize()
+    let title = Text(name).loroText(.bodyStrong, color: Sheet.onAccent).lineLimit(1).fixedSize()
     return ViewThatFits(in: .horizontal) {
       HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
         title
@@ -505,6 +594,8 @@ struct DocPaper: View {
         figure
       }
     }
+    .padding(.horizontal, Space.sm).padding(.vertical, Space.xs + 2)
+    .background(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).fill(Sheet.accent))
     .padding(.top, Space.xxs)
     .accessibilityElement(children: .combine)
   }

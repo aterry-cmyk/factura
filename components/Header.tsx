@@ -22,7 +22,7 @@ const icon = {
   home: "M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z",
   docs: "M4 4h10l6 6v10a0 0 0 0 1 0 0H4z M14 4v6h6 M8 14h8 M8 17h5",
   dash: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2",
-  settings: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 1.7-1l2.3.9 2-3.4z",
+  settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0",
   admin: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M21 21l-4.3-4.3",
@@ -33,7 +33,9 @@ const icon = {
   house: "M4 11 12 4l8 7v9h-5v-6H9v6H4z",
   more: "M5 12h.01 M12 12h.01 M19 12h.01",
   chat: "M4 5.5h16v10H9l-5 4z",
-  estimate: "M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3",
+  // A receipt (torn bottom edge) for invoices, a clipboard for estimates: two shapes nobody mixes up.
+  invoice: "M6 3h12v18l-3-2-3 2-3-2-3 2z M9.5 8h5 M9.5 12h5",
+  estimate: "M9 3h6v3H9z M9 4.5H6V21h12V4.5h-3 M9 11h6 M9 15h4",
   burger: "M4 7h16 M4 12h16 M4 17h10",
   close: "M6 6l12 12 M18 6 6 18",
   plus: "M12 5v14 M5 12h14",
@@ -141,7 +143,7 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
   // everything else in the ☰ menu.
   const rail: { href: string; match: string; label: string; d: string }[] = [
     { href: "/", match: "/", label: es ? "Loro" : "Loro", d: icon.chat },
-    { href: "/documents?kind=invoice", match: "invoices", label: es ? "Facturas" : "Invoices", d: icon.docs },
+    { href: "/documents?kind=invoice", match: "invoices", label: es ? "Facturas" : "Invoices", d: icon.invoice },
     { href: "/documents?kind=estimate", match: "estimates", label: es ? "Estimados" : "Estimates", d: icon.estimate },
     { href: "/more", match: "/more", label: es ? "Ajustes" : "Settings", d: icon.settings },
   ];
@@ -220,7 +222,7 @@ export function Header({ lang, user }: { lang: Lang; user: HeaderUser }) {
       {!DEMO && <PushSetup />}
       <nav className="rail" aria-label={es ? "Secciones" : "Sections"}>
         {rail.map((r) => (
-          <Link key={r.match} href={r.href} aria-current={here(r.match)} aria-label={r.label} title={r.label} onClick={() => setPending(r.match)} data-tab={r.match}>
+          <Link key={r.match} href={r.href} aria-current={here(r.match)} aria-label={r.label} onClick={() => setPending(r.match)} data-tab={r.match}>
             <Icon d={r.d} />
           </Link>
         ))}

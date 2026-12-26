@@ -91,6 +91,11 @@ public enum Dates {
     guard let p = parts(iso) else { return iso }
     return lang == .es ? "\(p.d) \(monthsEs[p.m - 1].prefix(3))" : "\(monthsEn[p.m - 1].prefix(3)) \(p.d)"
   }
+  /// "7 ene 2027" / "Jan 7, 2027": the short date with its year, for the invoice sheet's card.
+  public static func shortWithYear(_ iso: String, lang: Lang) -> String {
+    guard let p = parts(iso) else { return iso }
+    return lang == .es ? "\(p.d) \(monthsEs[p.m - 1].prefix(3)) \(p.y)" : "\(monthsEn[p.m - 1].prefix(3)) \(p.d), \(p.y)"
+  }
   public static func day(_ iso: String) -> Date? {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")

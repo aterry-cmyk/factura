@@ -102,7 +102,9 @@ test("voice request → confirm the estimator's price → questions in Spanish �
   const customer = await page.context().browser()!.newContext();
   const cp = await customer.newPage();
   await cp.goto(link);
-  await expect(cp.getByTestId("doc").getByText("FACTURA")).toBeVisible();
+  await expect(cp.getByTestId("doc").getByRole("heading", { name: "Factura", exact: true })).toBeVisible();
+  // The sheet: who it is from, who it is for, and the card with what is owed.
+  await expect(cp.getByTestId("doc").locator(".doc-card")).toContainText("Total a pagar");
   const pdf = await cp.request.get(`${link}/pdf`);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
@@ -111,7 +113,7 @@ test("voice request → confirm the estimator's price → questions in Spanish �
   await page.reload();
   await page.getByRole("button", { name: "Marcar pagada" }).click();
   await expect(page.getByTestId("status")).toHaveText("Pagada");
-  await expect(page.getByTestId("doc").getByText("PAGADA")).toBeVisible();
+  await expect(page.getByTestId("doc-status")).toHaveText("Pagada");
 });
 
 test("an estimate remembers last time's answers and becomes an invoice", async ({ page }) => {

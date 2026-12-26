@@ -106,7 +106,7 @@ test("kitchen photo → what Loro sees → questions with examples → the look 
   await page.getByRole("button", { name: "Crear" }).click();
 
   await expect(page).toHaveURL(/\/documents\//);
-  await expect(page.getByRole("heading", { name: /Estimado/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Estimado P-/ })).toBeVisible();
   const doc = page.getByTestId("doc");
   await expect(doc.getByText("Cocina: Remodelación completa · mediana")).toBeVisible();
   await expect(doc.getByText(/Tiempo de trabajo estimado: 4 semanas–10 semanas/)).toBeVisible();

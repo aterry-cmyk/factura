@@ -46,6 +46,19 @@ export function formatDate(iso: string, lang: Doc["lang"]): string {
   }).format(new Date(`${iso}T00:00:00Z`));
 }
 
+/** "16 oct 2026" / "Oct 16, 2026": the short date for tight places (the amount card). */
+export function shortDate(iso: string, lang: Doc["lang"]): string {
+  return new Intl.DateTimeFormat(lang === "es" ? "es-US" : "en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })
+    .format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** Two letters for a business with no logo: "Pintura Hernández LLC" → "PH". */
+export function monogram(name: string): string {
+  const words = name.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "").slice(0, 2);
+  return letters.toUpperCase();
+}
+
 export function publicUrl(doc: Pick<Doc, "publicToken">, base: string): string {
   return `${base.replace(/\/$/, "")}/i/${doc.publicToken}`;
 }
