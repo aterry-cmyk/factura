@@ -126,6 +126,9 @@ fun DemoScreen(name: String, app: AppModel) {
     "paper" -> DemoPaper(Sample.detailLate, logo = true)
     "paper-paid" -> DemoPaper(Sample.detailPaid)
     "paper-long" -> DemoPaper(Sample.detailLong)
+    // The same sheets from their last line up: the sums, the band, how to pay, the thank-you.
+    "paper-end" -> DemoPaper(Sample.detailLate, logo = true, end = true)
+    "paper-long-end" -> DemoPaper(Sample.detailLong, end = true)
     "clients" -> {
       val model = remember { ClientsModel(service = service, lang = lang, explain = explain, clients = Sample.clients) }
       ClientsView(model = model, onBack = {}, onOpenWeb = {}, onCreate = {})
@@ -216,11 +219,12 @@ fun SystemSheet() {
 
 /** The document sheet by itself on the page, so a picture shows it from its title down. */
 @Composable
-private fun DemoPaper(detail: com.loroai.app.data.DocDetail, logo: Boolean = false) {
+private fun DemoPaper(detail: com.loroai.app.data.DocDetail, logo: Boolean = false, end: Boolean = false) {
   val mark = remember { if (logo) demoLogo() else null }
   Screen {
     Column(
-      modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.screen, vertical = Space.sm),
+      // A start past the end settles on the end, so the picture shows the bottom of the sheet.
+      modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState(initial = if (end) 1_000_000 else 0)).padding(horizontal = Space.screen, vertical = Space.sm),
     ) {
       com.loroai.app.docs.DocPaper(detail, logo = mark)
     }
