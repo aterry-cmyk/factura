@@ -1,6 +1,6 @@
 import { dict } from "./i18n";
 import { formatMoney } from "./money";
-import type { Doc } from "./types";
+import type { Doc, FollowUpKind } from "./types";
 import { displayPhone } from "./validate";
 
 /** The wording shared by the PDF, the customer's page, the email and the text message. */
@@ -63,9 +63,42 @@ export function publicUrl(doc: Pick<Doc, "publicToken">, base: string): string {
   return `${base.replace(/\/$/, "")}/i/${doc.publicToken}`;
 }
 
-/** The text message: short, one link. */
-export function smsBody(doc: Doc, base: string, opts: { reminder?: boolean; dueCents?: number } = {}): string {
+/**
+ * What a follow-up says, without the greeting or the link, starting in lower case so it can follow
+ * "Hola María: ". `dueCents` is what is owed today (late charge included), used once it's overdue.
+ */
+export function followUpLine(doc: Pick<Doc, "kind" | "lang" | "number" | "business" | "totalCents" | "dueDate">, kind: FollowUpKind, dueCents?: number): string {
   const es = doc.lang === "es";
+  const amount = formatMoney(kind === "overdue" || kind === "due" ? dueCents ?? doc.totalCents : doc.totalCents, doc.lang);
+  const what = doc.kind === "invoice" ? (es ? `la factura ${doc.number}` : `invoice ${doc.number}`) : es ? `el estimado ${doc.number}` : `estimate ${doc.number}`;
+  const of = es ? `${what} de ${doc.business.name} por ${amount}` : `${what} from ${doc.business.name} for ${amount}`;
+  const date = formatDate(doc.dueDate, doc.lang);
+  switch (kind) {
+    case "unopened": return es ? `aquí está ${of}.` : `here is ${of}.`;
+    case "due_soon": return es ? `${of} vence mañana.` : `${of} is due tomorrow.`;
+    case "due": return es ? `${of} vence hoy.` : `${of} is due today.`;
+    case "overdue": return es ? `${of} venció el ${date}.` : `${of} was due on ${date}.`;
+    case "expiring": return es ? `${of} es válido hasta el ${date}.` : `${of} is valid until ${date}.`;
+  }
+}
+
+/** "Hola María: " / "Hi María, " — the first name only, or nothing when there is none. */
+export function followUpGreeting(doc: Pick<Doc, "customer" | "lang">): string {
+  const first = (doc.customer?.name ?? "").trim().split(/\s+/)[0] ?? "";
+  if (!first) return "";
+  return doc.lang === "es" ? `Hola ${first}: ` : `Hi ${first}, `;
+}
+
+const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The text message: short, one link. */
+export function smsBody(doc: Doc, base: string, opts: { reminder?: boolean; followUp?: FollowUpKind; dueCents?: number } = {}): string {
+  const es = doc.lang === "es";
+  if (opts.followUp) {
+    const hello = followUpGreeting(doc);
+    const line = followUpLine(doc, opts.followUp, opts.dueCents);
+    return `${hello}${hello ? line : upperFirst(line)} ${publicUrl(doc, base)}`;
+  }
   const amount = formatMoney(opts.dueCents ?? doc.totalCents, doc.lang);
   const from = doc.business.name;
   const link = publicUrl(doc, base);

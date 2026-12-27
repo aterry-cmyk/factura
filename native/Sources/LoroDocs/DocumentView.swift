@@ -43,8 +43,22 @@ public struct DocumentView: View {
         PushedBar(title, lang: model.lang, onBack: onBack) {
           if let doc = model.doc {
             let overdue = DocsLogic.isOverdue(kind: doc.kind, status: doc.status, dueDate: doc.dueDate, today: DocsLogic.todayIso(clock))
-            StatusPill(DocsLogic.statusLabel(kind: doc.kind, status: doc.status, overdue: overdue, w),
-                       tone: DocsLogic.statusTone(kind: doc.kind, status: doc.status, overdue: overdue))
+            let pill = StatusPill(DocsLogic.statusLabel(kind: doc.kind, status: doc.status, overdue: overdue, w),
+                                  tone: DocsLogic.statusTone(kind: doc.kind, status: doc.status, overdue: overdue))
+            // "Editar" is also up here, in sight, for as long as the document can be changed. On
+            // a narrow phone the title keeps its number and the pencil stays down with the rest.
+            if onEdit != nil, model.phase == .ready, model.plan.all.contains(.edit) {
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                  IconButton("pencil", label: DocsLogic.title(.edit, kind: doc.kind, w), look: .surface) { run(.edit) }
+                    .disabled(model.working)
+                  pill
+                }
+                pill
+              }
+            } else {
+              pill
+            }
           }
         }
         switch model.phase {
@@ -74,10 +88,17 @@ public struct DocumentView: View {
     .motion(Motion.move, value: model.phase)
     .motion(Motion.move, value: model.notice)
     .motion(Motion.move, value: model.askShared)
+    .motion(Motion.move, value: model.askResend)
+    .motion(Motion.move, value: model.doc?.scheduledSendAt)
+    .motion(Motion.quick, value: model.detail?.followUps)
     .sheet(isPresented: $model.showSend) {
-      SendSheet(model: model) { openOwnWhatsApp() }
-        .presentationDetents([.medium, .large])
+      SendSheet(model: model, now: now) { openOwnWhatsApp() }
+        // The ways fit in half the screen; typing a number or picking a time gets all of it.
+        .presentationDetents(model.sendStep == .ways ? [.medium, .large] : [.large])
         .presentationDragIndicator(.visible)
+    }
+    .onChange(of: model.showSend) { _, showing in
+      if !showing { model.sheetClosed() }
     }
     .confirmationDialog(voidQuestion, isPresented: $confirmVoid, titleVisibility: .visible) {
       Button(w("Anular", "Void"), role: .destructive) { Task { await model.perform(.void) } }
@@ -106,8 +127,17 @@ public struct DocumentView: View {
     return ScrollView {
       VStack(spacing: Space.md) {
         DocHero(detail: detail, w: w, now: clock, frozenAt: frozenAt)
+        if model.askResend && doc.status == .sent {
+          resendQuestion(doc).transition(.rise)
+        }
+        if let line = scheduledLine(doc) {
+          scheduled(line).transition(.rise)
+        }
         if model.askShared && doc.status == .draft {
           sharedQuestion(doc).transition(.rise)
+        }
+        if FollowUpLogic.shows(detail), let follow = detail.followUps {
+          followUps(follow, doc)
         }
         if doc.kind == .estimate, doc.status == .accepted, let onOpenWeb { projectOffer(detail, onOpenWeb) }
         DocPaper(detail: detail)
@@ -169,6 +199,75 @@ public struct DocumentView: View {
           VStack(alignment: .leading, spacing: 0) { yes; no }
         }
       }
+    }
+  }
+
+  /// A sent document was just changed: "Guardada. ¿Se la mandas otra vez?"
+  private func resendQuestion(_ doc: Doc) -> some View {
+    Card(.sun) {
+      VStack(alignment: .leading, spacing: Space.sm) {
+        Text(EditLogic.resendQuestion(kind: doc.kind, w)).loroText(.bodyStrong).fixedSize(horizontal: false, vertical: true)
+        let yes = LoroButton(EditLogic.resendYes(w), kind: .strong, size: .compact, fill: false) { model.openSend() }
+          .fixedSize()
+        let no = LoroButton(EditLogic.resendNo(w), kind: .quiet, size: .compact, fill: false) { model.askResend = false }
+          .fixedSize()
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Space.xs) { yes; no }
+          VStack(alignment: .leading, spacing: 0) { yes; no }
+        }
+      }
+    }
+  }
+
+  /// "Programada: mañana a las 8:00 a. m., por texto", only while the document can still go out.
+  private func scheduledLine(_ doc: Doc) -> String? {
+    guard doc.status == .draft || doc.status == .sent else { return nil }
+    return LaterLogic.scheduledLine(kind: doc.kind, at: doc.scheduledSendAt, channel: doc.scheduledChannel, now: clock, lang: model.lang, calendar: model.calendar)
+  }
+
+  private func scheduled(_ line: String) -> some View {
+    Card(.sun) {
+      VStack(alignment: .leading, spacing: Space.sm) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+          Image(systemName: "clock.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.warn)
+            .accessibilityHidden(true)
+          Text(line).loroText(.bodyStrong).fixedSize(horizontal: false, vertical: true)
+        }
+        let change = LoroButton(w("Cambiar", "Change"), kind: .quiet, size: .compact, fill: false) { model.openLater(now: clock) }
+          .fixedSize()
+        let cancel = LoroButton(w("Cancelar", "Cancel"), kind: .quiet, size: .compact, fill: false, busy: model.cancelling) {
+          Task { await model.cancelSchedule() }
+        }
+        .fixedSize()
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Space.xs) { change; cancel }
+          VStack(alignment: .leading, spacing: 0) { change; cancel }
+        }
+        .disabled(model.working)
+      }
+    }
+  }
+
+  /// Loro's automatic follow-ups: what he will do next, and the switch to stop him for this one.
+  private func followUps(_ follow: FollowUps, _ doc: Doc) -> some View {
+    Card(padding: 0) {
+      VStack(alignment: .leading, spacing: 0) {
+        // The title and the switch share a line; what Loro will do gets the whole width under them.
+        HStack(alignment: .center, spacing: 0) {
+          Text(FollowUpLogic.title(w)).loroText(.bodyStrong).lineLimit(1).minimumScaleFactor(0.8)
+          Spacer(minLength: Space.xs)
+          LoroSwitch(on: follow.on, label: FollowUpLogic.switchLabel(on: follow.on, w)) { on in
+            Task { await model.setFollowUps(on) }
+          }
+          .disabled(model.working)
+        }
+        Text(FollowUpLogic.line(follow, kind: doc.kind, lang: model.lang, now: clock, calendar: model.calendar))
+          .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.horizontal, Space.card)
+      .padding(.top, Space.xs)
+      .padding(.bottom, Space.sm)
     }
   }
 
@@ -258,8 +357,7 @@ public struct DocumentView: View {
     guard let detail = model.detail else { return }
     switch action {
     case .send, .resend:
-      model.notice = nil
-      model.showSend = true
+      model.openSend()
     case .markPaid, .markUnpaid, .markAccepted:
       Task { await model.perform(action) }
     case .void:
@@ -614,36 +712,29 @@ struct DocPaper: View {
 
 // MARK: The ways to send
 
-/// The sheet behind "Enviar": each way to send, where it goes, or why it can't go that way.
+/// The sheet behind "Enviar": each way to send and where it goes; the client's cell and email
+/// when they are missing; and "later", with its day, time and way.
 public struct SendSheet: View {
-  let model: DocumentModel
+  @Bindable var model: DocumentModel
+  var now: Date?
   let onOwnWhatsApp: () -> Void
 
-  public init(model: DocumentModel, onOwnWhatsApp: @escaping () -> Void) {
-    self.model = model; self.onOwnWhatsApp = onOwnWhatsApp
+  /// - Parameter now: a fixed "now", for pictures.
+  public init(model: DocumentModel, now: Date? = nil, onOwnWhatsApp: @escaping () -> Void) {
+    self.model = model; self.now = now; self.onOwnWhatsApp = onOwnWhatsApp
   }
 
   private var w: Words { Words(model.lang) }
+  private var clock: Date { now ?? Date() }
+  private var kind: DocKind { model.doc?.kind ?? .invoice }
 
   public var body: some View {
-    let doc = model.doc
-    let name = DocsLogic.firstName(doc?.customer.name ?? "")
     ScrollView {
       VStack(alignment: .leading, spacing: Space.md) {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-          Text(w("¿Cómo se \(doc?.kind == .estimate ? "lo" : "la") mando\(name.isEmpty ? "" : " a \(name)")?", "How should I send it\(name.isEmpty ? "" : " to \(name)")?"))
-            .loroText(.heading).fixedSize(horizontal: false, vertical: true)
-          Text(w("Le llega con el enlace para ver\(doc?.kind == .estimate ? "lo" : "la y pagarla").", "It arrives with the link to see it\(doc?.kind == .estimate ? "" : " and pay")."))
-            .loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
-        }
-        RowGroup(items: model.sendOptions) { option in
-          NavRow(icon: icon(option.way), tint: option.enabled ? (option.way == .email || option.way == .sms ? .sun : .green) : .neutral,
-                 title: option.title, detail: option.blocked ?? option.detail,
-                 titleColor: option.enabled ? Palette.ink : Palette.muted,
-                 busy: model.sending == option.way, chevron: option.enabled) {
-            if option.way == .whatsappMine { onOwnWhatsApp() } else { Task { await model.send(option.way) } }
-          }
-          .disabled(!option.enabled || model.working)
+        switch model.sendStep {
+        case .ways: ways
+        case .contact: contact
+        case .later: later
         }
         if let n = model.notice, n.kind != .ok {
           NoticeLine(kind: n.kind == .warn ? .warn : .bad, text: n.text).transition(.rise)
@@ -654,8 +745,70 @@ public struct SendSheet: View {
       .padding(.bottom, Space.md)
     }
     .scrollBounceBehavior(.basedOnSize)
+    .dismissesKeyboardOnScroll()
+    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
     .background(Palette.page)
     .motion(Motion.move, value: model.notice)
+    .motion(Motion.move, value: model.sendStep)
+    .motion(Motion.quick, value: model.contactError)
+  }
+
+  private func heading(_ title: String, _ under: String) -> some View {
+    VStack(alignment: .leading, spacing: Space.xxs) {
+      Text(title).loroText(.heading).fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(.isHeader)
+      Text(under).loroText(.support, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  // MARK: The ways
+
+  private enum Row: Identifiable {
+    case option(DocsLogic.SendOption)
+    case later
+    var id: String {
+      switch self {
+      case .option(let o): o.id
+      case .later: "later"
+      }
+    }
+  }
+
+  @ViewBuilder private var ways: some View {
+    let name = DocsLogic.firstName(model.doc?.customer.name ?? "")
+    let rows = model.sendOptions.map(Row.option) + (model.laterWays.isEmpty ? [] : [.later])
+    heading(
+      w("¿Cómo se \(kind == .estimate ? "lo" : "la") mando\(name.isEmpty ? "" : " a \(name)")?", "How should I send it\(name.isEmpty ? "" : " to \(name)")?"),
+      w("Le llega con el enlace para ver\(kind == .estimate ? "lo" : "la y pagarla").", "It arrives with the link to see it\(kind == .estimate ? "" : " and pay")."))
+    RowGroup(items: rows) { row in
+      switch row {
+      case .option(let option):
+        NavRow(icon: icon(option.way), tint: option.enabled ? (option.way == .email || option.way == .sms ? .sun : .green) : .neutral,
+               title: option.title, detail: option.blocked ?? option.detail,
+               titleColor: option.enabled ? Palette.ink : Palette.muted,
+               busy: model.sending == option.way, chevron: option.enabled) {
+          choose(option)
+        }
+        .disabled(!option.enabled || model.working)
+      case .later:
+        NavRow(icon: "clock", title: w("Enviar más tarde", "Send later"),
+               detail: w("Escoge el día y la hora", "Pick the day and the time")) {
+          model.openLater(now: clock)
+        }
+        .disabled(model.working)
+      }
+    }
+  }
+
+  /// A way the client has nothing for asks for it first; the rest go straight out.
+  private func choose(_ option: DocsLogic.SendOption) {
+    if let need = option.needs {
+      model.askContact(need: need, then: .send(option.way))
+    } else if option.way == .whatsappMine {
+      onOwnWhatsApp()
+    } else {
+      Task { await model.send(option.way) }
+    }
   }
 
   private func icon(_ way: DocsLogic.SendWay) -> String {
@@ -664,6 +817,133 @@ public struct SendSheet: View {
     case .sms: "message"
     case .whatsappLoro: "bubble.left.and.bubble.right"
     case .whatsappMine: "phone.bubble"
+    }
+  }
+
+  // MARK: The client's cell and email
+
+  @ViewBuilder private var contact: some View {
+    let e = model.contactError
+    heading(ContactLogic.title(kind: kind, w), ContactLogic.hint(need: model.contactNeed, kind: kind, w))
+    LoroField(w("Celular del cliente", "Client's cell number"), text: $model.contactPhone, placeholder: "(301) 555-0100", kind: .phone,
+              error: e?.field == .phone ? e?.text : nil) { saveContact() }
+    LoroField(w("Correo del cliente", "Client's email"), text: $model.contactEmail, placeholder: w("correo@ejemplo.com", "name@example.com"), kind: .email,
+              error: e?.field == .email ? e?.text : nil) { saveContact() }
+      .onChange(of: model.contactPhone) { _, _ in model.contactChanged() }
+      .onChange(of: model.contactEmail) { _, _ in model.contactChanged() }
+    if let e, e.field == nil {
+      NoticeLine(kind: .bad, text: e.text).transition(.rise)
+    }
+    Text(w("Se guarda con el cliente: la próxima vez ya lo tiene.", "It's saved with the client: next time it's already there."))
+      .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Space.xxs)
+  }
+
+  private func saveContact() {
+    Task {
+      if await model.saveContact() == .openOwnWhatsApp { onOwnWhatsApp() }
+    }
+  }
+
+  // MARK: Later
+
+  @ViewBuilder private var later: some View {
+    let cal = model.calendar
+    let days = LaterLogic.days(now: clock, calendar: cal)
+    let bounds = LaterLogic.bounds(day: model.laterDay, now: clock, calendar: cal)
+    let options = model.laterWays
+    heading(
+      w("¿Cuándo se \(kind == .estimate ? "lo" : "la") mando?", "When should I send it?"),
+      w("Loro \(kind == .estimate ? "lo" : "la") manda solo ese día, a esa hora.", "Loro sends it by himself that day, at that time."))
+
+    VStack(alignment: .leading, spacing: Space.xs) {
+      SectionLabel(w("Día", "Day"))
+      ScrollViewReader { proxy in
+        ScrollView(.horizontal) {
+          LazyHStack(spacing: Space.xs) {
+            ForEach(days, id: \.self) { day in
+              Chip(LaterLogic.dayLabel(day, now: clock, lang: model.lang, calendar: cal), on: cal.isDate(day, inSameDayAs: model.laterDay)) {
+                model.pickLaterDay(day, now: clock)
+              }
+              .id(day)
+            }
+          }
+          .padding(.horizontal, Space.screen)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -Space.screen)
+        .frame(height: Size.tap)
+        .onAppear { proxy.scrollTo(cal.startOfDay(for: model.laterDay), anchor: .center) }
+      }
+    }
+
+    VStack(alignment: .leading, spacing: Space.xs) {
+      SectionLabel(w("Hora", "Time"))
+      HStack(spacing: Space.sm) {
+        IconButton("minus", label: w("15 minutos antes", "15 minutes earlier")) { model.stepLaterTime(-1, now: clock) }
+          .disabled(bounds.map { model.laterMinutes <= $0.lowerBound } ?? true)
+        Text(LaterLogic.timeLabel(model.laterMinutes, lang: model.lang))
+          .loroText(.figure).lineLimit(1).minimumScaleFactor(0.6)
+          .contentTransition(.numericText())
+          .frame(maxWidth: .infinity)
+        IconButton("plus", label: w("15 minutos después", "15 minutes later")) { model.stepLaterTime(1, now: clock) }
+          .disabled(bounds.map { model.laterMinutes >= $0.upperBound } ?? true)
+      }
+      .padding(.horizontal, Space.sm)
+      .padding(.vertical, Space.xs)
+      .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Palette.surface))
+      .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Palette.line.opacity(0.7), lineWidth: 1))
+      FlowLayout(spacing: Space.xs, lineSpacing: 0) {
+        ForEach(LaterLogic.quickTimes.filter { t in bounds.map { $0.contains(t) } ?? false }, id: \.self) { t in
+          Chip(LaterLogic.timeLabel(t, lang: model.lang), on: model.laterMinutes == t) { model.pickLaterTime(t, now: clock) }
+        }
+      }
+    }
+    .motion(Motion.quick, value: model.laterMinutes)
+
+    VStack(alignment: .leading, spacing: Space.xs) {
+      SectionLabel(w("Cómo", "How"))
+      FlowLayout(spacing: Space.xs, lineSpacing: 0) {
+        ForEach(options) { option in
+          Chip(LaterLogic.wayName(option.way, w), on: model.laterWay == option.way) { model.laterWay = option.way }
+        }
+      }
+      if let chosen = options.first(where: { $0.way == model.laterWay }) {
+        Text(chosen.detail).loroText(.caption, color: Palette.muted).lineLimit(1).truncationMode(.middle)
+          .padding(.horizontal, Space.xxs)
+      }
+    }
+  }
+
+  // MARK: The button
+
+  @ViewBuilder private var bottom: some View {
+    if model.sendStep != .ways {
+      VStack(spacing: Space.xxs) {
+        if model.sendStep == .later, let way = model.laterWay, let channel = way.channel {
+          Text(LaterLogic.summary(at: model.laterAt, channel: channel, now: clock, lang: model.lang, calendar: model.calendar))
+            .loroText(.caption, color: Palette.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, Space.xxs)
+        }
+        if model.sendStep == .contact {
+          LoroButton(ContactLogic.saveTitle(then: model.pending, w), busy: model.savingContact || model.sending != nil || model.scheduling) { saveContact() }
+            .disabled(model.working)
+        } else {
+          LoroButton(w("Programar envío", "Schedule it"), busy: model.scheduling) {
+            Task { await model.scheduleLater(now: clock) }
+          }
+          .disabled(model.working || model.laterWay == nil)
+        }
+        if model.canGoBack {
+          LoroButton(w("Volver", "Back"), kind: .quiet, size: .compact, fill: false) { model.goBack() }
+            .disabled(model.working)
+        }
+      }
+      .padding(.horizontal, Space.screen)
+      .padding(.top, Space.xs)
+      .padding(.bottom, Space.sm)
+      .background(Palette.page)
     }
   }
 }

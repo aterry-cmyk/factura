@@ -35,7 +35,7 @@ private struct ReviewPage: View {
   let onSaved: (String) -> Void
   @Environment(\.compact) private var compact
   @State private var shown = false
-  @State private var contactOpen = false
+  @State private var companyOpen = false
   @State private var termsOpen = false
 
   private var t: CreateText { CreateText(model.lang) }
@@ -48,7 +48,14 @@ private struct ReviewPage: View {
     let problems = model.problems
     VStack(spacing: 0) {
       CreateTop(lang: lang, close: onClose) {
-        KindSwitch(kind: model.draft.kind, lang: lang) { model.setKind($0) }
+        if let editing = model.editing {
+          // A saved document keeps its kind: its name and number stand where the switch would.
+          Text(t.editTitle(model.draft.kind, number: editing.number)).loroText(.heading).lineLimit(1).minimumScaleFactor(0.7)
+            .accessibilityAddTraits(.isHeader)
+          Spacer(minLength: 0)
+        } else {
+          KindSwitch(kind: model.draft.kind, lang: lang) { model.setKind($0) }
+        }
       }
       ScrollViewReader { proxy in
         ScrollView {
@@ -98,7 +105,9 @@ private struct ReviewPage: View {
     VStack(alignment: .leading, spacing: Space.xs) {
       LoroSays(mood, frozenAt: frozenAt) {
         if saved {
-          Text(t.saved(model.draft.kind)).loroText(.bodyStrong).fixedSize(horizontal: false, vertical: true)
+          Text(model.editing == nil ? t.saved(model.draft.kind) : t.savedChanges(model.draft.kind)).loroText(.bodyStrong).fixedSize(horizontal: false, vertical: true)
+        } else if let editing = model.editing {
+          Text(t.editHello(model.draft.kind, sent: editing.wasSent)).loroText(.body).fixedSize(horizontal: false, vertical: true)
         } else if model.summary.isEmpty {
           Text(t.byHandHello).loroText(.body).fixedSize(horizontal: false, vertical: true)
         } else {
@@ -119,7 +128,7 @@ private struct ReviewPage: View {
 
   private func client(_ problems: CreateRules.Problems) -> some View {
     let c = model.draft.customer
-    let open = contactOpen || !c.company.isEmpty || !c.email.isEmpty || !c.phone.isEmpty
+    let open = companyOpen || !c.company.isEmpty
     return VStack(alignment: .leading, spacing: Space.sm) {
       SectionLabel(t.client)
       LongField(t.customerName, text: $model.draft.customer.name, placeholder: t.w("Juan Pérez", "Juan Pérez"), lines: 1...3, typing: .words)
@@ -133,17 +142,19 @@ private struct ReviewPage: View {
         }
         .transition(.rise)
       }
+      // The cell and the email are always here, never folded away: they are how it gets sent.
+      LoroField(t.customerPhone, text: $model.draft.customer.phone, placeholder: "(301) 555-0100", kind: .phone, error: c.phone.isEmpty ? nil : problems.sentence("customer.phone"))
+      LongField(t.customerEmail, text: $model.draft.customer.email, placeholder: t.w("correo@ejemplo.com", "name@example.com"), lines: 1...3, typing: .email, error: c.email.isEmpty ? nil : problems.sentence("customer.email"))
+      Label(t.contactHint(model.draft.kind), systemImage: "paperplane")
+        .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Space.xxs)
       if open {
         LongField(t.customerCompany, text: $model.draft.customer.company, lines: 1...3, typing: .words)
-        LongField(t.customerEmail, text: $model.draft.customer.email, placeholder: t.w("correo@ejemplo.com", "name@example.com"), lines: 1...3, typing: .email, error: c.email.isEmpty ? nil : problems.sentence("customer.email"))
-        LoroField(t.customerPhone, text: $model.draft.customer.phone, placeholder: "(301) 555-0100", kind: .phone, error: c.phone.isEmpty ? nil : problems.sentence("customer.phone"))
-        Text(t.contactHint).loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
-          .padding(.horizontal, Space.xxs)
       } else {
         LoroButton(.quiet, size: .compact, fill: false) {
-          contactOpen = true
+          companyOpen = true
         } label: {
-          Label(t.addContact, systemImage: "plus")
+          Label(t.addCompany, systemImage: "plus")
         }
       }
     }
@@ -267,6 +278,13 @@ private struct ReviewPage: View {
     VStack(spacing: Space.xs) {
       if !model.saveErrors.isEmpty {
         Note(Array(model.saveErrors.prefix(3)), tone: .bad).transition(.rise)
+      } else if !saved, model.editing != nil, problems.isEmpty, !model.changed {
+        Text(t.nothingChanged)
+          .loroText(.caption, color: Palette.muted)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity)
+          .transition(.opacity)
       } else if !saved, let reason = problems.reason {
         Text(reason)
           .loroText(.caption, color: problems.unconfirmed && reason == t.confirmAll ? Palette.warn : Palette.muted)
@@ -275,7 +293,7 @@ private struct ReviewPage: View {
           .frame(maxWidth: .infinity)
           .transition(.opacity)
       }
-      LoroButton(model.saving ? t.creating : saved ? t.created(model.draft.kind) : t.create(model.draft.kind), busy: model.saving, action: save)
+      LoroButton(buttonTitle, busy: model.saving, action: save)
         .disabled(!model.canContinue)
     }
     .padding(.horizontal, Space.screen)
@@ -286,6 +304,11 @@ private struct ReviewPage: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
     .motion(Motion.quick, value: problems.reason)
+  }
+
+  private var buttonTitle: String {
+    if model.editing != nil { return model.saving ? t.savingChanges : saved ? t.changesSaved : t.saveChanges }
+    return model.saving ? t.creating : saved ? t.created(model.draft.kind) : t.create(model.draft.kind)
   }
 
   private func save() {

@@ -22,6 +22,8 @@ const env = {
   TWILIO_FROM: "+15555550123",
   TWILIO_API_URL: FAKE,
   CRON_SECRET: "cron-fake",
+  // The follow-up tests date their documents a few days back: follow-ups count as live since before then.
+  FOLLOW_UPS_SINCE: "2026-01-01",
   STRIPE_SECRET_KEY: "sk_test_fake",
   STRIPE_WEBHOOK_SECRET: "whsec_fake",
   STRIPE_API_URL: FAKE,

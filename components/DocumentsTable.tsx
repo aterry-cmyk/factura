@@ -22,6 +22,8 @@ export interface DocRow {
   statusText: string;
   /** Visits to the client's page by the client. */
   viewCount?: number;
+  /** Waiting to be sent later (an instant, UTC), or null. */
+  scheduledSendAt?: string | null;
 }
 
 const tone = (r: DocRow) => (r.overdue ? "bad" : r.status === "paid" || r.status === "accepted" ? "" : r.status === "draft" || r.status === "void" ? "grey" : "warn");
@@ -93,7 +95,12 @@ export function DocumentsTable({ lang, docs }: { lang: Lang; docs: DocRow[] }) {
                 </div>
                 <div className="muted small ellipsis">{d.summary}</div>
               </div>
-              <span className={`badge ${tone(d)}`}>{d.statusText}</span>
+              <span className="badge-col">
+                <span className={`badge ${tone(d)}`}>{d.statusText}</span>
+                {d.scheduledSendAt && (d.status === "draft" || d.status === "sent") && (
+                  <span className="badge warn" data-testid="scheduled-tag">{lang === "es" ? "Programada" : "Scheduled"}</span>
+                )}
+              </span>
               {(d.viewCount ?? 0) > 0 && (d.status === "sent" || d.status === "accepted") && (
                 <span className="seen-dot" title={lang === "es" ? `El cliente la abrió ${d.viewCount} ${d.viewCount === 1 ? "vez" : "veces"}` : `The client opened it ${d.viewCount}×`} data-testid="seen-dot">👀</span>
               )}

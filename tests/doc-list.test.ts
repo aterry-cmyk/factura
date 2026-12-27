@@ -12,6 +12,7 @@ const doc = (over: Partial<Doc> = {}): Doc => ({
   lateFee: { type: "flat", amountCents: 2500, graceDays: 5 }, paymentMethods: {}, notes: "", publicToken: "t",
   sentAt: null, paidAt: null, lastReminderAt: null, reminderCount: 0, createdAt: "2026-09-01T00:00:00Z",
   acceptedAt: null, acceptedBy: "", paidVia: null, paidAmountCents: null, payMethod: null, payMethodFeeCents: 0,
+  scheduledSendAt: null, scheduledChannel: null, followUpsOn: true, followUpsSent: [],
   ...over,
 });
 
@@ -101,7 +102,10 @@ describe("one row of the list", () => {
     expect(docRow(d, "2026-09-10")).toEqual({
       id: d.id, number: "F-0001", kind: "invoice", status: "sent", customer: "Juan Pérez · Pérez & Hijos", summary: "Pintar cocina, Materiales",
       issueDate: "2026-09-01", dueDate: "2026-09-16", totalCents: 220000, overdue: false, viewCount: 4,
+      scheduledSendAt: null, scheduledChannel: null,
     });
+    // One waiting to be sent later says when and how.
+    expect(docRow(doc({ scheduledSendAt: "2026-09-12T13:00:00.000Z", scheduledChannel: "sms" }), "2026-09-10")).toMatchObject({ scheduledSendAt: "2026-09-12T13:00:00.000Z", scheduledChannel: "sms" });
   });
 
   it("shows just the name without a company, marks what is overdue, and counts no visits as 0", () => {

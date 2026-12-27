@@ -22,7 +22,9 @@ public struct PushedBar<Trailing: View>: View {
     let w = Words(lang)
     HStack(spacing: Space.xs) {
       IconButton(leading == .back ? "chevron.left" : "xmark", label: leading == .back ? w("Atrás", "Back") : w("Cerrar", "Close"), look: .surface, action: onBack)
+      // The title comes first: what sits on the right only takes the room it leaves.
       Text(title).loroText(.heading).lineLimit(1).minimumScaleFactor(0.7)
+        .layoutPriority(1)
         .accessibilityAddTraits(.isHeader)
       Spacer(minLength: Space.xs)
       trailing
@@ -245,6 +247,36 @@ struct NavRowLabel<End: View>: View {
 extension NavRowLabel where End == EmptyView {
   init(icon: String, tint: IconTile.Tint = .neutral, title: String, detail: String = "", titleColor: Color = Palette.ink, busy: Bool = false, chevron: Bool = true) {
     self.init(icon: icon, tint: tint, title: title, detail: detail, titleColor: titleColor, detailColor: Palette.muted, busy: busy, chevron: chevron) { EmptyView() }
+  }
+}
+
+// MARK: A switch
+
+/// On or off, drawn from Loro's own colours so it looks the same on every phone and in the dark.
+/// It doesn't keep the value: it says which way it was flicked, and shows what it is given.
+struct LoroSwitch: View {
+  let on: Bool
+  let label: String
+  let change: (Bool) -> Void
+  @Environment(\.isEnabled) private var enabled
+  var body: some View {
+    Button {
+      Haptic.select()
+      change(!on)
+    } label: {
+      Capsule().fill(on ? Palette.green : Palette.muted.opacity(0.4))
+        .frame(width: 52, height: 32)
+        .overlay(alignment: on ? .trailing : .leading) {
+          Circle().fill(Palette.onForest).frame(width: 26, height: 26).padding(3)
+        }
+        .opacity(enabled ? 1 : 0.6)
+        .frame(minWidth: Size.tap, minHeight: Size.tap)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(PressScale())
+    .accessibilityLabel(label)
+    .accessibilityAddTraits(.isToggle)
+    .motion(Motion.quick, value: on)
   }
 }
 

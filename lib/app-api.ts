@@ -87,7 +87,7 @@ export function listTotals(
 
 // ---------- GET /api/app/documents/<id> ----------
 
-export type AppDoc = Omit<Doc, "accountId">;
+export type AppDoc = Omit<Doc, "accountId" | "followUpsOn" | "followUpsSent">;
 
 const SOURCES: PriceSource[] = ["said", "catalog", "suggested", "typed"];
 
@@ -126,8 +126,9 @@ function appPayments(raw: unknown): PaymentMethods {
  * even on a document saved before a field existed.
  */
 export function appDoc(doc: Doc): AppDoc {
-  const { accountId: _accountId, ...rest } = doc;
-  void _accountId;
+  // The follow-ups go beside the document, already worked out (followUpState), not inside it.
+  const { accountId: _accountId, followUpsOn: _on, followUpsSent: _sent, ...rest } = doc;
+  void _accountId; void _on; void _sent;
   const c = obj(doc.customer);
   const b = obj(doc.business);
   const customer: Customer = { name: str(c.name), company: str(c.company), email: str(c.email), phone: str(c.phone) };
@@ -142,6 +143,8 @@ export function appDoc(doc: Doc): AppDoc {
     viewedAt: doc.viewedAt ?? null,
     lastViewedAt: doc.lastViewedAt ?? null,
     viewCount: doc.viewCount ?? 0,
+    scheduledSendAt: doc.scheduledSendAt ?? null,
+    scheduledChannel: doc.scheduledChannel ?? null,
   };
 }
 

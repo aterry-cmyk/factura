@@ -98,7 +98,7 @@ func docsChecks() {
   check(all[0].detail == "maria@example.com" && all[1].detail == "(301) 555-0100", "where each goes")
   let bare = L.sendOptions(customer: Customer(name: "Juan"), emailReady: true, smsReady: true, whatsappLoro: false, whatsappShare: "", es)
   check(bare.map(\.way) == [.email, .sms, .whatsappMine], "no Loro WhatsApp unless the server says so")
-  check(bare[0].blocked == "Este cliente no tiene correo." && bare[1].blocked == "Este cliente no tiene celular." && bare[2].blocked == "Este cliente no tiene celular.", "nothing to send to")
+  check(bare.allSatisfy(\.enabled) && bare.map(\.needs) == [.email, .phone, .phone], "nothing to send to: each way stays open and asks for what it needs")
   let off = L.sendOptions(customer: maria, emailReady: false, smsReady: false, whatsappLoro: false, whatsappShare: "https://wa.me/1", es)
   check(off[0].blocked == "El correo todavía no está conectado." && off[1].blocked != nil && off[2].enabled, "not connected at the server")
   check(L.SendWay.whatsappLoro.channel == "whatsapp" && L.SendWay.whatsappMine.channel == nil && L.SendWay.sms.channel == "sms", "channel names")

@@ -3,8 +3,9 @@ import { changeOrderLabel } from "@/lib/change-orders";
 import { formatMoney, todayIso } from "@/lib/money";
 import { moneySummary, percentDone } from "@/lib/projects";
 import { clientProjects, getClient, getProject, listProjects } from "@/lib/projects-store";
+import { followUpState, MAX_REMINDERS } from "@/lib/reminders";
 import { documentTotals, getDocument, listDocuments } from "@/lib/store";
-import type { Lang, Settings } from "@/lib/types";
+import type { Doc, Lang, Settings } from "@/lib/types";
 
 // What Loro knows about the page the owner is on: a plain-text sheet of the real records behind it,
 // built on the server from the path. Nothing here is written by the model, and nothing a path
@@ -41,6 +42,14 @@ export function pageOf(path: string): { kind: PageKind; id: string | null } {
 }
 
 export interface PlannerDraft { name: string; description: string; totalCents: number | null; estimateId: string | null }
+
+/** What the "Seguimiento automático" block on the document's page says, as facts for Loro. */
+function followUpFacts(doc: Doc): string {
+  const f = followUpState(doc, todayIso());
+  if (!f.on) return "Automatic follow-ups are OFF for this document (the switch on this page turns them on).";
+  const next = f.next ? `next one planned for ${f.next.on} (${f.next.kind.replace("_", " ")})` : "none planned right now";
+  return `Automatic follow-ups are ON: Loro checks twice a day and writes to the client itself, at most one message a day per client and ${MAX_REMINDERS} per document; ${next}. The switch on this page turns them off.`;
+}
 
 /** Builds the page's facts for an account. `draft` is what the owner has typed on the new-project form so far. */
 export async function pageContext(acct: string, settings: Settings, path: string, draft?: PlannerDraft): Promise<PageContext> {
@@ -109,7 +118,13 @@ export async function pageContext(acct: string, settings: Settings, path: string
       ...head,
       `Page: ${doc.kind} ${doc.number} for ${clean(doc.customer.name)}, status ${doc.status}, issued ${doc.issueDate}, due ${doc.dueDate}.`,
       `Total ${m(doc.totalCents)} (subtotal ${m(doc.subtotalCents)}, tax ${m(doc.taxCents)}).${doc.paidAt ? ` Paid ${doc.paidAt.slice(0, 10)}${doc.paidVia === "online" ? ` online${doc.payMethod ? ` by ${doc.payMethod}` : ""}` : ""}.` : ""}${doc.acceptedAt ? ` Accepted ${doc.acceptedAt.slice(0, 10)} by ${clean(doc.acceptedBy)}.` : ""}`,
-      doc.sentAt ? `Sent ${doc.sentAt.slice(0, 10)}; reminders sent: ${doc.reminderCount}.` : "Not sent yet.",
+      doc.sentAt ? `Sent ${doc.sentAt.slice(0, 10)}; messages Loro or the owner sent the client about it since: ${doc.reminderCount}.` : "Not sent yet.",
+      `Client's contact on this document: phone ${doc.customer.phone || "(none)"}, email ${doc.customer.email || "(none)"}. With neither, pressing a send button asks for one.`,
+      doc.scheduledSendAt ? `Scheduled to be sent at ${doc.scheduledSendAt} (UTC) by ${doc.scheduledChannel}; "Cambiar" or "Cancelar" on this page.` : "",
+      doc.status === "draft" || doc.status === "sent"
+        ? `It can still be edited with "Editar" on this page (same number and link; the client sees the new version). "Enviar más tarde" schedules it.`
+        : "It can no longer be edited (paid, void or accepted).",
+      doc.status === "sent" ? followUpFacts(doc) : "",
       "Lines:",
       ...doc.items.map((i) => `- ${clean(i.description)} x${i.quantity} at ${m(i.unitPriceCents)}`),
       doc.notes ? `Notes: ${clean(doc.notes)}` : "",

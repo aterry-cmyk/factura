@@ -1,11 +1,11 @@
 import { dict } from "./i18n";
 import { amountDueCents, formatMoney, todayIso } from "./money";
 import { renderPdf } from "./pdf";
-import { docTitle, formatDate, paymentLines, publicUrl, smsBody } from "./document-text";
+import { docTitle, followUpLine, formatDate, paymentLines, publicUrl, smsBody } from "./document-text";
 import { emailConfigured, sendEmail, sendSms, smsConfigured } from "./send";
 import { recordUsage } from "./accounts";
-import { getLogo, markReminded, markSent, recordEvent } from "./store";
-import type { Doc } from "./types";
+import { getLogo, markFollowedUp, markReminded, markSent, recordEvent } from "./store";
+import type { Doc, FollowUpKind } from "./types";
 import { isDemo } from "./demo";
 import { sql } from "./db";
 import { sendWhatsApp, whatsappConfigured, type WaTemplate } from "./whatsapp/telnyx";
@@ -31,6 +31,13 @@ export async function clientAgreedToWhatsApp(documentId: string): Promise<boolea
   return Boolean(r?.whatsapp_ok);
 }
 
+/**
+ * Which approved WhatsApp template a follow-up uses: the reminder one when it is about the due
+ * date; the document's own ("here is your invoice / estimate") when it's about not being opened or
+ * an estimate running out.
+ */
+export const followUpIsReminder = (kind: FollowUpKind): boolean => kind === "due_soon" || kind === "due" || kind === "overdue";
+
 /** WhatsApp when the client agreed and the template is approved; else email, else text. */
 export async function bestChannel(doc: Doc, reminder = false): Promise<Channel | null> {
   if (doc.customer.phone && whatsappConfigured() && waTemplate(doc, reminder) && (await clientAgreedToWhatsApp(doc.id))) return "whatsapp";
@@ -42,19 +49,30 @@ export async function bestChannel(doc: Doc, reminder = false): Promise<Channel |
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean; today: string }) {
+export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean; followUp?: FollowUpKind; today: string }) {
   const t = dict(doc.lang);
   const es = doc.lang === "es";
   const due = amountDueCents(doc, opts.today);
   const amount = formatMoney(opts.reminder ? due : doc.totalCents, doc.lang);
   const link = publicUrl(doc, base);
   const title = `${docTitle(doc)} ${doc.number}`;
-  const subject = opts.reminder
+  const f = opts.followUp;
+  const of = es ? `${title} de ${doc.business.name}` : `${title} from ${doc.business.name}`;
+  const subject = f
+    ? f === "due_soon" ? (es ? `Vence mañana: ${of}` : `Due tomorrow: ${of}`)
+      : f === "due" ? (es ? `Vence hoy: ${of}` : `Due today: ${of}`)
+      : f === "overdue" ? (es ? `Recordatorio: ${of}` : `Reminder: ${of}`)
+      : f === "expiring" ? (es ? `Válido hasta el ${formatDate(doc.dueDate, "es")}: ${of}` : `Valid until ${formatDate(doc.dueDate, "en")}: ${of}`)
+      : `${title} — ${doc.business.name}`
+    : opts.reminder
     ? es
       ? `Recordatorio: ${title} de ${doc.business.name}`
       : `Reminder: ${title} from ${doc.business.name}`
     : `${title} — ${doc.business.name}`;
-  const intro = opts.reminder
+  const followLine = f ? followUpLine(doc, f, due) : "";
+  const intro = f
+    ? followLine.charAt(0).toUpperCase() + followLine.slice(1)
+    : opts.reminder
     ? es
       ? `Le recordamos que la ${title.toLowerCase()} por ${amount} venció el ${formatDate(doc.dueDate, "es")}.`
       : `This is a reminder that ${title.toLowerCase()} for ${amount} was due on ${formatDate(doc.dueDate, "en")}.`
@@ -89,18 +107,23 @@ export async function deliver(
   doc: Doc,
   channel: Channel,
   base: string,
-  opts: { reminder?: boolean; today?: string } = {},
+  opts: { reminder?: boolean; followUp?: FollowUpKind; scheduled?: boolean; today?: string } = {},
 ): Promise<DeliverResult> {
   if (doc.status === "void" || doc.status === "paid") return { ok: false, reason: "closed" };
   // The public demo never emails or texts anyone, whatever keys it has.
   if (isDemo()) return { ok: false, reason: "demo" };
   const today = opts.today ?? todayIso();
-  const kind = `${opts.reminder ? "reminder" : "sent"}_${channel}`;
+  // What the history calls it. A follow-up and a scheduled send keep one name each and say how and
+  // to whom in the detail ("due_soon:sms:+1703…", "email:maria@…"); the others carry the channel.
+  const kind = opts.followUp ? "follow_up" : opts.scheduled ? "sent_scheduled" : `${opts.reminder ? "reminder" : "sent"}_${channel}`;
+  const detailFor = (to: string) => (opts.followUp ? `${opts.followUp}:${channel}:${to}` : opts.scheduled ? `${channel}:${to}` : to);
+  // The reminder wording and template: a manual reminder, or a follow-up about the due date.
+  const asReminder = Boolean(opts.reminder) || (opts.followUp ? followUpIsReminder(opts.followUp) : false);
   let outcome;
   if (channel === "email") {
     if (!emailConfigured()) return { ok: false, reason: "setup" };
     if (!doc.customer.email) return { ok: false, reason: "no_recipient" };
-    const content = emailContent(doc, base, { reminder: opts.reminder, today });
+    const content = emailContent(doc, base, { reminder: opts.reminder, followUp: opts.followUp, today });
     const pdf = await renderPdf(doc, { logo: await getLogo(doc.accountId), today });
     outcome = await sendEmail({
       to: doc.customer.email,
@@ -111,9 +134,9 @@ export async function deliver(
       documentId: doc.id,
     });
     // Resend's email id: its delivered / opened / bounced events come back with it.
-    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.email, outcome.id);
+    if (outcome.ok) await recordEvent(doc.id, kind, detailFor(doc.customer.email), outcome.id);
   } else if (channel === "whatsapp") {
-    const template = waTemplate(doc, opts.reminder);
+    const template = waTemplate(doc, asReminder);
     if (!whatsappConfigured() || !template) return { ok: false, reason: "setup" };
     if (!doc.customer.phone) return { ok: false, reason: "no_recipient" };
     if (!(await clientAgreedToWhatsApp(doc.id))) return { ok: false, reason: "no_consent" };
@@ -124,25 +147,26 @@ export async function deliver(
           doc.customer.name.split(" ")[0] || doc.customer.name,
           doc.business.name,
           doc.number,
-          formatMoney(opts.reminder ? amountDueCents(doc, today) : doc.totalCents, doc.lang),
+          formatMoney(asReminder ? amountDueCents(doc, today) : doc.totalCents, doc.lang),
           publicUrl(doc, base),
         ],
       },
     });
-    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.phone);
+    if (outcome.ok) await recordEvent(doc.id, kind, detailFor(doc.customer.phone));
   } else {
     if (!smsConfigured()) return { ok: false, reason: "setup" };
     if (!doc.customer.phone) return { ok: false, reason: "no_recipient" };
-    const body = smsBody(doc, base, { reminder: opts.reminder, dueCents: amountDueCents(doc, today) });
+    const body = smsBody(doc, base, { reminder: opts.reminder, followUp: opts.followUp, dueCents: amountDueCents(doc, today) });
     outcome = await sendSms(doc.customer.phone, body);
-    if (outcome.ok) await recordEvent(doc.id, kind, doc.customer.phone);
+    if (outcome.ok) await recordEvent(doc.id, kind, detailFor(doc.customer.phone));
   }
   if (!outcome.ok) {
     await recordEvent(doc.id, `${kind}_failed`, outcome.detail);
     return { ok: false, reason: "failed" };
   }
   await recordUsage(doc.accountId, channel);
-  if (opts.reminder) await markReminded(doc.id);
+  if (opts.followUp) await markFollowedUp(doc.id, opts.followUp, today);
+  else if (opts.reminder) await markReminded(doc.id);
   else await markSent(doc.id);
   return { ok: true };
 }

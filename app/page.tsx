@@ -33,7 +33,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         ai={aiConfigured()}
         cloudVoice={speechConfigured()}
         cloudEars={transcribeConfigured()}
-        edit={editDoc && editDoc.status === "draft" ? editDoc : undefined}
+        edit={editDoc && (editDoc.status === "draft" || editDoc.status === "sent") ? editDoc : undefined}
         resume={resume}
       />
     </main>

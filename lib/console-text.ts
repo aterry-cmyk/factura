@@ -60,6 +60,7 @@ const ACTIVITY: Record<string, Pair> = {
   sent_email: ["Lo envió por correo", "Sent it by email"],
   sent_sms: ["Lo envió por mensaje de texto", "Sent it by text"],
   sent_whatsapp: ["Lo envió por WhatsApp (Loro)", "Sent it on WhatsApp (Loro)"],
+  sent_scheduled: ["Se envió a la hora programada", "Went out at the scheduled time"],
   shared_whatsapp: ["Lo envió desde su WhatsApp", "Sent it from his WhatsApp"],
   viewed: ["El cliente lo abrió", "The client opened it"],
   email_opened: ["El cliente abrió el correo", "The client opened the email"],

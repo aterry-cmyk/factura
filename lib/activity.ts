@@ -70,7 +70,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isAccountId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
 /** The entries of a document's history the console shows as activity (made, sent, opened, accepted, paid). */
-const DOC_KINDS = ["created", "sent_email", "sent_sms", "sent_whatsapp", "shared_whatsapp", "viewed", "email_opened", "accepted_by_customer", "paid", "paid_online"];
+const DOC_KINDS = ["created", "sent_email", "sent_sms", "sent_whatsapp", "sent_scheduled", "shared_whatsapp", "viewed", "email_opened", "accepted_by_customer", "paid", "paid_online"];
 
 export interface ActiveCounts {
   /** People who did anything in the last 24 hours, 7 days and 30 days. */

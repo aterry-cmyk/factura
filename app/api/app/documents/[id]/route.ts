@@ -6,6 +6,7 @@ import { publicUrl } from "@/lib/document-text";
 import { fail, fresh } from "@/lib/http";
 import { todayIso } from "@/lib/money";
 import { projectForEstimate } from "@/lib/projects-store";
+import { followUpState } from "@/lib/reminders";
 import { emailConfigured, smsConfigured } from "@/lib/send";
 import { routeCtx } from "@/lib/session";
 import { getDocument, getSettings, listEvents } from "@/lib/store";
@@ -43,6 +44,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       smsReady: isDemo() || smsConfigured(),
       whatsappLoro: agreed,
       projectId,
+      followUps: followUpState(doc, todayIso()),
       ...dueToday(doc, todayIso()),
     });
   } catch (err) {

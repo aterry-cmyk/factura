@@ -394,6 +394,43 @@ public enum CreateRules {
 
   public static func problems(_ d: CreateDraft, lang: Lang) -> Problems { Problems(raw: validate(d), lang: lang) }
 
+  // MARK: Changing a saved document
+
+  /// How many days after it was issued a document is due: what the server is sent as `dueDays`
+  /// when a saved document is changed (it counts from the document's own issue date). Dates are
+  /// "YYYY-MM-DD"; kept inside what the server takes (0 to 120). Nil when a date can't be read.
+  public static func dueDays(issueDate: String, dueDate: String) -> Int? {
+    guard let from = Dates.day(issueDate), let to = Dates.day(dueDate) else { return nil }
+    return min(120, max(0, Int((to.timeIntervalSince(from) / 86_400).rounded())))
+  }
+
+  /// The day that is `days` after "YYYY-MM-DD", written the same way. Nil when the date can't be read.
+  public static func day(_ iso: String, plus days: Int) -> String? {
+    guard let from = Dates.day(iso) else { return nil }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "UTC")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: from.addingTimeInterval(Double(days) * 86_400))
+  }
+
+  /// The sentence for a refused save of changes; nil when the general ones fit.
+  public static func editFailure(_ e: APIError, kind: DocKind, lang: Lang) -> String? {
+    let w = Words(lang)
+    switch e.code {
+    case "closed":
+      return w.message(for: "closed")
+    case "not_draft":
+      // What a server from before editing sent documents answers for one that already went out.
+      return w.notYet
+    case "kind_changed":
+      return w("Una factura no se puede volver estimado, ni al revés.", "An invoice can't become an estimate, or the other way round.")
+    default:
+      if e.status == 404 { return kind == .invoice ? w("Esa factura ya no existe.", "That invoice doesn't exist any more.") : w("Ese estimado ya no existe.", "That estimate doesn't exist any more.") }
+      return e.notSetUp ? w.notYet : nil
+    }
+  }
+
   // MARK: The details, in plain words
 
   public struct Term: Equatable, Sendable, Identifiable {
@@ -404,13 +441,22 @@ public enum CreateRules {
   }
 
   /// "Vence en 15 días", "Recordatorio cada 7 días", "Sin impuesto", "Zelle, efectivo"…
-  public static func terms(_ d: CreateDraft, lang: Lang) -> [Term] {
+  /// `issuedOn` is the day a document that already went out was issued: its days count from
+  /// then, not from today, so the line says the date itself ("Vence el 4 de enero de 2027").
+  public static func terms(_ d: CreateDraft, lang: Lang, issuedOn: String? = nil) -> [Term] {
     let w = Words(lang)
     var out: [Term] = []
     func days(_ n: Int) -> String { w(n == 1 ? "1 día" : "\(n) días", n == 1 ? "1 day" : "\(n) days") }
+    let dueOn = issuedOn.flatMap { day($0, plus: d.dueDays) }.map { Dates.long($0, lang: lang) }
     if d.kind == .invoice {
-      out.append(Term(kind: .due, text: d.dueDays == 0 ? w("Vence al recibirla", "Due on receipt") : w("Vence en \(days(d.dueDays))", "Due in \(days(d.dueDays))")))
+      if let dueOn {
+        out.append(Term(kind: .due, text: w("Vence el \(dueOn)", "Due \(dueOn)")))
+      } else {
+        out.append(Term(kind: .due, text: d.dueDays == 0 ? w("Vence al recibirla", "Due on receipt") : w("Vence en \(days(d.dueDays))", "Due in \(days(d.dueDays))")))
+      }
       out.append(Term(kind: .reminders, text: d.reminderDays == 0 ? w("Sin recordatorios", "No reminders") : w("Recordatorio cada \(days(d.reminderDays))", "A reminder every \(days(d.reminderDays))")))
+    } else if let dueOn {
+      out.append(Term(kind: .due, text: w("Vale hasta el \(dueOn)", "Valid until \(dueOn)")))
     } else {
       out.append(Term(kind: .due, text: d.dueDays == 0 ? w("Vale solo el día de hoy", "Valid today only") : w("Vale por \(days(d.dueDays))", "Valid for \(days(d.dueDays))")))
     }

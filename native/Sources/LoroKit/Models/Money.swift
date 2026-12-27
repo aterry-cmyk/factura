@@ -96,6 +96,17 @@ public enum Dates {
     guard let p = parts(iso) else { return iso }
     return lang == .es ? "\(p.d) \(monthsEs[p.m - 1].prefix(3)) \(p.y)" : "\(monthsEn[p.m - 1].prefix(3)) \(p.d), \(p.y)"
   }
+  /// "3 de enero" / "January 3": a calendar day with no year, exactly the day written (no time zone moves it).
+  public static func dayMonth(_ iso: String, lang: Lang) -> String {
+    guard let p = parts(iso) else { return iso }
+    return lang == .es ? "\(p.d) de \(monthsEs[p.m - 1])" : "\(monthsEn[p.m - 1]) \(p.d)"
+  }
+  /// A moment from the server ("2026-12-27T13:00:00Z", with or without fractions of a second).
+  public static func instant(_ iso: String) -> Date? {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+  }
   public static func day(_ iso: String) -> Date? {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")

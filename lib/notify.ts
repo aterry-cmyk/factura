@@ -9,12 +9,15 @@ import type { DocKind, Lang } from "./types";
 // and, when they wrote to Loro on WhatsApp in the last 24 hours (WhatsApp's rule for free messages),
 // a WhatsApp from Loro too. Only real events, from the document's history.
 
-export type Notice = "sent" | "reminder" | "viewed" | "email_opened" | "bounced" | "accepted" | "paid" | "payment_failed" | "replied";
+export type Notice = "sent" | "reminder" | "follow_up" | "schedule_failed" | "viewed" | "email_opened" | "bounced" | "accepted" | "paid" | "payment_failed" | "replied";
 
 /** Which history entries are worth telling him about. */
 export function noticeFor(eventKind: string): Notice | null {
   if (/^sent_(email|sms|whatsapp)$/.test(eventKind)) return "sent";
   if (/^reminder_(email|sms|whatsapp)$/.test(eventKind)) return "reminder";
+  if (eventKind === "sent_scheduled") return "sent";
+  if (eventKind === "follow_up") return "follow_up";
+  if (eventKind === "schedule_failed") return "schedule_failed";
   const m: Record<string, Notice> = {
     viewed: "viewed",
     email_opened: "email_opened",
@@ -51,13 +54,29 @@ export function noticeText(n: Notice, eventKind: string, detail: string, d: Noti
   const What = what.charAt(0).toUpperCase() + what.slice(1);
   const who = d.customer || (es ? "Tu cliente" : "Your client");
   const amount = formatMoney(d.totalCents, lang);
-  const via = CHANNEL[eventKind.split("_").pop() ?? ""] ?? ["", ""];
+  // A scheduled send and a follow-up say how they went in the detail ("email:…", "due:sms:…").
+  const how = eventKind === "sent_scheduled" ? detail.split(":")[0] : eventKind === "follow_up" ? detail.split(":")[1] : eventKind.split("_").pop();
+  const via = CHANNEL[how ?? ""] ?? ["", ""];
   const url = `/documents/${d.id}`;
   switch (n) {
     case "sent":
       return { title: es ? `${What} enviada` : `${What} sent`, body: es ? `${What} (${amount}) le llegó a ${who} ${via[0]}.` : `${What} (${amount}) went to ${who} ${via[1]}.`, url };
     case "reminder":
       return { title: es ? "Recordatorio enviado" : "Reminder sent", body: es ? `Le recordé a ${who} ${what} ${via[0]}.` : `I reminded ${who} about ${what} ${via[1]}.`, url };
+    case "follow_up":
+      return {
+        title: es ? "Loro le escribió a tu cliente" : "Loro wrote to your client",
+        body: es
+          ? `Loro le recordó a ${who} ${d.kind === "invoice" ? `su factura ${d.number}` : `su estimado ${d.number}`} ${via[0]}.`.replace(/ \.$/, ".")
+          : `Loro reminded ${who} about ${what} ${via[1]}.`.replace(/ \.$/, "."),
+        url,
+      };
+    case "schedule_failed":
+      return {
+        title: es ? "No se pudo mandar" : "It couldn't be sent",
+        body: es ? `No pude mandar ${what} a ${who}. ${d.kind === "invoice" ? "Ábrela y mándala tú." : "Ábrelo y mándalo tú."}` : `I couldn't send ${what} to ${who}. Open it and send it yourself.`,
+        url,
+      };
     case "viewed": {
       const again = d.viewCount > 1;
       return {

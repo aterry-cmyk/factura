@@ -1,7 +1,7 @@
 // The owner's list of every invoice and estimate: filters from the address bar, the CSV for his
 // accountant, and which bulk actions apply to which documents. No database here, so it's all testable.
 import { amountDueCents, lateFeeCents } from "./money";
-import type { Doc, DocKind, DocStatus, Lang } from "./types";
+import type { Doc, DocKind, DocStatus, Lang, SendChannel } from "./types";
 
 export type StatusFilter = "all" | "draft" | "sent" | "overdue" | "paid" | "void" | "accepted";
 export const STATUS_FILTERS: StatusFilter[] = ["all", "draft", "sent", "overdue", "paid", "void", "accepted"];
@@ -69,6 +69,9 @@ export interface DocListRow {
   totalCents: number;
   overdue: boolean;
   viewCount: number;
+  /** Waiting to be sent later: when (an instant, UTC) and how. null when nothing is scheduled. */
+  scheduledSendAt: string | null;
+  scheduledChannel: SendChannel | null;
 }
 
 export function docRow(d: Doc, today: string): DocListRow {
@@ -86,6 +89,8 @@ export function docRow(d: Doc, today: string): DocListRow {
     totalCents: d.totalCents,
     overdue: isOverdue(d, today),
     viewCount: d.viewCount ?? 0,
+    scheduledSendAt: d.scheduledSendAt ?? null,
+    scheduledChannel: d.scheduledChannel ?? null,
   };
 }
 

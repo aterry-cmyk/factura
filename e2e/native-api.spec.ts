@@ -146,7 +146,10 @@ test("GET /api/app/documents lists rows with the numbers above them, and filters
   // Newest first; every row has every key, typed.
   expect(all.json.docs).toHaveLength(2);
   for (const row of all.json.docs) {
-    expect(Object.keys(row).sort()).toEqual(["customer", "dueDate", "id", "issueDate", "kind", "number", "overdue", "status", "summary", "totalCents", "viewCount"]);
+    expect(Object.keys(row).sort()).toEqual(["customer", "dueDate", "id", "issueDate", "kind", "number", "overdue", "scheduledChannel", "scheduledSendAt", "status", "summary", "totalCents", "viewCount"]);
+    // Nothing is waiting to be sent later.
+    expect(row.scheduledSendAt).toBeNull();
+    expect(row.scheduledChannel).toBeNull();
     expect(row.id).toMatch(UUID);
     expect(row.issueDate).toMatch(DAY);
     expect(row.dueDate).toMatch(DAY);
@@ -193,7 +196,14 @@ test("GET /api/app/documents/<id> returns the document, its history and how it c
   expect(r.status).toBe(200);
   expect(r.cache).toContain("no-store");
   keep("document", r.json);
-  expect(Object.keys(r.json).sort()).toEqual(["amountDueCents", "doc", "emailReady", "events", "lateFeeCents", "projectId", "publicUrl", "smsReady", "whatsappLoro", "whatsappShare"]);
+  expect(Object.keys(r.json).sort()).toEqual(["amountDueCents", "doc", "emailReady", "events", "followUps", "lateFeeCents", "projectId", "publicUrl", "smsReady", "whatsappLoro", "whatsappShare"]);
+  // Loro's follow-ups for it, worked out on the server: on, none sent yet, and the next one's day and reason.
+  expect(Object.keys(r.json.followUps).sort()).toEqual(["next", "on", "sent"]);
+  expect(r.json.followUps).toMatchObject({ on: true, sent: 0 });
+  expect(r.json.followUps.next === null || (DAY.test(r.json.followUps.next.on) && typeof r.json.followUps.next.kind === "string")).toBe(true);
+  // The switch and the list of what was sent stay on the server; when it's scheduled is on the document.
+  expect("followUpsOn" in r.json.doc || "followUpsSent" in r.json.doc).toBe(false);
+  expect(r.json.doc).toMatchObject({ scheduledSendAt: null, scheduledChannel: null });
 
   const d = r.json.doc;
   expect(d).toMatchObject({

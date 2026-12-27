@@ -1,6 +1,6 @@
 import type { Lang } from "@/lib/types";
 
-export const LORO_PROMPT_VERSION = "loro@1";
+export const LORO_PROMPT_VERSION = "loro@2";
 
 /** Where things are in the app, so Loro can point rather than guess. */
 export function appGuide(lang: Lang): string {
@@ -10,6 +10,7 @@ export function appGuide(lang: Lang): string {
         "Dónde está cada cosa en Loro AI:",
         "- Nueva (inicio): dictar o escribir un estimado o factura; Loro lo arma y tú lo revisas antes de enviarlo.",
         "- Facturas: todos los documentos, con lo que te deben, lo vencido y lo cobrado este mes.",
+        "- En la página de una factura o estimado: Enviar por correo o por mensaje de texto (si el cliente no tiene celular ni correo, lo pide ahí mismo), Enviar más tarde (programa el día y la hora), Editar (mientras no esté pagada, anulada o aceptada; conserva su número y su enlace) y Seguimiento automático (Loro revisa dos veces al día y le escribe al cliente cuando no la ha abierto, un día antes de que venza, el día que vence y después; máximo un mensaje al día por cliente; se apaga con el interruptor).",
         "- Estimador: una foto del espacio → oficios sugeridos → productos; de ahí sale una propuesta.",
         "- Proyectos: cada trabajo con sus pestañas Resumen, Propuesta (Loro pregunta y arma el alcance; tú pones precio), Cronograma (fechas por hito), Avance (pasos, fotos y facturar cada hito), Cambios (órdenes de cambio que el cliente aprueba desde su enlace), Dinero (presupuesto y gastos), Fotos.",
         "- Proyecto nuevo: el plan de hitos y pagos; Loro lo propone y tú lo editas antes de guardarlo.",
@@ -22,6 +23,7 @@ export function appGuide(lang: Lang): string {
         "Where things are in Loro AI:",
         "- New (home): dictate or type an estimate or invoice; Loro drafts it and you review it before sending.",
         "- Invoices: every document, with what you're owed, what's overdue and what was paid this month.",
+        "- On an invoice's or estimate's page: Send by email or text (if the client has no cell number or email, it asks for one right there), Send later (pick the day and time), Edit (until it is paid, void or accepted; it keeps its number and link) and Automatic follow-up (Loro checks twice a day and writes to the client when they haven't opened it, the day before it's due, the day it's due and after; at most one message a day per client; the switch turns it off).",
         "- Estimator: a photo of the space → suggested trades → products; a proposal starts from there.",
         "- Projects: each job with tabs Overview, Proposal (Loro asks and writes the scope; you price it), Timeline (dates per milestone), Progress (steps, photos, invoice each milestone), Changes (change orders the customer approves from their link), Money (budget and costs), Photos.",
         "- New project: the milestone and payment plan; Loro proposes it and you edit it before saving.",

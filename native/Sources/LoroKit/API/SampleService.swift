@@ -19,6 +19,16 @@ public final class SampleService: LoroService, @unchecked Sendable {
   /// The messages to the team that are "already there". The ones sent in this run go on top.
   public var tickets: [SupportTicket] = Sample.tickets
   private var sentTickets: [SupportTicket] = []
+  /// The document every call reads and changes: edits, a new contact, a schedule and the
+  /// follow-up switch all show on the page that reads it next.
+  public var detail: DocDetail = Sample.detail
+  /// "Now" for the schedule's five-minute rule; pictures and checks pin it.
+  public var now: () -> Date = { Date() }
+  public private(set) var lastEdit: NewDocument?
+  /// What the last contact save was sent: [phone, email], nil for a field that was left out.
+  public private(set) var lastContact: [String?] = []
+  public private(set) var lastSchedule: (at: Date, channel: String)?
+  public private(set) var sends: [String] = []
   public init(delay: Double = 0, failWith: APIError? = nil, phoneCheck: PhoneCheck? = nil) { self.delay = delay; self.failWith = failWith; self.phoneCheck = phoneCheck }
 
   private func step() async throws {
@@ -70,9 +80,93 @@ public final class SampleService: LoroService, @unchecked Sendable {
     if let kind { list.docs = list.docs.filter { $0.kind == kind } }
     return list
   }
-  public func document(_ id: String) async throws -> DocDetail { try await step(); return Sample.detail }
+  public func document(_ id: String) async throws -> DocDetail { try await step(); return detail }
   public func setStatus(_ id: String, status: DocStatus, via: String?) async throws { try await step() }
-  public func send(_ id: String, channel: String) async throws { try await step() }
+  public func send(_ id: String, channel: String) async throws {
+    try await step()
+    let c = detail.doc.customer
+    if (channel == "email" ? c.email : c.phone).isEmpty { throw APIError(code: "no_recipient", status: 409) }
+    sends.append(channel)
+    if detail.doc.status == .draft { detail.doc.status = .sent }
+  }
+  private var closed: Bool { detail.doc.status == .paid || detail.doc.status == .void || detail.doc.status == .accepted }
+  public func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit {
+    try await step()
+    if closed { throw APIError(code: "closed", status: 409) }
+    if body.kind != detail.doc.kind { throw APIError(code: "kind_changed", status: 400) }
+    lastEdit = body
+    let wasSent = detail.doc.status == .sent
+    let items = body.items.map { LineItem(description: $0.description, quantity: $0.quantity, unitPriceCents: $0.unitPriceCents, source: $0.source, basis: $0.basis, detail: $0.detail) }
+    let rate = body.taxEnabled ? body.taxRate : 0
+    let sums = Money.totals(items.map { (quantity: $0.quantity, unitPriceCents: $0.unitPriceCents) }, taxRate: rate)
+    detail.doc.customer = body.customer
+    detail.doc.business = body.business
+    detail.doc.lang = body.lang
+    detail.doc.items = items
+    detail.doc.state = body.state
+    detail.doc.taxRate = rate
+    detail.doc.subtotalCents = sums.subtotalCents
+    detail.doc.taxCents = sums.taxCents
+    detail.doc.totalCents = sums.totalCents
+    detail.amountDueCents = sums.totalCents + detail.lateFeeCents
+    detail.doc.reminderDays = body.reminderDays
+    detail.doc.lateFee = body.lateFee
+    detail.doc.paymentMethods = body.paymentMethods
+    detail.doc.notes = body.notes
+    // The due date counts from the day it was issued, which an edit doesn't move.
+    if let issued = Dates.day(detail.doc.issueDate) {
+      let f = DateFormatter()
+      f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
+      detail.doc.dueDate = f.string(from: issued.addingTimeInterval(Double(body.dueDays) * 86_400))
+    }
+    if wasSent { detail.events.insert(.init(kind: "edited", text: body.kind == .invoice ? "Editada" : "Editado", at: ISO8601DateFormatter().string(from: now())), at: 0) }
+    return DocEdit(id: id, wasSent: wasSent)
+  }
+  public func saveContact(_ id: String, phone: String?, email: String?) async throws -> Customer {
+    lastContact = [phone, email]
+    try await step()
+    if detail.doc.status == .void { throw APIError(code: "closed", status: 409) }
+    if phone == nil, email == nil { throw APIError(code: "invalid", status: 400) }
+    if let phone {
+      if phone.isEmpty {
+        detail.doc.customer.phone = ""
+      } else if let d = Phone.digits(phone) {
+        detail.doc.customer.phone = "+1\(d)"
+      } else {
+        throw APIError(code: "phone_invalid", status: 400)
+      }
+      detail.whatsappShare = detail.doc.customer.phone.isEmpty ? "" : "https://wa.me/\(detail.doc.customer.phone.dropFirst())"
+    }
+    if let email {
+      if !email.isEmpty, !Email.valid(email) { throw APIError(code: "invalid_email", status: 400) }
+      detail.doc.customer.email = email.lowercased()
+    }
+    return detail.doc.customer
+  }
+  public func schedule(_ id: String, at: Date, channel: String) async throws -> ScheduledSend {
+    try await step()
+    if closed { throw APIError(code: "closed", status: 409) }
+    guard ["email", "sms", "whatsapp"].contains(channel) else { throw APIError(code: "bad_channel", status: 400) }
+    let from = now()
+    if at < from.addingTimeInterval(4 * 60) || at > from.addingTimeInterval(60 * 86_400) { throw APIError(code: "bad_time", status: 400) }
+    let c = detail.doc.customer
+    if (channel == "email" ? c.email : c.phone).isEmpty { throw APIError(code: "no_recipient", status: 409) }
+    lastSchedule = (at, channel)
+    detail.doc.scheduledSendAt = LoroAPI.instant(at)
+    detail.doc.scheduledChannel = channel
+    return ScheduledSend(scheduledSendAt: LoroAPI.instant(at), scheduledChannel: channel)
+  }
+  public func cancelSchedule(_ id: String) async throws {
+    try await step()
+    detail.doc.scheduledSendAt = nil
+    detail.doc.scheduledChannel = nil
+  }
+  public func setFollowUps(_ id: String, on: Bool) async throws -> Bool {
+    try await step()
+    let before = detail.followUps ?? FollowUps(on: !on)
+    detail.followUps = FollowUps(on: on, sent: before.sent, next: on ? (before.next ?? Sample.detail.followUps?.next) : nil)
+    return on
+  }
   public func convert(_ id: String) async throws -> String { try await step(); return Sample.detail.doc.id }
   public func pdf(_ id: String) async throws -> Data { Data() }
   public func clients() async throws -> [ClientCard] { try await step(); return Sample.clients }
@@ -133,7 +227,7 @@ public enum Sample {
     DocRow(id: "d3", number: "F-0010", kind: .invoice, status: .paid, customer: "Carlos Gómez", summary: "3 cuartos, Materiales", issueDate: "2026-11-20", dueDate: "2026-12-05", totalCents: 350_000),
     DocRow(id: "d4", number: "P-0007", kind: .estimate, status: .sent, customer: "Ana López", summary: "Remodelación completa de baño principal", issueDate: "2026-12-18", dueDate: "2027-01-02", totalCents: 850_000, viewCount: 3),
     DocRow(id: "d5", number: "P-0006", kind: .estimate, status: .accepted, customer: "Luis Martínez", summary: "Piso laminado, 400 pies", issueDate: "2026-12-02", dueDate: "2026-12-17", totalCents: 420_000),
-    DocRow(id: "d6", number: "F-0013", kind: .invoice, status: .draft, customer: "Sofía Ramírez", summary: "Retoque de pintura exterior", issueDate: "2026-12-22", dueDate: "2027-01-06", totalCents: 48_000),
+    DocRow(id: "d6", number: "F-0013", kind: .invoice, status: .draft, customer: "Sofía Ramírez", summary: "Retoque de pintura exterior", issueDate: "2026-12-22", dueDate: "2027-01-06", totalCents: 48_000, scheduledSendAt: "2026-12-23T13:00:00Z", scheduledChannel: "sms"),
   ]
   public static let list = DocList(
     totals: .init(owed: .init(count: 2, cents: 355_000), overdue: .init(count: 1, cents: 220_000), collected: .init(count: 3, cents: 612_000), drafts: 1,
@@ -153,7 +247,8 @@ public enum Sample {
       .init(kind: "created", text: "Creada", at: "2026-12-20T15:01:00Z"),
     ],
     publicUrl: "https://factura-eight.vercel.app/i/sampletoken", whatsappShare: "https://wa.me/13015550100", emailReady: true, smsReady: true, whatsappLoro: false,
-    projectId: nil, amountDueCents: 135_000, lateFeeCents: 0)
+    projectId: nil, amountDueCents: 135_000, lateFeeCents: 0,
+    followUps: FollowUps(on: true, sent: 0, next: .init(on: "2027-01-03", kind: "due_soon")))
   public static let clients: [ClientCard] = [
     ClientCard(id: "c1", name: "Ana López", phone: "+13015550100", projects: 1, documents: 2, owedCents: 0, paidCents: 250_000),
     ClientCard(id: "c2", name: "Juan Pérez", phone: "+13015550111", documents: 1, owedCents: 220_000),

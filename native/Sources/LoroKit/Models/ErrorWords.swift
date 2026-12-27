@@ -16,6 +16,9 @@ public extension Words {
     return self(n == 1 ? "Espera 1 segundo para pedir otro código." : "Espera \(n) segundos para pedir otro código.", n == 1 ? "Wait 1 second to ask for another code." : "Wait \(n) seconds to ask for another code.")
   }
 
+  /// A screen asked a server that doesn't have that yet (it answered 404 or 501).
+  var notYet: String { self("Todavía no está disponible. Actualiza Loro en unos días.", "Not available yet. Update Loro in a few days.") }
+
   var generic: String { self("Algo falló de nuestro lado. Intenta otra vez en un momento.", "Something failed on our side. Try again in a moment.") }
 
   func message(for code: String) -> String {

@@ -79,6 +79,20 @@ final class GalleryService: LoroService, @unchecked Sendable {
   func clearWip() async throws {}
   func setStatus(_ id: String, status: DocStatus, via: String?) async throws {}
   func send(_ id: String, channel: String) async throws {}
+
+  /// Editing, the client's contact, sending later and the follow-up switch change this picture's
+  /// own document, through the sample server's in-memory versions.
+  private func through<T>(_ call: (SampleService) async throws -> T) async rethrows -> T {
+    base.detail = detail
+    base.now = { Clock.now }
+    defer { detail = base.detail }
+    return try await call(base)
+  }
+  func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit { try await through { try await $0.updateDocument(id, body) } }
+  func saveContact(_ id: String, phone: String?, email: String?) async throws -> Customer { try await through { try await $0.saveContact(id, phone: phone, email: email) } }
+  func schedule(_ id: String, at: Date, channel: String) async throws -> ScheduledSend { try await through { try await $0.schedule(id, at: at, channel: channel) } }
+  func cancelSchedule(_ id: String) async throws { try await through { try await $0.cancelSchedule(id) } }
+  func setFollowUps(_ id: String, on: Bool) async throws -> Bool { try await through { try await $0.setFollowUps(id, on: on) } }
   func convert(_ id: String) async throws -> String { detail.doc.id }
   func pdf(_ id: String) async throws -> Data { Data() }
   func chat(path: String, messages: [ChatTurn]) async throws -> String { Sample.chat[1].text }
@@ -89,11 +103,16 @@ final class GalleryService: LoroService, @unchecked Sendable {
   var web: WebSession? { nil }
 }
 
+/// The moment every picture is drawn at, readable from anywhere (the sample server's clock too).
+enum Clock {
+  /// Monday 21 December 2026, 12:30 UTC (7:30 in the morning, Eastern): three hours after María opened her invoice.
+  static let now = ISO8601DateFormatter().date(from: "2026-12-21T12:30:00Z")!
+}
+
 @MainActor
 enum G {
   static let t = Shots.t
-  /// Monday 21 December 2026, 12:30 UTC: three hours after María opened her invoice.
-  static let now = ISO8601DateFormatter().date(from: "2026-12-21T12:30:00Z")!
+  static let now = Clock.now
 
   static let longName = "María Fernanda Rodríguez-Castellanos"
   static let longCompany = "Restaurante La Esquina del Sabor"
@@ -103,6 +122,18 @@ enum G {
     l.docs.insert(DocRow(id: "big", number: "F-0014", kind: .invoice, status: .sent, customer: "\(longName) · \(longCompany)", summary: "Remodelación completa de la cocina y el salón del restaurante, con permisos", issueDate: "2026-12-21", dueDate: "2027-01-05", totalCents: 125_000_000, viewCount: 12), at: 0)
     l.totals.owed = .init(count: 3, cents: 125_355_000)
     l.totals.collected = .init(count: 9, cents: 104_612_050)
+    l.total = l.docs.count
+    return l
+  }
+
+  /// Two with a send waiting for its time: a draft, and one that already went out and was opened.
+  static var scheduledList: DocList {
+    var l = Sample.list
+    var again = Sample.rows[0]
+    again.scheduledSendAt = "2026-12-23T13:00:00Z"; again.scheduledChannel = "email"; again.viewCount = 12
+    var est = Sample.rows[3]
+    est.scheduledSendAt = "2026-12-23T13:00:00Z"; est.scheduledChannel = "sms"
+    l.docs = [Sample.rows[5], again, est, Sample.rows[1]]
     l.total = l.docs.count
     return l
   }
@@ -124,6 +155,29 @@ enum G {
     d.doc.customer.email = ""; d.smsReady = false; d.whatsappLoro = true
     d.events = [.init(kind: "created", text: "Creada", at: "2026-12-21T12:10:00Z")]
   }
+  /// A draft set to go out by itself tomorrow morning.
+  static let draftScheduled = detail { d in
+    d.doc.status = .draft; d.doc.number = "F-0013"; d.doc.sentAt = nil; d.doc.lastViewedAt = nil; d.doc.viewCount = 0
+    d.doc.scheduledSendAt = "2026-12-22T13:00:00Z"; d.doc.scheduledChannel = "sms"
+    d.events = [.init(kind: "created", text: "Creada", at: "2026-12-21T12:10:00Z")]
+  }
+  /// A draft for a client nobody has a cell or an email for.
+  static let draftNobody = detail { d in
+    d.doc.status = .draft; d.doc.number = "F-0013"; d.doc.sentAt = nil; d.doc.lastViewedAt = nil; d.doc.viewCount = 0
+    d.doc.customer = Customer(name: "Sofía Ramírez"); d.whatsappShare = ""; d.whatsappLoro = true
+    d.events = [.init(kind: "created", text: "Creada", at: "2026-12-21T12:10:00Z")]
+  }
+  /// A sent invoice whose client only has a cell: sending by email asks for the email.
+  static let sentNoEmail = detail { d in
+    d.doc.customer.email = ""
+  }
+  /// A sent invoice just changed in the editor.
+  static let edited = detail { d in
+    d.events.insert(.init(kind: "edited", text: "Editada", at: "2026-12-21T12:28:00Z"), at: 0)
+  }
+  static let followOff = detail { d in
+    d.followUps = FollowUps(on: false, sent: 1, next: nil)
+  }
   static let paid = detail { d in
     d.doc.status = .paid; d.doc.number = "F-0010"; d.doc.paidAt = "2026-12-19T18:20:00Z"; d.doc.paidVia = "manual"; d.amountDueCents = 0
     d.doc.viewCount = 4; d.doc.lastViewedAt = "2026-12-19T17:55:00Z"
@@ -136,6 +190,7 @@ enum G {
     d.doc.issueDate = "2026-11-28"; d.doc.dueDate = "2026-12-13"; d.doc.lateFee = .flat(amountCents: 2_500, graceDays: 5)
     d.doc.viewCount = 1; d.doc.lastViewedAt = "2026-11-29T16:00:00Z"
     d.lateFeeCents = 2_500; d.amountDueCents = 235_700
+    d.followUps = FollowUps(on: true, sent: 2, next: .init(on: "2026-12-27", kind: "overdue"))
     d.events = [
       .init(kind: "reminder_email", text: "Recordatorio por correo a juan@example.com", at: "2026-12-20T14:00:00Z"),
       .init(kind: "viewed", text: "Juan la abrió", at: "2026-11-29T16:00:00Z"),
@@ -148,6 +203,7 @@ enum G {
     d.doc.items = [LineItem(description: "Remodelación completa de baño principal", quantity: 1, unitPriceCents: 850_000, source: .said)]
     d.doc.subtotalCents = 850_000; d.doc.totalCents = 850_000; d.doc.viewCount = 0; d.doc.lastViewedAt = nil; d.doc.notes = ""
     d.amountDueCents = 850_000
+    d.followUps = FollowUps(on: true, sent: 0, next: .init(on: "2026-12-22", kind: "unopened"))
     d.events = [.init(kind: "sent_email", text: "Enviado por correo a ana@example.com", at: "2026-12-20T15:04:00Z"), .init(kind: "created", text: "Creado", at: "2026-12-20T15:01:00Z")]
   }
   static let estimateAccepted = detail { d in
@@ -164,6 +220,7 @@ enum G {
     d.doc.subtotalCents = 125_000_000; d.doc.taxRate = 6; d.doc.taxCents = 7_500_000; d.doc.totalCents = 132_500_000
     d.doc.dueDate = "2026-12-01"; d.doc.lateFee = .percent(percent: 1.5, graceDays: 0); d.lateFeeCents = 1_987_500; d.amountDueCents = 134_487_500
     d.doc.viewCount = 12
+    d.followUps = FollowUps(on: true, sent: 8, next: nil)
   }
 
   static let member: Me = {
@@ -255,11 +312,20 @@ struct DocsHost: View {
 struct DocHost: View {
   @State var model: DocumentModel
   var sheet = false
+  var sheetHeight: CGFloat = 430
   var startAt: UnitPoint?
-  init(_ detail: DocDetail, askShared: Bool = false, notice: DocumentModel.Notice? = nil, sheet: Bool = false, startAt: UnitPoint? = nil, service: LoroService? = nil) {
+  /// `prepare` puts the model in a state before it is drawn (the sheet on one of its steps).
+  init(_ detail: DocDetail, askShared: Bool = false, askResend: Bool = false, notice: DocumentModel.Notice? = nil, sheet: Bool = false, sheetHeight: CGFloat = 430, startAt: UnitPoint? = nil, service: LoroService? = nil, prepare: @MainActor (DocumentModel) -> Void = { _ in }) {
     self.startAt = startAt
-    _model = State(initialValue: DocumentModel(id: detail.doc.id, service: service ?? GalleryService(detail: detail), lang: .es, detail: service == nil ? detail : nil, askShared: askShared, notice: notice))
+    let m = DocumentModel(id: detail.doc.id, service: service ?? GalleryService(detail: detail), lang: .es, detail: service == nil ? detail : nil, askShared: askShared, askResend: askResend, notice: notice)
+    // Pictures are drawn on Eastern time, whatever this Mac is set to.
+    var eastern = Calendar(identifier: .gregorian)
+    eastern.timeZone = TimeZone(identifier: "America/New_York")!
+    m.calendar = eastern
+    prepare(m)
+    _model = State(initialValue: m)
     self.sheet = sheet
+    self.sheetHeight = sheetHeight
   }
   var body: some View {
     DocumentView(model: model, onBack: {}, onOpen: { _ in }, onEdit: { _ in }, onOpenWeb: { _ in }, now: G.now, frozenAt: G.t, startAt: startAt)
@@ -270,13 +336,25 @@ struct DocHost: View {
             Palette.forest.opacity(0.45).ignoresSafeArea()
             VStack(spacing: 0) {
               Capsule().fill(Palette.line).frame(width: 36, height: 5).padding(.top, Space.xs)
-              SendSheet(model: model, onOwnWhatsApp: {})
-                .frame(maxHeight: 430)
+              SendSheet(model: model, now: G.now, onOwnWhatsApp: {})
+                .frame(maxHeight: sheetHeight)
             }
             .background(UnevenRoundedRectangle(topLeadingRadius: Radius.xl, topTrailingRadius: Radius.xl, style: .continuous).fill(Palette.page).ignoresSafeArea(edges: .bottom))
           }
         }
       }
+  }
+}
+
+/// "Guardar y enviar" pressed with an email that isn't one.
+struct ContactErrorHost: View {
+  var body: some View {
+    DocHost(G.sentNoEmail, sheet: true, sheetHeight: 520, prepare: { m in
+      m.showSend = true
+      m.askContact(need: .email, then: .send(.email))
+      m.contactEmail = "maria@restaurante"
+      Task { await m.saveContact() }
+    })
   }
 }
 
@@ -364,6 +442,8 @@ struct MoreHost: View {
   Shot("35-docs-long") { DocsHost(list: G.longList) },
   Shot("36-docs-no-matches") { DocsHost(query: "zzz", service: GalleryService()) },
   Shot("37-docs-estimates-empty") { DocsHost(list: DocList(totals: Sample.list.totals, docs: Sample.rows.filter { $0.kind == .invoice }, total: 4), kind: .estimate) },
+  Shot("38-docs-scheduled", dark: true) { DocsHost(list: G.scheduledList) },
+  Shot("38b-docs-scheduled-estimates") { DocsHost(list: G.scheduledList, kind: .estimate) },
   // Un documento
   Shot("40-doc-sent", dark: true) { DocHost(Sample.detail) },
   Shot("40b-doc-sent-middle") { DocHost(Sample.detail, startAt: .center) },
@@ -385,6 +465,24 @@ struct MoreHost: View {
   Shot("49b-doc-long-middle") { DocHost(G.long, startAt: .center) },
   Shot("4a-doc-error") { DocHost(Sample.detail, service: SampleService(failWith: .offline)) },
   Shot("4b-doc-failed-action") { DocHost(Sample.detail, notice: .init(.bad, "No hay conexión. Revisa tu internet e intenta otra vez.")) },
+  // Editar, el contacto del cliente, enviar más tarde, seguimiento automático
+  Shot("4e-doc-followup-edit", dark: true) { DocHost(Sample.detail) },
+  Shot("4e2-doc-followup-edit-actions", dark: true) { DocHost(Sample.detail, startAt: .bottom) },
+  Shot("4e3-doc-followup-off") { DocHost(G.followOff) },
+  Shot("4f-doc-scheduled", dark: true) { DocHost(G.draftScheduled) },
+  Shot("4g-doc-contact-sheet", dark: true) { DocHost(G.draftNobody, sheet: true, sheetHeight: 520, prepare: { $0.openSend() }) },
+  Shot("4g2-doc-contact-sheet-email") {
+    DocHost(G.sentNoEmail, sheet: true, sheetHeight: 520, prepare: { m in
+      m.showSend = true
+      m.askContact(need: .email, then: .send(.email))
+      m.contactEmail = "maria@restaurante.com"
+    })
+  },
+  Shot("4g3-doc-contact-sheet-error") { ContactErrorHost() },
+  Shot("4h-doc-later-sheet", dark: true) { DocHost(G.draft, sheet: true, sheetHeight: 640, prepare: { $0.openLater(now: G.now) }) },
+  Shot("4h2-doc-later-from-ways") { DocHost(Sample.detail, sheet: true, sheetHeight: 640, prepare: { m in m.openSend(); m.openLater(now: G.now); m.pickLaterDay(G.now.addingTimeInterval(3 * 86_400), now: G.now); m.laterWay = .email }) },
+  Shot("4h3-doc-send-sheet-nobody") { DocHost(G.sentNoEmail, sheet: true) },
+  Shot("4i-doc-resend-question", dark: true) { DocHost(G.edited, askResend: true) },
   // Clientes
   Shot("50-clients", dark: true) { ClientsHost(G.manyClients) },
   Shot("51-clients-empty") { ClientsHost([]) },

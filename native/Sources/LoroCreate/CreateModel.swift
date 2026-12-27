@@ -77,6 +77,22 @@ public final class CreateModel {
   /// True when the words came from the voice conversation.
   public private(set) var spoken = false
 
+  /// A saved document being changed, rather than a new one being made.
+  public struct Editing: Equatable, Sendable {
+    public var id: String
+    public var number: String
+    /// It had already gone out to the client when the editor opened.
+    public var wasSent: Bool
+    /// "YYYY-MM-DD". The days a sent document is due in count from here.
+    public var issueDate: String
+  }
+  /// Nil when a new document is being made.
+  public let editing: Editing?
+  /// The document as it was when the editor opened: closing only asks once something changed.
+  private var original: CreateDraft?
+  /// After saving changes: the document had already gone out (so it may need sending again).
+  public private(set) var savedWasSent = false
+
   /// Lines whose price was sent to "Mis precios", by the line's id.
   public private(set) var priceSaves: [UUID: PriceSave] = [:]
 
@@ -89,6 +105,19 @@ public final class CreateModel {
     self.service = service; self.settings = settings; self.lang = lang
     draft = CreateDraft(settings: settings, lang: lang)
     phase = .idle; summary = ""; questions = []; suggestions = []; saveErrors = []
+    editing = nil
+  }
+
+  /// Opens a saved document to be changed: the review screen, filled in from the document.
+  /// Saving sends the changes to that document instead of making a new one.
+  public init(service: LoroService, settings: Settings, lang: Lang, editing doc: Doc, saveErrors: [String] = []) {
+    self.service = service; self.settings = settings; self.lang = lang
+    let filled = CreateDraft(doc: doc, settings: settings, lang: lang)
+    editing = Editing(id: doc.id, number: doc.number, wasSent: doc.status == .sent, issueDate: doc.issueDate)
+    draft = filled
+    phase = .review; summary = ""; questions = []; suggestions = []; self.saveErrors = saveErrors
+    original = filled
+    chosenKind = doc.kind
   }
 
   /// A model already in a given state, for previews, pictures and picking work back up.
@@ -96,6 +125,7 @@ public final class CreateModel {
     self.service = service; self.settings = settings; self.lang = lang
     self.draft = draft; self.phase = phase; self.summary = summary; self.questions = questions
     self.suggestions = suggestions; self.saveErrors = saveErrors; self.questionError = questionError
+    editing = nil
   }
 
   private var text: CreateText { CreateText(lang) }
@@ -249,18 +279,26 @@ public final class CreateModel {
 
   /// Invoice or estimate. Loro's summary is said again for the new kind.
   public func setKind(_ kind: DocKind) {
-    guard draft.kind != kind else { return }
+    // A saved document keeps its kind: an invoice doesn't become an estimate.
+    guard draft.kind != kind, editing == nil else { return }
     draft.kind = kind
     if !summary.isEmpty { summary = draft.summary(lang: lang) }
   }
 
   /// Everything that still stops the save, checked the way the server will check it.
   public var problems: CreateRules.Problems { CreateRules.problems(draft, lang: lang) }
-  public var canContinue: Bool { !saving && savedId == nil && problems.isEmpty }
+  public var canContinue: Bool { !saving && savedId == nil && problems.isEmpty && (editing == nil || changed) }
+  /// A saved document that is open to be changed has something different from when it opened.
+  public var changed: Bool { editing != nil && draft != original }
   /// The details, in plain words, for the review page.
-  public var terms: [CreateRules.Term] { CreateRules.terms(draft, lang: lang) }
-  /// True once closing would throw work away.
-  public var hasWork: Bool { phase == .review && savedId == nil && draft.hasWork }
+  public var terms: [CreateRules.Term] {
+    CreateRules.terms(draft, lang: lang, issuedOn: editing?.wasSent == true ? editing?.issueDate : nil)
+  }
+  /// True once closing would throw work away: anything typed on a new document, any change to a saved one.
+  public var hasWork: Bool {
+    guard phase == .review, savedId == nil else { return false }
+    return editing == nil ? draft.hasWork : changed
+  }
 
   /// Call when the client's name changes: looks for saved clients a moment after the typing stops.
   public func customerNameChanged() {
@@ -345,7 +383,7 @@ public final class CreateModel {
   @discardableResult
   public func save() async -> Result<String, SaveError> {
     if let savedId { return .success(savedId) }
-    guard !saving else { return .failure(SaveError(sentences: [])) }
+    guard !saving, editing == nil || changed else { return .failure(SaveError(sentences: [])) }
     let open = problems
     guard open.isEmpty else {
       saveErrors = open.sentences
@@ -355,6 +393,13 @@ public final class CreateModel {
     saveErrors = []
     defer { saving = false }
     do {
+      if let editing {
+        let reply = try await service.updateDocument(editing.id, draft.newDocument())
+        // An older server doesn't say; a document that was out when the editor opened still is.
+        savedWasSent = reply.wasSent || editing.wasSent
+        savedId = reply.id.isEmpty ? editing.id : reply.id
+        return .success(savedId ?? editing.id)
+      }
       let id = try await service.createDocument(draft.newDocument())
       savedId = id
       return .success(id)
@@ -368,6 +413,8 @@ public final class CreateModel {
         var seen: [String] = []
         for s in e.errors.map({ CreateRules.errorText($0, lang: lang) }) where !seen.contains(s) { seen.append(s) }
         saveErrors = seen
+      } else if editing != nil, let why = CreateRules.editFailure(e, kind: draft.kind, lang: lang) {
+        saveErrors = [why]
       } else if e.code == "offline" {
         saveErrors = [w.message(for: "offline")]
       } else {

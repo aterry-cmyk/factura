@@ -10,6 +10,18 @@ describe("a document's history in words", () => {
     expect(eventText({ kind: "client_replied_whatsapp", detail: "Gracias, mañana pago" }, "es")).toBe("El cliente respondió por WhatsApp: Gracias, mañana pago");
   });
 
+  it("says how and to whom a scheduled send and a follow-up went, and why Loro wrote", () => {
+    expect(eventText({ kind: "sent_scheduled", detail: "email:maria@example.com" }, "es")).toBe("Enviada a la hora programada por correo a maria@example.com");
+    expect(eventText({ kind: "sent_scheduled", detail: "sms:+17035550123" }, "en")).toBe("Sent at the scheduled time by text to (703) 555-0123");
+    expect(eventText({ kind: "follow_up", detail: "due_soon:sms:+17035550123" }, "es")).toBe("Loro le escribió al cliente por mensaje de texto a (703) 555-0123: un día antes de que venza");
+    expect(eventText({ kind: "follow_up", detail: "overdue:email:maria@example.com" }, "en")).toBe("Loro wrote to the client by email to maria@example.com: because it's past due");
+    expect(eventText({ kind: "contact_added", detail: "+17035550123 · maria@example.com" }, "es")).toBe("Contacto del cliente: (703) 555-0123 · maria@example.com");
+    expect(eventText({ kind: "edited", detail: "" }, "es")).toBe("Editada");
+    // Why a scheduled send failed is the provider's or the server's word: never shown.
+    expect(eventText({ kind: "schedule_failed", detail: "sms:no_recipient" }, "es")).toBe("No se pudo mandar a la hora programada");
+    expect(eventText({ kind: "follow_up_failed", detail: "Twilio 500" }, "en")).toBe("The automatic follow-up failed");
+  });
+
   it("shows an online payment's cents as money", () => {
     expect(eventText({ kind: "paid_online", detail: "270300" }, "en")).toBe("Paid online: $2,703.00");
     expect(eventText({ kind: "paid_online", detail: "270300" }, "es")).toMatch(/^Pagada en línea: \$?\s?2,703\.00/);

@@ -132,6 +132,22 @@ export interface Doc {
   /** How the customer chose to pay online, and the method fee they covered on top of the invoice. */
   payMethod: "card" | "ach" | null;
   payMethodFeeCents: number;
+  /** Waiting to be sent: when (an instant, UTC) and how. Both null when nothing is scheduled. */
+  scheduledSendAt: string | null;
+  scheduledChannel: SendChannel | null;
+  /** The owner's switch for automatic follow-ups on this document, and what was already sent. */
+  followUpsOn: boolean;
+  followUpsSent: FollowUpSent[];
+}
+
+export type SendChannel = "email" | "sms" | "whatsapp";
+
+/** Why Loro writes to a client on its own (lib/reminders.ts). */
+export type FollowUpKind = "unopened" | "due_soon" | "due" | "overdue" | "expiring";
+export interface FollowUpSent {
+  kind: FollowUpKind;
+  /** The UTC day it went out, YYYY-MM-DD. */
+  on: string;
 }
 
 export const REMINDER_CHOICES = [0, 3, 7, 14, 30] as const;

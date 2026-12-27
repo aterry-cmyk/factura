@@ -32,5 +32,6 @@ export const sampleDoc = (over: Partial<Doc> = {}): Doc => ({
   reminderCount: 0,
   createdAt: "2026-10-01T12:00:00Z",
   acceptedAt: null, acceptedBy: "", paidVia: null, paidAmountCents: null, payMethod: null, payMethodFeeCents: 0,
+  scheduledSendAt: null, scheduledChannel: null, followUpsOn: true, followUpsSent: [],
   ...over,
 });

@@ -243,19 +243,44 @@ struct MakingCover: View {
 
 /// A document's page holding on to its own model: made once per document, not again each time
 /// something around it changes (which would leave the page with an empty, never-loaded one).
+/// "Editar" opens the same review screen used to make a document, filled in from this one; once
+/// the changes are saved the page reads the document again and, if it had already gone out,
+/// asks whether to send it again.
 struct DocumentScreen: View {
+  /// The editor that is open, with its own model.
+  struct Editor: Identifiable {
+    let id = UUID()
+    let model: CreateModel
+  }
+
   @State private var model: DocumentModel
+  @State private var editor: Editor?
+  let app: AppModel
   let onBack: () -> Void
   let onOpen: (String) -> Void
   let onOpenWeb: (String) -> Void
 
   init(id: String, app: AppModel, onBack: @escaping () -> Void, onOpen: @escaping (String) -> Void, onOpenWeb: @escaping (String) -> Void) {
     _model = State(initialValue: DocumentModel(id: id, service: app.service, lang: app.lang, explain: { app.handle($0) }))
+    self.app = app
     self.onBack = onBack; self.onOpen = onOpen; self.onOpenWeb = onOpenWeb
   }
 
   var body: some View {
-    DocumentView(model: model, onBack: onBack, onOpen: onOpen, onOpenWeb: onOpenWeb)
+    DocumentView(model: model, onBack: onBack, onOpen: onOpen, onEdit: { _ in edit() }, onOpenWeb: onOpenWeb)
+      .cover(item: $editor) { open in
+        CreateFlow(model: open.model, start: .editing, onSaved: { _ in
+          let wasSent = open.model.savedWasSent
+          editor = nil
+          Task { await model.edited(wasSent: wasSent) }
+        }, onClose: { editor = nil })
+      }
+  }
+
+  /// Only a draft or a sent, unpaid document opens (the page doesn't offer it for the rest).
+  private func edit() {
+    guard let me = app.me, let doc = model.doc, EditLogic.canEdit(kind: doc.kind, status: doc.status) else { return }
+    editor = Editor(model: CreateModel(service: app.service, settings: me.settings, lang: app.lang, editing: doc))
   }
 }
 

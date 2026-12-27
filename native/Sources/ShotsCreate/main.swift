@@ -55,6 +55,28 @@ enum Make {
     return s
   }
 
+  /// The sample invoice (sent, or still a draft) open to be changed, with a change made.
+  static func editing(draft: Bool = false, _ change: (inout CreateDraft) -> Void) -> CreateModel {
+    var doc = Sample.doc
+    if draft { doc.status = .draft; doc.number = "F-0013" }
+    let m = CreateModel(service: SampleService(), settings: Sample.settings, lang: .es, editing: doc)
+    change(&m.draft)
+    return m
+  }
+
+  /// The sample draft with the client's cell and email filled in.
+  static var withContact: CreateDraft {
+    var d = heard(confirmed: true)
+    d.customer = Customer(name: "María Fernanda Rodríguez", email: "maria@example.com", phone: "(301) 555-0100")
+    return d
+  }
+  /// A cell with too few digits and an email with no ending.
+  static var wrongContact: CreateDraft {
+    var d = heard(confirmed: true)
+    d.customer = Customer(name: "María", email: "maria@restaurante", phone: "301 555")
+    return d
+  }
+
   static var byHand: CreateModel {
     let m = CreateModel(service: SampleService(), settings: Sample.settings, lang: .es)
     m.startByHand()
@@ -66,6 +88,15 @@ enum Make {
     FollowUp(question: "¿La pintura la pones tú o el cliente?", options: ["Yo la pongo", "El cliente", "Mitad y mitad"]),
     FollowUp(question: "¿Incluye reparar las paredes antes de pintar?", options: ["Sí", "No"]),
   ]
+}
+
+/// Saves changes to the sample invoice on appearing, to see the page right after.
+struct EditSavedHost: View {
+  @State var model = Make.editing { $0.lines[1].price = "150" }
+  var body: some View {
+    ReviewView(model: model, frozenAt: Make.t)
+      .task { await model.save() }
+  }
 }
 
 /// Saves the sample draft on appearing, to see the page right after a save.
@@ -128,6 +159,17 @@ struct PriceSavedHost: View {
   },
   Shot("49-review-by-hand", dark: true) { ReviewView(model: Make.byHand, frozenAt: Make.t) },
   Shot("50-review-saved") { SavedHost() },
+  // The client's cell and email, always showing; and changing a saved document
+  Shot("52-review-contact", dark: true) { ReviewView(model: Make.model(Make.withContact), frozenAt: Make.t) },
+  Shot("52b-review-contact-empty") { ReviewView(model: Make.model(Make.heard(confirmed: true)), frozenAt: Make.t, startAt: .client) },
+  Shot("52c-review-contact-wrong") { ReviewView(model: Make.model(Make.wrongContact), frozenAt: Make.t, startAt: .client) },
+  Shot("53-review-edit-sent", dark: true) { ReviewView(model: CreateModel(service: SampleService(), settings: Sample.settings, lang: .es, editing: Sample.doc), frozenAt: Make.t) },
+  Shot("53b-review-edit-sent-bottom") { ReviewView(model: Make.editing { $0.lines[1].price = "150" }, frozenAt: Make.t, startAt: .totals) },
+  Shot("53d-review-edit-draft-changed") { ReviewView(model: Make.editing(draft: true) { $0.customer.phone = "(240) 555-0142" }, frozenAt: Make.t) },
+  Shot("53c-review-edit-closed") {
+    ReviewView(model: CreateModel(service: SampleService(), settings: Sample.settings, lang: .es, editing: Sample.doc, saveErrors: [Words(.es).message(for: "closed")]), frozenAt: Make.t, startAt: .totals)
+  },
+  Shot("54-review-edit-saved") { EditSavedHost() },
   // The details
   Shot("60-terms", dark: true) { TermsSheet(model: Make.model(Make.heard(confirmed: true))) },
   Shot("61-terms-late-fee") { TermsSheet(model: Make.model(Make.heard(confirmed: true, settings: Make.taxed), settings: Make.taxed), startAt: .tax) },

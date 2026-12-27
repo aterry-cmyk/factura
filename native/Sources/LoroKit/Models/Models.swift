@@ -182,6 +182,10 @@ public struct Doc: Codable, Equatable, Identifiable, Sendable {
   public var paidAt: String?
   public var acceptedAt: String?
   public var paidVia: String?
+  /// When Loro will send it by itself (an ISO instant, UTC), and how: "email", "sms" or "whatsapp".
+  /// Nil when nothing is scheduled, and always nil from a server that can't schedule yet.
+  public var scheduledSendAt: String?
+  public var scheduledChannel: String?
 }
 
 /// One row in Facturas or Estimados (GET /api/app/documents).
@@ -199,9 +203,13 @@ public struct DocRow: Codable, Equatable, Identifiable, Hashable, Sendable {
   public var totalCents: Int
   public var overdue: Bool
   public var viewCount: Int
-  public init(id: String, number: String, kind: DocKind, status: DocStatus, customer: String, summary: String, issueDate: String, dueDate: String, totalCents: Int, overdue: Bool = false, viewCount: Int = 0) {
+  /// When Loro will send it by itself, and how; nil when nothing is scheduled (or on an older server).
+  public var scheduledSendAt: String?
+  public var scheduledChannel: String?
+  public init(id: String, number: String, kind: DocKind, status: DocStatus, customer: String, summary: String, issueDate: String, dueDate: String, totalCents: Int, overdue: Bool = false, viewCount: Int = 0, scheduledSendAt: String? = nil, scheduledChannel: String? = nil) {
     self.id = id; self.number = number; self.kind = kind; self.status = status; self.customer = customer; self.summary = summary
     self.issueDate = issueDate; self.dueDate = dueDate; self.totalCents = totalCents; self.overdue = overdue; self.viewCount = viewCount
+    self.scheduledSendAt = scheduledSendAt; self.scheduledChannel = scheduledChannel
   }
 }
 
@@ -256,6 +264,63 @@ public struct DocDetail: Codable, Equatable, Sendable {
   public var projectId: String?
   public var amountDueCents: Int
   public var lateFeeCents: Int
+  /// Where Loro's automatic follow-ups stand. Nil from a server that doesn't do them yet.
+  public var followUps: FollowUps?
+}
+
+/// Loro's automatic follow-ups for one document: whether they are on, how many went out, and the
+/// next one planned (nil when nothing more is planned, or when they are off).
+public struct FollowUps: Codable, Equatable, Hashable, Sendable {
+  public struct Next: Codable, Equatable, Hashable, Sendable {
+    /// The day it goes out: "YYYY-MM-DD", a plain calendar date.
+    public var on: String
+    /// Why: unopened, due_soon, due, overdue or expiring.
+    public var kind: String
+    public init(on: String, kind: String) { self.on = on; self.kind = kind }
+    public init(from decoder: Decoder) throws {
+      let c = try? decoder.container(keyedBy: CodingKeys.self)
+      on = (try? c?.decode(String.self, forKey: .on)) ?? ""
+      kind = (try? c?.decode(String.self, forKey: .kind)) ?? ""
+    }
+  }
+  public var on: Bool
+  public var sent: Int
+  public var next: Next?
+  public init(on: Bool, sent: Int = 0, next: Next? = nil) { self.on = on; self.sent = sent; self.next = next }
+
+  // Lenient: a field the server adds, drops or mistypes never breaks the document's page.
+  public init(from decoder: Decoder) throws {
+    let c = try? decoder.container(keyedBy: CodingKeys.self)
+    on = (try? c?.decode(Bool.self, forKey: .on)) ?? false
+    sent = (try? c?.decode(Int.self, forKey: .sent)) ?? 0
+    let n = try? c?.decode(Next.self, forKey: .next)
+    next = n.flatMap { $0.on.isEmpty ? nil : $0 }
+  }
+}
+
+/// What saving changes to a document answers (PUT /api/documents/<id>).
+public struct DocEdit: Codable, Equatable, Sendable {
+  public var id: String
+  /// True when the document had already gone out to the client. Older servers don't say.
+  public var wasSent: Bool
+  public init(id: String, wasSent: Bool = false) { self.id = id; self.wasSent = wasSent }
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    wasSent = (try? c.decode(Bool.self, forKey: .wasSent)) ?? false
+  }
+}
+
+/// A send that is waiting for its time (POST /api/documents/<id>/schedule).
+public struct ScheduledSend: Codable, Equatable, Sendable {
+  public var scheduledSendAt: String
+  public var scheduledChannel: String
+  public init(scheduledSendAt: String, scheduledChannel: String) { self.scheduledSendAt = scheduledSendAt; self.scheduledChannel = scheduledChannel }
+  public init(from decoder: Decoder) throws {
+    let c = try? decoder.container(keyedBy: CodingKeys.self)
+    scheduledSendAt = (try? c?.decode(String.self, forKey: .scheduledSendAt)) ?? ""
+    scheduledChannel = (try? c?.decode(String.self, forKey: .scheduledChannel)) ?? ""
+  }
 }
 
 /// A client with what they owe (GET /api/app/clients).

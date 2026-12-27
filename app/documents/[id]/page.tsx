@@ -14,14 +14,16 @@ import { emailConfigured, smsConfigured } from "@/lib/send";
 import { isDemo } from "@/lib/demo";
 import { getDocument, getSettings, listEvents } from "@/lib/store";
 import { projectForEstimate } from "@/lib/projects-store";
+import { followUpState } from "@/lib/reminders";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { headerUser, pageCtx } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DocumentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ edited?: string }> }) {
   const { id } = await params;
+  const { edited } = await searchParams;
   const ctx = await pageCtx();
   const [doc, settings] = await Promise.all([getDocument(ctx.accountId, id), getSettings(ctx.accountId)]);
   if (!doc) notFound();
@@ -61,6 +63,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
         publicLink={publicUrl(doc, base)}
         whatsappShare={doc.customer.phone ? waMeLink(doc.customer.phone, shareText(shareParts(doc, base), doc.lang)) : ""}
         whatsappLoro={Boolean(doc.customer.phone) && whatsappConfigured() && Boolean(waTemplate(doc)) && (await clientAgreedToWhatsApp(doc.id))}
+        scheduled={doc.scheduledSendAt && doc.scheduledChannel ? { at: doc.scheduledSendAt, channel: doc.scheduledChannel } : null}
+        followUps={doc.status === "sent" ? followUpState(doc, todayIso()) : null}
+        edited={edited === "1"}
       />
       {doc.kind === "estimate" && doc.status === "accepted" && (
         <p className="note" style={{ marginTop: 12 }} data-testid="project-offer">

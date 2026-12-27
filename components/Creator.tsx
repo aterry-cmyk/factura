@@ -669,13 +669,14 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       body: JSON.stringify(body),
     }).catch(() => null);
     if (res?.ok) {
-      const { id } = (await res.json()) as { id: string };
-      window.location.href = `/documents/${id}`;
+      const { id, wasSent } = (await res.json()) as { id: string; wasSent?: boolean };
+      // Changes to one that was already sent: its page offers to send the new version.
+      window.location.href = `/documents/${id}${wasSent ? "?edited=1" : ""}`;
       return;
     }
     setBusy(false);
     const json = res ? ((await res.json().catch(() => ({}))) as { errors?: string[]; error?: string }) : {};
-    const blocked = blockMessage(json.error, lang);
+    const blocked = json.error === "closed" ? (lang === "es" ? "Esta ya está pagada o anulada." : "This one is already paid or void.") : blockMessage(json.error, lang);
     setErrors(blocked ? [blocked] : json.errors?.map((e) => errorText(e, lang)) ?? [t.errorGeneric]);
   }
 
@@ -905,6 +906,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
               </div>
             )}
           </div>
+          {edit && edit.status === "sent" && (
+            <p className="note" style={{ margin: 0 }} data-testid="editing-sent">
+              {lang === "es"
+                ? `Estás cambiando ${kind === "invoice" ? "la factura" : "el estimado"} ${edit.number}, que ya ${kind === "invoice" ? "fue enviada" : "fue enviado"}. Conserva su número y su enlace: tu cliente ve los cambios en cuanto guardes.`
+                : `You're changing ${kind === "invoice" ? "invoice" : "estimate"} ${edit.number}, which was already sent. It keeps its number and its link: your client sees the changes as soon as you save.`}
+            </p>
+          )}
           {summary && !edit && (
             <div className="msg from-loro rv-say" data-testid="loro-summary">
               <span className="msg-mark" aria-hidden="true"><img src="/brand/loro-icon.svg" alt="" width={28} height={28} /></span>
@@ -925,6 +933,13 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
             <label htmlFor="cust">{t.customerName}</label>
             <input id="cust" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
           </div>
+          <div className="row rv-contact">
+            <div className="grow"><label htmlFor="cust-phone">{t.customerPhone}</label><input id="cust-phone" type="tel" inputMode="tel" autoComplete="off" value={customer.phone.replace(/^\+1/, "")} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} /></div>
+            <div className="grow"><label htmlFor="cust-email">{t.customerEmail}</label><input id="cust-email" type="email" inputMode="email" autoComplete="off" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} /></div>
+          </div>
+          <p className="muted small" style={{ margin: 0 }} data-testid="contact-why">
+            {lang === "es" ? `Para mandarle ${kind === "invoice" ? "la factura" : "el estimado"} por texto o correo.` : `To send them the ${kind === "invoice" ? "invoice" : "estimate"} by text or email.`}
+          </p>
           {items.map((i, n) => {
             const attention = i.source === "suggested" && !i.confirmed;
             const cents = parseMoney(i.price);
@@ -1160,7 +1175,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       <div className="footer-bar">
         <button className="btn" onClick={() => (step === 0 ? (voice.stop(), setStage("review")) : goToStep(step - 1))}>{t.back}</button>
         {last ? (
-          <button className="btn primary" disabled={busy || !stepOk()} onClick={create}>{busy ? t.generating : t.generate}</button>
+          <button className="btn primary" disabled={busy || !stepOk()} aria-busy={busy || undefined} onClick={create} data-testid="save-doc">{busy ? t.generating : edit ? t.save : t.generate}</button>
         ) : (
           <button className="btn primary" disabled={!stepOk()} onClick={() => goToStep(step + 1)}>{t.next}</button>
         )}

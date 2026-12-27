@@ -18,8 +18,11 @@ describe("what he hears about", () => {
     expect(noticeFor("accepted_by_customer")).toBe("accepted");
     expect(noticeFor("paid_online")).toBe("paid");
     expect(noticeFor("client_replied_whatsapp")).toBe("replied");
+    expect(noticeFor("sent_scheduled")).toBe("sent");
+    expect(noticeFor("follow_up")).toBe("follow_up");
+    expect(noticeFor("schedule_failed")).toBe("schedule_failed");
     // Failures, his own edits and marks: no notification.
-    for (const k of ["sent_email_failed", "created", "edited", "paid", "void", "shared_whatsapp", "email_delivered"]) expect(noticeFor(k)).toBeNull();
+    for (const k of ["follow_up_failed", "sent_scheduled_failed", "contact_added", "sent_email_failed", "created", "edited", "paid", "void", "shared_whatsapp", "email_delivered"]) expect(noticeFor(k)).toBeNull();
   });
 
   it("says it in his language, with the client, the document and the money", () => {
@@ -29,6 +32,12 @@ describe("what he hears about", () => {
     expect(noticeText("paid", "paid_online", "150000", doc, "es").body).toBe("Recibiste $1,500.00 por la factura F-0007.");
     expect(noticeText("accepted", "accepted_by_customer", "Ana", { ...doc, kind: "estimate", number: "E-0002" }, "es").title).toBe("✅ Juan Pérez aceptó el estimado E-0002");
     expect(noticeText("bounced", "email_bounced", "juan@exmple.com", doc, "en").body).toContain("juan@exmple.com bounced");
+    // What Loro did on its own, and a scheduled send that went out or couldn't.
+    expect(noticeText("follow_up", "follow_up", "due_soon:sms:+13015550100", doc, "es").body).toBe("Loro le recordó a Juan Pérez su factura F-0007 por mensaje de texto.");
+    expect(noticeText("follow_up", "follow_up", "unopened:email:juan@example.com", { ...doc, kind: "estimate", number: "P-0002" }, "en").body).toBe("Loro reminded Juan Pérez about estimate P-0002 by email.");
+    expect(noticeText("sent", "sent_scheduled", "sms:+13015550100", doc, "es").body).toBe("La factura F-0007 ($2,200.00) le llegó a Juan Pérez por mensaje de texto.");
+    expect(noticeText("schedule_failed", "schedule_failed", "sms:no_recipient", doc, "es").body).toBe("No pude mandar la factura F-0007 a Juan Pérez. Ábrela y mándala tú.");
+    expect(noticeText("schedule_failed", "schedule_failed", "email:failed", { ...doc, kind: "estimate", number: "P-0002" }, "es").body).toBe("No pude mandar el estimado P-0002 a Juan Pérez. Ábrelo y mándalo tú.");
   });
 });
 

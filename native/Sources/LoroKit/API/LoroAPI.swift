@@ -64,6 +64,18 @@ public protocol LoroService: Sendable {
   func convert(_ id: String) async throws -> String
   func pdf(_ id: String) async throws -> Data
   func clients() async throws -> [ClientCard]
+  // Changing a document, the client's contact, sending later, and Loro's follow-ups. A server
+  // from before these answers 404: the screens say "not available yet" and carry on.
+  /// Saves changes to a draft or a sent, unpaid document (the same body as creating one).
+  func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit
+  /// The client's cell and email on this document and on the saved client. Nil leaves a field as
+  /// it is; "" clears it. Answers the client as the server now has it.
+  func saveContact(_ id: String, phone: String?, email: String?) async throws -> Customer
+  /// Sends it later, by "email", "sms" or "whatsapp". One schedule per document: again replaces it.
+  func schedule(_ id: String, at: Date, channel: String) async throws -> ScheduledSend
+  func cancelSchedule(_ id: String) async throws
+  /// Switches Loro's automatic follow-ups on or off for one document. Answers how it now stands.
+  func setFollowUps(_ id: String, on: Bool) async throws -> Bool
   // His own price list
   func myPrices() async throws -> MyPrices
   /// Saves lines (adding or changing; never removing others) and returns the whole list.
@@ -99,6 +111,11 @@ public extension LoroService {
   func readMyPrices(_ text: String) async throws -> [PriceDraft] { throw APIError(code: "setup", status: 501) }
   func supportTickets() async throws -> [SupportTicket] { throw APIError(code: "setup", status: 501) }
   func sendSupport(_ body: SupportBody) async throws -> SupportSent { throw APIError(code: "setup", status: 501) }
+  func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit { throw APIError(code: "setup", status: 501) }
+  func saveContact(_ id: String, phone: String?, email: String?) async throws -> Customer { throw APIError(code: "setup", status: 501) }
+  func schedule(_ id: String, at: Date, channel: String) async throws -> ScheduledSend { throw APIError(code: "setup", status: 501) }
+  func cancelSchedule(_ id: String) async throws { throw APIError(code: "setup", status: 501) }
+  func setFollowUps(_ id: String, on: Bool) async throws -> Bool { throw APIError(code: "setup", status: 501) }
 }
 
 /// What a web page opened inside the app needs: the site, and the sign-in cookie.
@@ -404,6 +421,37 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
     return c.id
   }
   public func pdf(_ id: String) async throws -> Data { try await raw(request("GET", "api/documents/\(id)/pdf")) }
+
+  // MARK: Changing a document, the client's contact, sending later, follow-ups
+
+  public func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit {
+    try await send("PUT", "api/documents/\(id)", body)
+  }
+  /// Only the fields that are given are sent: a field left out is not changed.
+  private struct ContactBody: Encodable { var phone: String?; var email: String? }
+  private struct ContactReply: Decodable { var customer: Customer }
+  public func saveContact(_ id: String, phone: String?, email: String?) async throws -> Customer {
+    (try await send("PATCH", "api/documents/\(id)/customer", ContactBody(phone: phone, email: email), as: ContactReply.self)).customer
+  }
+  private struct ScheduleBody: Encodable { var at: String; var channel: String }
+  public func schedule(_ id: String, at: Date, channel: String) async throws -> ScheduledSend {
+    try await send("POST", "api/documents/\(id)/schedule", ScheduleBody(at: LoroAPI.instant(at), channel: channel))
+  }
+  public func cancelSchedule(_ id: String) async throws {
+    let _: OK = try await send("DELETE", "api/documents/\(id)/schedule", Optional<Empty>.none)
+  }
+  private struct FollowBody: Encodable { var on: Bool }
+  private struct FollowReply: Decodable { var followUps: Bool }
+  public func setFollowUps(_ id: String, on: Bool) async throws -> Bool {
+    (try await send("PATCH", "api/documents/\(id)/follow-ups", FollowBody(on: on), as: FollowReply.self)).followUps
+  }
+  /// A moment as the server takes it: UTC, to the second ("2026-12-27T13:00:00Z").
+  public static func instant(_ date: Date) -> String {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime]
+    f.timeZone = TimeZone(identifier: "UTC")
+    return f.string(from: date)
+  }
   private struct ClientsReply: Decodable { var clients: [ClientCard] }
   public func clients() async throws -> [ClientCard] { (try await get("api/app/clients", as: ClientsReply.self)).clients }
 

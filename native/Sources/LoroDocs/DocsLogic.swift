@@ -141,15 +141,16 @@ public enum DocsLogic {
   public static func actions(kind: DocKind, status: DocStatus) -> ActionPlan {
     // A draft has no client page yet: copying the link is what sends it out (as on the web).
     let out: [Action] = [.resend, .shareLink, .copyLink, .viewAsClient, .pdf]
+    // Editing stays open until the document is paid, accepted or void (EditLogic.canEdit).
     switch (status, kind) {
     case (.draft, .invoice):
       return ActionPlan(primary: .send, strong: nil, quiet: [.edit, .copyLink, .pdf, .markPaid], danger: .void)
     case (.draft, .estimate):
       return ActionPlan(primary: .send, strong: nil, quiet: [.edit, .copyLink, .pdf, .markAccepted, .convert], danger: .void)
     case (.sent, .invoice):
-      return ActionPlan(primary: .markPaid, strong: nil, quiet: out, danger: .void)
+      return ActionPlan(primary: .markPaid, strong: nil, quiet: [.edit] + out, danger: .void)
     case (.sent, .estimate):
-      return ActionPlan(primary: .markAccepted, strong: .convert, quiet: out, danger: .void)
+      return ActionPlan(primary: .markAccepted, strong: .convert, quiet: [.edit] + out, danger: .void)
     case (.paid, _):
       return ActionPlan(primary: nil, strong: nil, quiet: [.shareLink, .copyLink, .viewAsClient, .pdf] + (kind == .invoice ? [.markUnpaid] : []), danger: nil)
     case (.accepted, .estimate):
@@ -202,32 +203,45 @@ public enum DocsLogic {
   public struct SendOption: Equatable, Identifiable, Sendable {
     public let way: SendWay
     public let title: String
-    /// Where it goes, when it can be sent.
+    /// Where it goes, or what is asked for first when the client has no cell or email for it.
     public let detail: String
-    /// Why it can't be sent this way; nil when it can.
+    /// Why it can't be sent this way at all (the service isn't connected); nil when it can.
     public let blocked: String?
+    /// What the client is missing for this way. Pressing it asks for that, then sends.
+    public let needs: ContactLogic.Field?
+    public init(way: SendWay, title: String, detail: String, blocked: String? = nil, needs: ContactLogic.Field? = nil) {
+      self.way = way; self.title = title; self.detail = detail; self.blocked = blocked; self.needs = needs
+    }
     public var id: String { way.rawValue }
     public var enabled: Bool { blocked == nil }
   }
 
-  /// The ways to send one document, each with where it goes or the reason it can't go that way.
+  /// The ways to send one document, each with where it goes. A way the client has no cell or
+  /// email for stays open: pressing it asks for that first. Only a way that isn't connected at
+  /// the server is closed, with the reason.
   public static func sendOptions(customer: Customer, emailReady: Bool, smsReady: Bool, whatsappLoro: Bool, whatsappShare: String, _ w: Words) -> [SendOption] {
     let email = customer.email.trimmingCharacters(in: .whitespaces)
     let phone = customer.phone.trimmingCharacters(in: .whitespaces)
-    let noEmail = w("Este cliente no tiene correo.", "This client has no email.")
-    let noPhone = w("Este cliente no tiene celular.", "This client has no cell number.")
+    let askEmail = w("Falta su correo: te lo pido ahora", "Their email is missing: I'll ask you for it")
+    let askPhone = w("Falta su celular: te lo pido ahora", "Their cell is missing: I'll ask you for it")
+    let to = phone.isEmpty ? askPhone : Phone.pretty(phone)
+    let needsPhone: ContactLogic.Field? = phone.isEmpty ? .phone : nil
     var out: [SendOption] = [
-      SendOption(way: .email, title: w("Por correo", "By email"), detail: email,
-                 blocked: email.isEmpty ? noEmail : emailReady ? nil : w("El correo todavía no está conectado.", "Email isn't connected yet.")),
-      SendOption(way: .sms, title: w("Por mensaje (SMS)", "By text (SMS)"), detail: Phone.pretty(phone),
-                 blocked: phone.isEmpty ? noPhone : smsReady ? nil : w("Los mensajes todavía no están conectados.", "Texts aren't connected yet.")),
+      SendOption(way: .email, title: w("Por correo", "By email"), detail: email.isEmpty ? askEmail : email,
+                 blocked: emailReady ? nil : w("El correo todavía no está conectado.", "Email isn't connected yet."),
+                 needs: emailReady && email.isEmpty ? .email : nil),
+      SendOption(way: .sms, title: w("Por mensaje (SMS)", "By text (SMS)"), detail: to,
+                 blocked: smsReady ? nil : w("Los mensajes todavía no están conectados.", "Texts aren't connected yet."),
+                 needs: smsReady ? needsPhone : nil),
     ]
     if whatsappLoro {
-      out.append(SendOption(way: .whatsappLoro, title: w("Por WhatsApp de Loro", "On Loro's WhatsApp"), detail: Phone.pretty(phone), blocked: phone.isEmpty ? noPhone : nil))
+      out.append(SendOption(way: .whatsappLoro, title: w("Por WhatsApp de Loro", "On Loro's WhatsApp"), detail: to, needs: needsPhone))
     }
+    // His own WhatsApp opens from a link the server writes once the client has a cell.
     out.append(SendOption(way: .whatsappMine, title: w("Desde mi WhatsApp", "From my WhatsApp"),
-                          detail: w("Se abre con el mensaje ya escrito", "Opens with the message written"),
-                          blocked: whatsappShare.isEmpty ? noPhone : nil))
+                          detail: phone.isEmpty ? askPhone : w("Se abre con el mensaje ya escrito", "Opens with the message written"),
+                          blocked: !phone.isEmpty && whatsappShare.isEmpty ? w("Este cliente no tiene celular.", "This client has no cell number.") : nil,
+                          needs: needsPhone))
     return out
   }
 

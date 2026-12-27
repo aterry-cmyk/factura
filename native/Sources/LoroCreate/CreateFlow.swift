@@ -14,6 +14,8 @@ public struct CreateFlow: View {
     case outcome(CreateModel.Outcome)
     /// "Escribir a mano": straight to review with one empty line.
     case byHand(DocKind? = nil)
+    /// A saved document opened to be changed (`CreateModel(…, editing:)`): straight to review.
+    case editing
   }
 
   let model: CreateModel
@@ -34,6 +36,7 @@ public struct CreateFlow: View {
     switch model.phase {
     case .idle:
       if case .byHand = start { return .review }
+      if case .editing = start { return .review }
       return .thinking
     case .thinking, .stopped: return .thinking
     case .questions, .writing: return .questions
@@ -67,11 +70,11 @@ public struct CreateFlow: View {
       began = true
       await begin()
     }
-    .confirmationDialog(t.leaveTitle(model.draft.kind), isPresented: $asking, titleVisibility: .visible) {
-      Button(t.leave, role: .destructive, action: onClose)
+    .confirmationDialog(model.editing == nil ? t.leaveTitle(model.draft.kind) : t.leaveEditTitle, isPresented: $asking, titleVisibility: .visible) {
+      Button(model.editing == nil ? t.leave : t.leaveEdit, role: .destructive, action: onClose)
       Button(t.stay, role: .cancel) {}
     } message: {
-      Text(t.leaveMessage)
+      Text(model.editing == nil ? t.leaveMessage : t.leaveEditMessage)
     }
   }
 
@@ -96,6 +99,9 @@ public struct CreateFlow: View {
       if model.phase == .idle || model.phase == .thinking { model.adopt(outcome) }
     case .byHand(let kind):
       if model.phase == .idle { model.startByHand(kind: kind) }
+    case .editing:
+      // The model was made from the document: it is already on the review page.
+      break
     }
   }
 

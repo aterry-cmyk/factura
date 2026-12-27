@@ -87,6 +87,34 @@ public struct CreateDraft: Equatable, Sendable {
     docLang = lang
   }
 
+  /// A saved document opened to be changed: everything it says, as the review screen edits it.
+  /// The days it is due in count from the day it was issued (that is what the server is sent).
+  /// `settings` only fill what the document doesn't carry: a tax rate to start from if tax is
+  /// switched on, and how often to remind if an estimate becomes… it never does: the kind is fixed.
+  public init(doc: Doc, settings: Settings, lang: Lang) {
+    kind = doc.kind
+    customer = doc.customer
+    customer.phone = doc.customer.phone.isEmpty ? "" : Phone.pretty(doc.customer.phone)
+    lines = doc.items.map {
+      Line(description: $0.description, quantity: CreateRules.numberText($0.quantity), price: CreateRules.priceText($0.unitPriceCents),
+           source: $0.source, basis: $0.basis, confirmed: true, detail: $0.detail ?? "")
+    }
+    notes = doc.notes
+    // What was said isn't part of what the app is given back; the lines are his own now.
+    transcript = ""
+    ai = nil
+    business = doc.business
+    state = doc.state
+    taxEnabled = doc.taxRate > 0
+    let rate = doc.taxRate > 0 ? doc.taxRate : settings.taxRate
+    taxRate = rate > 0 ? CreateRules.numberText(rate) : ""
+    dueDays = CreateRules.dueDays(issueDate: doc.issueDate, dueDate: doc.dueDate) ?? settings.dueDays
+    reminderDays = doc.kind == .invoice ? doc.reminderDays : settings.reminderDays
+    lateFee = doc.lateFee
+    payment = doc.paymentMethods
+    docLang = doc.lang
+  }
+
   // MARK: Editing
 
   /// Puts what Loro understood on the draft. The kind chosen on screen wins over Loro's guess.

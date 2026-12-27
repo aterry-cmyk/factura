@@ -295,8 +295,18 @@ Body exactly as `Creator.create()` builds it:
 Totals are computed by the server: line = `round(quantity × unitPriceCents)`, tax = `round(subtotal × taxRate / 100)`, `dueDate = today + dueDays` (UTC).
 
 ### /api/documents/<id>
-- **`PUT` only** (no GET, PATCH or DELETE). Same body as POST. Rewrites a **draft** in place (same number and link; issue date becomes today). 200 `{ id }`. Errors 404 `not_found`; 409 `not_draft`; 400 `kind_changed`; 400 `{error:"invalid",errors}`; 500 `save_failed`.
-- Documents are never deleted; they are voided. **No JSON read of a document exists** (see section 9).
+- **`PUT`** (no GET or DELETE). Same body as POST. Rewrites a **draft or a sent document** in place (same number and link). A draft's issue date becomes today; a sent one keeps its issue date, and `dueDays` counts from it. 200 `{ id, wasSent }`. Errors 404 `not_found`; 409 `closed` (paid, void, accepted); 400 `kind_changed`; 400 `{error:"invalid",errors}`; 500 `save_failed`. (Until Dec 26 a sent document answered 409 `not_draft`.)
+
+### PATCH /api/documents/<id>/customer
+Body `{ phone?: "10 digits or +1…", email?: "…" }`: the client's contact on this document and on the saved client. A field left out isn't touched; `""` clears it. 200 `{ customer: { name, company, email, phone } }`. Errors 400 `invalid` (neither field), 400 `phone_invalid`, 400 `invalid_email`, 404 `not_found`, 409 `closed` (void).
+
+### POST / DELETE /api/documents/<id>/schedule
+`POST { at: "<ISO instant>", channel: "email"|"sms"|"whatsapp" }` for a draft or sent document, 5 minutes to 60 days ahead. 200 `{ scheduledSendAt, scheduledChannel }`. Errors 400 `bad_time`, 400 `bad_channel`, 404 `not_found`, 409 `closed`, 409 `demo`, 501 `setup`, 409 `no_recipient`, 409 `no_consent`. One schedule per document (a new one replaces it). `DELETE` → `{ ok: true }`. Sent by `/api/cron/scheduled` every 15 minutes.
+
+### PATCH /api/documents/<id>/follow-ups
+`{ on: boolean }` → `{ followUps: boolean }` (whether Loro follows this document up after the change). 400 `invalid`, 404 `not_found`.
+
+`GET /api/app/documents/<id>` adds `doc.scheduledSendAt`, `doc.scheduledChannel` (both nullable) and, beside `doc`, `followUps: { on, sent, next: { on: "YYYY-MM-DD", kind } | null }` with `kind` one of `unopened`, `due_soon`, `due`, `overdue`, `expiring`. Each row of `GET /api/app/documents` adds `scheduledSendAt` and `scheduledChannel`.
 
 ### POST /api/documents/<id>/status
 Body `{ status: DocStatus, via?: "whatsapp" }` → `{ok:true}`. 404 `not_found`; 409 `not_allowed`. Allowed moves (`ALLOWED` in `lib/doc-list.ts`):

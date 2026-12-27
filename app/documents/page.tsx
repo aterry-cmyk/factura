@@ -19,6 +19,8 @@ const ACTIVITY: Record<string, [string, string]> = {
   sent_sms: ["Enviada por texto", "Texted"],
   reminder_email: ["Recordatorio por correo", "Reminder emailed"],
   reminder_sms: ["Recordatorio por texto", "Reminder texted"],
+  sent_scheduled: ["Enviada a la hora programada", "Sent at the scheduled time"],
+  follow_up: ["Loro le escribió al cliente", "Loro wrote to the client"],
   paid: ["Marcada pagada", "Marked paid"],
   paid_online: ["Pagada en línea", "Paid online"],
   accepted: ["Aceptado", "Accepted"],

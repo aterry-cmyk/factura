@@ -247,21 +247,12 @@ struct DocRowView: View {
         Text(Money.format(row.totalCents, lang: w.lang)).loroText(.bodyStrong)
           .lineLimit(1).fixedSize().layoutPriority(1)
       }
-      HStack(alignment: .center, spacing: Space.xs) {
-        Text("\(row.number) · \(Dates.short(row.issueDate, lang: w.lang))")
-          .loroText(.caption, color: Palette.muted).lineLimit(1)
-        if row.viewCount > 0 {
-          HStack(spacing: 3) {
-            Image(systemName: "eye.fill").font(.system(size: 11, weight: .semibold))
-            Text("\(row.viewCount)").font(.loro(.caption))
-          }
-          .foregroundStyle(Palette.green)
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(w(row.viewCount == 1 ? "Abierta 1 vez" : "Abierta \(row.viewCount) veces", row.viewCount == 1 ? "Opened once" : "Opened \(row.viewCount) times"))
-        }
-        Spacer(minLength: 0)
-        StatusPill(DocsLogic.statusLabel(kind: row.kind, status: row.status, overdue: row.overdue, w),
-                   tone: DocsLogic.statusTone(kind: row.kind, status: row.status, overdue: row.overdue))
+      // On a narrow phone a scheduled row gives up its date first, then the tag's word (its
+      // clock stays), so the number and the status are never cut.
+      ViewThatFits(in: .horizontal) {
+        facts(date: true, tagWord: true)
+        if scheduled { facts(date: false, tagWord: true) }
+        facts(date: true, tagWord: false)
       }
       if !row.summary.isEmpty {
         Text(row.summary).loroText(.support, color: Palette.muted).lineLimit(1)
@@ -275,5 +266,38 @@ struct DocRowView: View {
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
   }
+  /// A send is waiting for its time (and the document can still go out).
+  private var scheduled: Bool { row.scheduledSendAt?.isEmpty == false && (row.status == .draft || row.status == .sent) }
+
+  private func facts(date: Bool, tagWord: Bool) -> some View {
+    HStack(alignment: .center, spacing: Space.xs) {
+      Text(date ? "\(row.number) · \(Dates.short(row.issueDate, lang: w.lang))" : row.number)
+        .loroText(.caption, color: Palette.muted).lineLimit(1).fixedSize()
+      if row.viewCount > 0 {
+        HStack(spacing: 3) {
+          Image(systemName: "eye.fill").font(.system(size: 11, weight: .semibold))
+          Text("\(row.viewCount)").font(.loro(.caption))
+        }
+        .foregroundStyle(Palette.green)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(w(row.viewCount == 1 ? "Abierta 1 vez" : "Abierta \(row.viewCount) veces", row.viewCount == 1 ? "Opened once" : "Opened \(row.viewCount) times"))
+      }
+      if scheduled {
+        HStack(spacing: 3) {
+          Image(systemName: "clock.fill").font(.system(size: 11, weight: .semibold))
+          if tagWord { Text(LaterLogic.tag(kind: row.kind, w)).font(.loro(.caption)).fontWeight(.semibold).lineLimit(1) }
+        }
+        .foregroundStyle(Palette.warn)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LaterLogic.tag(kind: row.kind, w))
+      }
+      Spacer(minLength: 0)
+      StatusPill(DocsLogic.statusLabel(kind: row.kind, status: row.status, overdue: row.overdue, w),
+                 tone: DocsLogic.statusTone(kind: row.kind, status: row.status, overdue: row.overdue))
+    }
+  }
+
   private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.lg, style: .continuous) }
 }

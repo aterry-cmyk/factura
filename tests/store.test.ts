@@ -147,7 +147,7 @@ suite("database", () => {
     expect(s.lateFee).toEqual({ type: "flat", amountCents: 2500, graceDays: 5 });
   });
 
-  it("only edits drafts, and the public link only opens once it's out", async () => {
+  it("edits a draft in place, and the public link only opens once it's out", async () => {
     const d = await store.createDocument(A, draft(), { today: "2026-10-01" });
     expect(await store.getByToken(d.publicToken)).toBeNull();
     await store.updateDraft(A, d.id, { ...draft(), items: [{ description: "Otra cosa", quantity: 2, unitPriceCents: 5000, source: "typed" }], taxRate: 0 }, "2026-10-02");
@@ -156,7 +156,9 @@ suite("database", () => {
     expect(edited.number).toBe("F-0001");
     await store.markSent(d.id);
     expect((await store.getByToken(d.publicToken))?.id).toBe(d.id);
-    await store.updateDraft(A, d.id, draft(), "2026-10-03");
+    // Once it's paid nothing changes it any more.
+    await store.setStatus(A, d.id, "paid");
+    expect(await store.updateDocument(A, d.id, draft(), "2026-10-03")).toBe(false);
     expect((await store.getDocument(A, d.id))!.totalCents).toBe(10000);
   });
 

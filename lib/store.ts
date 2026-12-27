@@ -4,7 +4,7 @@ import { queueNotice } from "./notify";
 import { addDays, amountDueCents, totals, type MethodFees, type PayMethod } from "./money";
 import type { DocFilters } from "./doc-list";
 import type { CatalogEntry } from "./ai/prompts/parse-request";
-import type { Business, Customer, Doc, DocKind, DocStatus, LateFee, Lang, PaymentMethods, Settings } from "./types";
+import type { Business, Customer, Doc, DocKind, DocStatus, FollowUpKind, FollowUpSent, LateFee, Lang, PaymentMethods, SendChannel, Settings } from "./types";
 import { DEFAULT_COUNTRY, isCountry } from "./voice";
 import type { DraftInput } from "./validate";
 import { isTrade, type WaitlistEntry, type WaitlistFilters } from "./waitlist";
@@ -171,7 +171,24 @@ function toDoc(r: Row): Doc {
     paidAmountCents: r.paid_amount_cents == null ? null : n(r.paid_amount_cents),
     payMethod: r.pay_method === "ach" ? "ach" : r.pay_method === "card" ? "card" : null,
     payMethodFeeCents: n(r.pay_method_fee_cents),
+    scheduledSendAt: iso(r.scheduled_send_at),
+    scheduledChannel: r.scheduled_channel === "email" || r.scheduled_channel === "sms" || r.scheduled_channel === "whatsapp" ? r.scheduled_channel : null,
+    followUpsOn: r.follow_ups_on !== false,
+    followUpsSent: toFollowUps(r.follow_ups),
   };
+}
+
+const FOLLOW_UP_KINDS: FollowUpKind[] = ["unopened", "due_soon", "due", "overdue", "expiring"];
+
+/** What was already sent, read safely: anything that isn't a known step with a day is dropped. */
+function toFollowUps(raw: unknown): FollowUpSent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((v) => {
+    const r = v as { kind?: unknown; on?: unknown };
+    return FOLLOW_UP_KINDS.includes(r?.kind as FollowUpKind) && typeof r.on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.on)
+      ? [{ kind: r.kind as FollowUpKind, on: r.on }]
+      : [];
+  });
 }
 
 export const newToken = (): string => randomBytes(18).toString("base64url");
@@ -319,6 +336,8 @@ export async function setStatus(acct: string, id: string, status: DocStatus): Pr
       paid_at = case when ${status} = 'paid' then now() when ${status} = 'sent' then null else paid_at end,
       paid_via = case when ${status} = 'paid' then 'manual' when ${status} = 'sent' then null else paid_via end,
       paid_amount_cents = case when ${status} = 'sent' then null else paid_amount_cents end,
+      scheduled_send_at = case when ${status} in ('paid','void','accepted') then null else scheduled_send_at end,
+      scheduled_channel = case when ${status} in ('paid','void','accepted') then null else scheduled_channel end,
       updated_at = now()
     where account_id = ${acct} and id = ${id} returning *`;
   if (row) {
@@ -391,25 +410,138 @@ export async function listEvents(documentId: string): Promise<{ kind: string; de
   return rows.map((r) => ({ kind: s(r.kind), detail: s(r.detail), at: iso(r.created_at) ?? "" }));
 }
 
-export async function unpaidInvoices(): Promise<Doc[]> {
-  // Across all accounts: the daily job. Suspended accounts don't send reminders.
-  const rows = await sql()`select d.* from documents d join accounts a on a.id = d.account_id
-    where a.status = 'active' and d.kind = 'invoice' and d.status = 'sent' and d.reminder_days > 0`;
-  return rows.map(toDoc);
+/** One person, however their documents name them: the saved client, else their email, phone or name. */
+export function clientKey(d: { accountId: string; customerId?: string | null; customer: Customer }): string {
+  const c = d.customer ?? ({} as Customer);
+  return `${d.accountId}|${d.customerId || (c.email || "").toLowerCase() || c.phone || (c.name || "").toLowerCase()}`;
 }
 
-/** Rewrites a draft in place: same number and link, new contents and totals. */
-export async function updateDraft(acct: string, id: string, d: DraftInput, today: string): Promise<void> {
+const keyOf = (r: Row): string =>
+  clientKey({ accountId: s(r.account_id), customerId: r.customer_id ? s(r.customer_id) : null, customer: r.customer as Customer });
+
+/**
+ * Every document the follow-up job may write about, across all accounts: sent invoices and sent
+ * estimates of businesses in good standing, each with its client's key. Which of them are due is
+ * decided in lib/reminders.ts.
+ */
+export async function followUpCandidates(): Promise<{ doc: Doc; client: string }[]> {
+  const rows = await sql()`select d.* from documents d join accounts a on a.id = d.account_id
+    where a.status = 'active' and d.status = 'sent' and d.follow_ups_on
+      and (d.kind = 'estimate' or d.reminder_days > 0)`;
+  return rows.map((r) => ({ doc: toDoc(r), client: keyOf(r) }));
+}
+
+/**
+ * Clients who already heard from their business today (a document sent, a reminder or a follow-up),
+ * as clientKey: the job never writes to the same person twice in a day.
+ */
+export async function clientsHeardToday(today: string): Promise<Set<string>> {
+  const rows = await sql()`select distinct d.account_id, d.customer_id, d.customer from events e join documents d on d.id = e.document_id
+    where e.created_at >= ${today}::date and e.created_at < ${today}::date + 1
+      and (e.kind like 'sent\\_%' or e.kind like 'reminder\\_%' or e.kind in ('follow_up', 'shared_whatsapp'))
+      and e.kind not like '%failed'`;
+  return new Set(rows.map(keyOf));
+}
+
+/** A follow-up went out: it counts toward the document's limit and its step is never sent twice. */
+export async function markFollowedUp(id: string, kind: FollowUpKind, today: string): Promise<void> {
+  const db = sql();
+  await db`update documents set last_reminder_at = now(), reminder_count = reminder_count + 1,
+    follow_ups = follow_ups || ${db.json([{ kind, on: today }] as never)}, updated_at = now() where id = ${id}`;
+}
+
+/** The owner's switch. Turning it on for an invoice that had "never remind" gives it a real interval. */
+export async function setFollowUps(acct: string, id: string, on: boolean): Promise<Doc | null> {
+  const [row] = await sql()`update documents d set follow_ups_on = ${on},
+      reminder_days = case when ${on} and d.kind = 'invoice' and d.reminder_days <= 0
+        then coalesce((select nullif(reminder_days, 0) from settings where account_id = ${acct}), 7) else d.reminder_days end,
+      updated_at = now()
+    where d.account_id = ${acct} and d.id = ${id} returning d.*`;
+  return row ? toDoc(row) : null;
+}
+
+// ---- Send later ----
+
+export async function setSchedule(acct: string, id: string, at: Date, channel: SendChannel): Promise<void> {
+  await sql()`update documents set scheduled_send_at = ${at}, scheduled_channel = ${channel}, updated_at = now()
+    where account_id = ${acct} and id = ${id} and status in ('draft','sent')`;
+}
+
+export async function clearSchedule(acct: string, id: string): Promise<void> {
+  await sql()`update documents set scheduled_send_at = null, scheduled_channel = null, updated_at = now()
+    where account_id = ${acct} and id = ${id}`;
+}
+
+/**
+ * The documents whose time has come, each taken exactly once: the schedule is cleared in the same
+ * statement that reads it, so two runs of the job can never send the same one twice.
+ */
+export async function takeScheduled(limit = 100): Promise<{ doc: Doc; channel: SendChannel }[]> {
+  const rows = await sql()`with due as (
+      select d.id, d.scheduled_channel from documents d join accounts a on a.id = d.account_id
+      where d.scheduled_send_at is not null and d.scheduled_send_at <= now() and a.status = 'active'
+      order by d.scheduled_send_at limit ${limit} for update of d skip locked
+    )
+    update documents d set scheduled_send_at = null, scheduled_channel = null, updated_at = now()
+    from due where d.id = due.id returning d.*, due.scheduled_channel as was_channel`;
+  return rows.flatMap((r) => {
+    const channel = r.was_channel === "email" || r.was_channel === "sms" || r.was_channel === "whatsapp" ? (r.was_channel as SendChannel) : null;
+    return channel ? [{ doc: toDoc(r), channel }] : [];
+  });
+}
+
+// ---- Editing, and the client's contact ----
+
+/**
+ * Rewrites a document in place: same number and link, new contents and totals. A draft takes today
+ * as its date; one already sent keeps the day it was issued, and its due date counts from there.
+ * Only a draft or a sent, unpaid document changes; anything else is left exactly as it is.
+ */
+export async function updateDocument(acct: string, id: string, d: DraftInput, today: string): Promise<boolean> {
   const t = totals(d.items, d.taxRate);
   const db = sql();
-  await db`update documents set customer = ${db.json(d.customer as never)}, business = ${db.json(d.business as never)},
+  const rows = await db`update documents set customer = ${db.json(d.customer as never)}, business = ${db.json(d.business as never)},
     lang = ${d.lang}, items = ${db.json(d.items as never)}, state = ${d.state}, tax_rate = ${d.taxRate},
     subtotal_cents = ${t.subtotalCents}, tax_cents = ${t.taxCents}, total_cents = ${t.totalCents},
-    issue_date = ${today}, due_date = ${addDays(today, d.dueDays)}, reminder_days = ${d.reminderDays},
+    issue_date = case when status = 'draft' then ${today}::date else issue_date end,
+    due_date = (case when status = 'draft' then ${today}::date else issue_date end) + ${d.dueDays}::int,
+    reminder_days = ${d.reminderDays},
     late_fee = ${db.json(d.lateFee as never)}, payment_methods = ${db.json(d.paymentMethods as never)},
     notes = ${d.notes}, updated_at = now()
-    where account_id = ${acct} and id = ${id} and status = 'draft'`;
+    where account_id = ${acct} and id = ${id} and status in ('draft','sent') returning customer_id`;
+  if (!rows.length) return false;
+  // A phone or email typed while editing is kept for that client's next document too.
+  if (rows[0].customer_id && (d.customer.email || d.customer.phone))
+    await db`update customers set email = coalesce(nullif(${d.customer.email}, ''), email),
+      phone = coalesce(nullif(${d.customer.phone}, ''), phone)
+      where id = ${s(rows[0].customer_id)} and account_id = ${acct} and lower(name) = ${d.customer.name.toLowerCase()}`;
   await recordEvent(id, "edited", "");
+  return true;
+}
+
+/** Kept for the WhatsApp conversation, which only ever rewrites its own draft. */
+export const updateDraft = async (acct: string, id: string, d: DraftInput, today: string): Promise<void> => {
+  await updateDocument(acct, id, d, today);
+};
+
+/**
+ * The client's phone and email, on this document and on the saved client, so the next document for
+ * that person already has them. A field left undefined is not touched; "" clears it.
+ */
+export async function setCustomerContact(acct: string, id: string, c: { phone?: string; email?: string }): Promise<Customer | null> {
+  const db = sql();
+  const patch: Record<string, string> = {};
+  if (c.phone !== undefined) patch.phone = c.phone;
+  if (c.email !== undefined) patch.email = c.email;
+  const [row] = await db`update documents set customer = customer || ${db.json(patch as never)}, updated_at = now()
+    where account_id = ${acct} and id = ${id} and status <> 'void' returning customer, customer_id`;
+  if (!row) return null;
+  if (row.customer_id)
+    await db`update customers set phone = ${c.phone === undefined ? db`phone` : c.phone}, email = ${c.email === undefined ? db`email` : c.email}
+      where id = ${s(row.customer_id)} and account_id = ${acct}`;
+  await recordEvent(id, "contact_added", [c.phone, c.email].filter(Boolean).join(" · "));
+  const cust = row.customer as Customer;
+  return { name: s(cust.name), company: s(cust.company), email: s(cust.email), phone: s(cust.phone) };
 }
 
 // ---- Waitlist (sign-ups from the public website) ----
@@ -475,7 +607,7 @@ export async function saveSetup(acct: string, v: import("./setup").Setup): Promi
 export async function acceptByToken(token: string, name: string): Promise<Doc | null> {
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
   const [row] = await sql()`update documents set status = 'accepted', accepted_at = now(), accepted_by = ${name.slice(0, 120)},
-      updated_at = now()
+      scheduled_send_at = null, scheduled_channel = null, updated_at = now()
     where public_token = ${token} and kind = 'estimate' and status = 'sent' returning *`;
   if (!row) return null;
   await recordEvent(s(row.id), "accepted_by_customer", name);
@@ -520,7 +652,7 @@ export async function markPaidOnline(p: {
   const [row] = await sql()`update documents set status = 'paid', paid_at = now(), paid_via = 'online',
       paid_amount_cents = greatest(0, ${p.amountCents} - case when stripe_session_id = ${p.sessionId} then pay_method_fee_cents else 0 end),
       stripe_session_id = ${p.sessionId}, stripe_payment_intent = ${p.paymentIntent},
-      updated_at = now()
+      scheduled_send_at = null, scheduled_channel = null, updated_at = now()
     where id = ${p.docId} and account_id = ${p.accountId} and kind = 'invoice' and status = 'sent' returning *`;
   if (!row) return null;
   await recordEvent(p.docId, "paid_online", String(p.amountCents));
@@ -620,7 +752,7 @@ export async function periodSummary(acct: string, from: string, to: string) {
   const [c] = await sql()`select count(*)::int as n from documents
     where account_id = ${acct} and kind = 'invoice' and converted_from is not null and issue_date >= ${from} and issue_date < ${to}`;
   const [r] = await sql()`select count(*)::int as n from events ev join documents d on d.id = ev.document_id
-    where d.account_id = ${acct} and ev.kind in ('reminder_email','reminder_sms') and ev.created_at >= ${from} and ev.created_at < ${to}`;
+    where d.account_id = ${acct} and ev.kind in ('reminder_email','reminder_sms','reminder_whatsapp','follow_up') and ev.created_at >= ${from} and ev.created_at < ${to}`;
   const [o] = await sql()`select
       count(*) filter (where status = 'draft')::int as drafts,
       count(*) filter (where kind = 'estimate' and status = 'sent')::int as est_waiting

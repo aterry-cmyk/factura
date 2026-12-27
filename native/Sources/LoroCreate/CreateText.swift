@@ -46,10 +46,14 @@ struct CreateText {
   var client: String { w("Cliente", "Client") }
   var customerName: String { w("Nombre del cliente", "Customer name") }
   var customerCompany: String { w("Empresa del cliente (opcional)", "Customer's company (optional)") }
-  var customerEmail: String { w("Correo del cliente", "Customer email") }
-  var customerPhone: String { w("Celular del cliente", "Customer cell phone") }
-  var contactHint: String { w("Pon al menos un correo o un celular si quieres enviarla desde aquí.", "Add at least an email or a cell number if you want to send it from here.") }
-  var addContact: String { w("Agregar datos del cliente", "Add the client's details") }
+  var customerEmail: String { w("Correo del cliente (opcional)", "Customer email (optional)") }
+  var customerPhone: String { w("Celular del cliente (opcional)", "Customer cell phone (optional)") }
+  /// Why the cell and the email are asked for, right under them.
+  func contactHint(_ k: DocKind) -> String {
+    k == .invoice ? w("Para mandarle la factura por texto o correo.", "To send them the invoice by text or email.")
+      : w("Para mandarle el estimado por texto o correo.", "To send them the estimate by text or email.")
+  }
+  var addCompany: String { w("Agregar su empresa", "Add their company") }
   var suggested: String { w("Precio sugerido", "Suggested price") }
   var fromBefore: String { w("Precio que cobraste antes", "Price you charged before") }
   var confirmPrice: String { w("Confirmo este precio", "I confirm this price") }
@@ -77,6 +81,23 @@ struct CreateText {
   }
   func saved(_ k: DocKind) -> String { k == .invoice ? w("¡Lista! Ya guardé tu factura.", "Done! Your invoice is saved.") : w("¡Listo! Ya guardé tu estimado.", "Done! Your estimate is saved.") }
 
+  // Changing a saved document
+  func editTitle(_ k: DocKind, number: String) -> String { "\(kind(k)) \(number)" }
+  func editHello(_ k: DocKind, sent: Bool) -> String {
+    let f = k == .invoice
+    if !sent { return w("Cambia lo que haga falta y guarda.", "Change what you need and save.") }
+    return w("Cambia lo que haga falta. Al guardar, tu cliente ve \(f ? "la factura nueva" : "el estimado nuevo") en el mismo enlace.",
+             "Change what you need. Once you save, your client sees the new \(f ? "invoice" : "estimate") at the same link.")
+  }
+  var saveChanges: String { w("Guardar cambios", "Save changes") }
+  var savingChanges: String { w("Guardando…", "Saving…") }
+  var changesSaved: String { w("Cambios guardados", "Changes saved") }
+  func savedChanges(_ k: DocKind) -> String { k == .invoice ? w("¡Lista! Ya guardé los cambios.", "Done! Your changes are saved.") : w("¡Listo! Ya guardé los cambios.", "Done! Your changes are saved.") }
+  var nothingChanged: String { w("Cuando cambies algo, aquí lo guardas.", "Once you change something, save it here.") }
+  var leaveEditTitle: String { w("¿Salir sin guardar los cambios?", "Leave without saving your changes?") }
+  var leaveEditMessage: String { w("Lo que cambiaste aquí se pierde.", "What you changed here will be lost.") }
+  var leaveEdit: String { w("Salir sin guardar", "Leave without saving") }
+
   // Leaving
   func leaveTitle(_ k: DocKind) -> String {
     k == .invoice ? w("¿Salir sin crear la factura?", "Leave without creating the invoice?") : w("¿Salir sin crear el estimado?", "Leave without creating the estimate?")
@@ -95,7 +116,7 @@ struct CreateText {
   var qReminders: String { w("¿Cada cuánto mandamos recordatorios si no pagan?", "How often should we send reminders if they don't pay?") }
   var never: String { w("Nunca", "Never") }
   func everyDays(_ n: Int) -> String { w("Cada \(n) días", "Every \(n) days") }
-  var remindersHint: String { w("Empiezan el día que vence y paran cuando la marques pagada (máximo 6).", "They start on the due date and stop when you mark it paid (6 at most).") }
+  var remindersHint: String { w("Empiezan el día que vence y paran cuando la marques pagada.", "They start on the due date and stop when you mark it paid.") }
   var qState: String { w("¿En qué estado trabajas?", "Which state do you work in?") }
   var chooseState: String { w("Escoge un estado", "Choose a state") }
   var noState: String { w("Ninguno", "None") }
