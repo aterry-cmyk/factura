@@ -227,7 +227,7 @@ export async function tellAdmins(t: AdminTicket, base: string): Promise<void> {
         if (!a.email) continue;
         jobs.push(sendEmail({
           to: String(a.email), fromName: "Loro AI", subject: title, text: `${ticketSummary(t)}\n\n${home}/admin/support`,
-          html: layout(lines, { label: "Responder en Admin", url: `${home}/admin/support` }),
+          html: layout(lines, { label: "Responder en Admin", url: `${home}/admin/support` }, [], { base: home, title }),
         }).then((r) => { if (!r.ok) console.error("[support email]", r.detail); }));
       }
     }
@@ -260,7 +260,7 @@ export async function tellPerson(t: AdminTicket, base: string): Promise<void> {
       const after = es ? ["También lo ves en la app: Más → Soporte."] : ["You can also see it in the app: More → Support."];
       jobs.push(sendEmail({
         to: String(r.email), fromName: "Loro AI", subject: title,
-        html: layout(lines, { label, url: `${home}/support` }, after), text: [...lines, "", `${label}: ${home}/support`, "", ...after].join("\n"),
+        html: layout(lines, { label, url: `${home}/support` }, after, { base: home, lang: es ? "es" : "en" }), text: [...lines, "", `${label}: ${home}/support`, "", ...after].join("\n"),
       }).then((x) => { if (!x.ok) console.error("[support email]", x.detail); }));
     }
     await Promise.allSettled(jobs);

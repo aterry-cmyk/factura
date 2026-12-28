@@ -1,7 +1,9 @@
 import { dict } from "./i18n";
-import { amountDueCents, formatMoney, todayIso } from "./money";
+import { amountDueCents, formatMoney, lateFeeCents, lineTotalCents, todayIso } from "./money";
 import { renderPdf } from "./pdf";
-import { docTitle, followUpLine, formatDate, paymentLines, publicUrl, smsBody } from "./document-text";
+import { docTitle, followUpLine, formatDate, paymentLines, publicUrl, shortDate, smsBody } from "./document-text";
+import { clientEmail, type ClientEmail } from "./email/template";
+import { displayPhone } from "./validate";
 import { emailConfigured, sendEmail, sendSms, smsConfigured } from "./send";
 import { recordUsage } from "./accounts";
 import { getLogo, markFollowedUp, markReminded, markSent, recordEvent } from "./store";
@@ -46,10 +48,15 @@ export async function bestChannel(doc: Doc, reminder = false): Promise<Channel |
   return null;
 }
 
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/** How many lines of work the email lists before it points to the PDF for the rest. */
+export const EMAIL_ITEMS = 8;
 
-export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean; followUp?: FollowUpKind; today: string }) {
+/**
+ * The email a client gets: its subject, the plain-text version, and the designed one
+ * (lib/email/template.ts). `logo` says the business has one, so its picture goes on top; without it
+ * the business's initials do. Every amount here is worked out from the document, never typed.
+ */
+export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean; followUp?: FollowUpKind; today: string; logo?: boolean }) {
   const t = dict(doc.lang);
   const es = doc.lang === "es";
   const due = amountDueCents(doc, opts.today);
@@ -91,11 +98,63 @@ export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean;
   const ways = payable ? paymentLines(doc) : [];
   const waysTitle = es ? "Formas de pago:" : "Ways to pay:";
   const text = [greeting, "", intro, "", `${cta}: ${href}`, ...(ways.length ? ["", waysTitle, ...ways.map((w) => `- ${w}`)] : []), "", t.thankYou, doc.business.name].join("\n");
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2128;max-width:520px">
-<p>${esc(greeting)}</p><p>${esc(intro)}</p>
-<p><a href="${esc(href)}" style="display:inline-block;background:#14261d;color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none">${esc(cta)}</a></p>
-${ways.length ? `<p style="margin:16px 0 4px;font-weight:bold">${esc(waysTitle)}</p><ul style="margin:0;padding-left:18px">${ways.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
-<p>${esc(t.thankYou)}<br>${esc(doc.business.name)}</p></div>`;
+  const home = base.replace(/\/$/, "");
+  const late = doc.kind === "invoice" && doc.status !== "paid" && doc.status !== "void" ? lateFeeCents(doc, opts.today) : 0;
+  const pastDue = doc.kind === "invoice" && doc.dueDate < opts.today;
+  const money = (cents: number) => formatMoney(cents, doc.lang);
+  const status: ClientEmail["status"] =
+    f === "due_soon" ? { text: es ? "Vence mañana" : "Due tomorrow", tone: "sun" }
+    : f === "due" ? { text: es ? "Vence hoy" : "Due today", tone: "sun" }
+    : f === "overdue" || (opts.reminder && pastDue) ? { text: es ? "Vencida" : "Past due", tone: "bad" }
+    : undefined;
+  const shown = doc.items.slice(0, EMAIL_ITEMS);
+  const left = doc.items.length - shown.length;
+  const totalRows: [string, string][] = [];
+  if (doc.taxCents > 0 || late > 0) totalRows.push([t.subtotal, money(doc.subtotalCents)]);
+  if (doc.taxCents > 0) totalRows.push([`${t.tax} (${doc.taxRate}%)`, money(doc.taxCents)]);
+  if (late > 0) totalRows.push([t.lateCharge, money(late)]);
+  totalRows.push([payable ? t.amountDue : t.total, money(payable ? due : doc.totalCents)]);
+  const html = clientEmail({
+    lang: doc.lang,
+    preheader: intro,
+    business: {
+      name: doc.business.name,
+      logoUrl: opts.logo ? `${link}/logo` : undefined,
+      lines: [[doc.business.ownerName, doc.business.phone ? displayPhone(doc.business.phone) : ""].filter(Boolean).join(" · "), doc.business.email].filter(Boolean),
+    },
+    status,
+    greeting,
+    intro,
+    card: {
+      label: payable ? t.amountDue : t.total,
+      amount: money(payable ? due : doc.totalCents),
+      rows: [
+        [docTitle(doc), doc.number],
+        [t.issued, shortDate(doc.issueDate, doc.lang)],
+        [doc.kind === "estimate" ? t.validUntil : pastDue ? (es ? "Venció" : "Was due") : t.due, shortDate(doc.dueDate, doc.lang)],
+        ...(late > 0 ? [[t.lateCharge, money(late)] as [string, string]] : []),
+      ],
+    },
+    detail: {
+      title: es ? "Detalle" : "Details",
+      items: shown.map((i) => ({
+        name: i.description,
+        note: i.quantity !== 1 ? `${i.quantity} × ${money(i.unitPriceCents)}` : undefined,
+        amount: money(lineTotalCents(i)),
+      })),
+      more: left > 0 ? (es ? `y ${left} más en el PDF adjunto` : `and ${left} more in the attached PDF`) : undefined,
+      totals: totalRows,
+    },
+    cta: { label: cta, href },
+    attached: es ? "El PDF va adjunto a este correo." : "The PDF is attached to this email.",
+    ways: ways.length ? { title: es ? "Formas de pago" : "Ways to pay", lines: ways } : undefined,
+    thanks: t.thankYou,
+    // Replies go to the business only when it has an email (it is the reply-to).
+    reply: doc.business.email
+      ? es ? `¿Preguntas? Responda a este correo y le llega a ${doc.business.name}.` : `Questions? Reply to this email and it reaches ${doc.business.name}.`
+      : undefined,
+    sentWith: { text: es ? "Enviado con Loro AI" : "Sent with Loro AI", href: home, icon: `${home}/brand/icon-192.png` },
+  });
   return { subject, text, html };
 }
 
@@ -123,8 +182,9 @@ export async function deliver(
   if (channel === "email") {
     if (!emailConfigured()) return { ok: false, reason: "setup" };
     if (!doc.customer.email) return { ok: false, reason: "no_recipient" };
-    const content = emailContent(doc, base, { reminder: opts.reminder, followUp: opts.followUp, today });
-    const pdf = await renderPdf(doc, { logo: await getLogo(doc.accountId), today });
+    const logo = await getLogo(doc.accountId);
+    const content = emailContent(doc, base, { reminder: opts.reminder, followUp: opts.followUp, today, logo: Boolean(logo) });
+    const pdf = await renderPdf(doc, { logo, today });
     outcome = await sendEmail({
       to: doc.customer.email,
       replyTo: doc.business.email,

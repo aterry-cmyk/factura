@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { createResetLink, RESET_HOURS } from "./accounts";
+import { accountEmail } from "./email/template";
 import { emailConfigured, sendEmail } from "./send";
 import { pushConfigured, sendPush } from "./push/apns";
 import { loroNumber, whatsappConfigured } from "./whatsapp/telnyx";
@@ -8,17 +9,41 @@ import type { Lang } from "./types";
 // The emails Loro sends people about their own account: a link to change a forgotten password, and a
 // welcome when they sign up (which also tells the Loro team someone new joined). Never about a client.
 
-export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export { esc } from "./email/template";
 
-/** The plain Loro email: a few lines, one button, small print. Shared with the other emails the team sends (lib/support.ts). */
-export function layout(lines: string[], button?: { label: string; url: string }, after: string[] = []): string {
-  const p = (l: string) => `<p style="margin:0 0 12px">${esc(l)}</p>`;
-  return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2128;max-width:520px;line-height:1.5">
-<p style="margin:0 0 16px"><strong style="font-size:18px">Loro AI</strong></p>
-${lines.map(p).join("")}
-${button ? `<p style="margin:18px 0"><a href="${esc(button.url)}" style="display:inline-block;background:#14261d;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">${esc(button.label)}</a></p>` : ""}
-${after.map((l) => `<p style="margin:0 0 10px;color:#6b6f78;font-size:13px">${esc(l)}</p>`).join("")}
-</div>`;
+/** Where the emails' pictures and links live: the address given, else the app's own. */
+const siteOf = (base?: string): string =>
+  (base || process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "")).replace(/\/$/, "");
+
+/**
+ * The Loro email (lib/email/template.ts): Loro's icon and name on top, a title, a few lines, one
+ * button, small print, and the links at the bottom. The first line is the title unless one is
+ * given. Shared with the other emails the team sends (lib/support.ts).
+ */
+export function layout(
+  lines: string[],
+  button?: { label: string; url: string },
+  after: string[] = [],
+  opts: { base?: string; lang?: Lang; title?: string; picture?: boolean } = {},
+): string {
+  const site = siteOf(opts.base);
+  const es = opts.lang !== "en";
+  const title = opts.title ?? lines[0] ?? "";
+  const rest = opts.title ? lines : lines.slice(1);
+  return accountEmail({
+    lang: es ? "es" : "en",
+    preheader: rest[0] ?? title,
+    brand: { icon: `${site}/brand/icon-192.png`, name: "Loro AI" },
+    picture: opts.picture ? { src: `${site}/brand/loro-hola-336.png`, alt: "Loro" } : undefined,
+    title,
+    lines: rest,
+    button,
+    after,
+    footer: {
+      line: es ? "Loro AI · Facturas y estimados con tu voz" : "Loro AI · Invoices and estimates with your voice",
+      links: [[es ? "Soporte" : "Support", `${site}/support`], [es ? "Términos" : "Terms", `${site}/terms${es ? "" : "?lang=en"}`], [es ? "Privacidad" : "Privacy", `${site}/privacy`]],
+    },
+  });
 }
 
 const RESET_PER_EMAIL = 3;
@@ -53,7 +78,7 @@ export async function sendResetEmail(emailRaw: unknown, base: string, ip: string
   const label = es ? "Cambiar mi contraseña" : "Change my password";
   const r = await sendEmail({
     to: email, fromName: "Loro AI", subject: es ? "Cambia tu contraseña de Loro AI" : "Change your Loro AI password",
-    html: layout(lines, { label, url }, after), text: [...lines, "", `${label}: ${url}`, "", ...after].join("\n"),
+    html: layout(lines, { label, url }, after, { base, lang: es ? "es" : "en" }), text: [...lines, "", `${label}: ${url}`, "", ...after].join("\n"),
   });
   if (!r.ok) console.error("[reset email]", r.detail);
   return "sent";
@@ -82,7 +107,7 @@ export async function sendWelcome(userId: string, accountId: string, base: strin
       const after = es ? [`¿Preguntas? Escríbenos desde ${home}/support`] : [`Questions? Reach us at ${home}/support`];
       const sent = await sendEmail({
         to: String(r.email), fromName: "Loro AI", subject: es ? "Bienvenido a Loro AI" : "Welcome to Loro AI",
-        html: layout(lines, { label, url: home }, after), text: [...lines, "", `${label}: ${home}`, "", ...after].join("\n"),
+        html: layout(lines, { label, url: home }, after, { base: home, lang: es ? "es" : "en", picture: true }), text: [...lines, "", `${label}: ${home}`, "", ...after].join("\n"),
       });
       if (!sent.ok) console.error("[welcome email]", sent.detail);
     }
@@ -100,7 +125,7 @@ export async function sendWelcome(userId: string, accountId: string, base: strin
     }
     if (emailConfigured())
       for (const a of admins)
-        jobs.push(sendEmail({ to: String(a.email), fromName: "Loro AI", subject: title, text: `${body}\n\n${home}/admin`, html: layout([body], { label: "Ver en Admin", url: `${home}/admin` }) }));
+        jobs.push(sendEmail({ to: String(a.email), fromName: "Loro AI", subject: title, text: `${body}\n\n${home}/admin`, html: layout([body], { label: "Ver en Admin", url: `${home}/admin` }, [], { base: home, title }) }));
     await Promise.allSettled(jobs);
   } catch (err) {
     console.error("[welcome]", err);
