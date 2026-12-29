@@ -146,7 +146,12 @@ private fun ReviewPage(
 
   Column(Modifier.fillMaxSize()) {
     CreateTop(lang = lang, close = onClose) {
-      KindSwitch(kind = draft.kind, lang = lang, modifier = Modifier.weight(1f)) { model.setKind(it) }
+      // A saved document keeps its kind: an invoice doesn't become an estimate by editing it.
+      if (model.editing) {
+        LoroText(t.editTitle(draft.kind), TypeStyle.Heading, modifier = Modifier.weight(1f), maxLines = 1, shrink = true)
+      } else {
+        KindSwitch(kind = draft.kind, lang = lang, modifier = Modifier.weight(1f)) { model.setKind(it) }
+      }
     }
     Column(
       modifier = Modifier
@@ -170,7 +175,9 @@ private fun ReviewPage(
         }
         LoroSays(mood) {
           if (saved) {
-            LoroText(t.saved(draft.kind), TypeStyle.BodyStrong)
+            LoroText(if (model.editing) t.savedChanges(draft.kind) else t.saved(draft.kind), TypeStyle.BodyStrong)
+          } else if (model.editing) {
+            LoroText(t.editHello, TypeStyle.Body)
           } else if (model.summary.isEmpty()) {
             LoroText(t.byHandHello, TypeStyle.Body)
           } else {
@@ -187,7 +194,9 @@ private fun ReviewPage(
 
       // MARK: Client
       val c = draft.customer
-      val open = contactOpen || c.company.isNotEmpty() || c.email.isNotEmpty() || c.phone.isNotEmpty()
+      // His cell number and email are always asked for: without one, the document can't be sent to him.
+      // The company is the one piece that stays folded until it is wanted.
+      val companyOpen = contactOpen || c.company.isNotEmpty()
       val found = model.visibleSuggestions
       Column(
         modifier = Modifier.fillMaxWidth().arrives(1, shown),
@@ -206,28 +215,28 @@ private fun ReviewPage(
             }
           }
         }
-        if (open) {
+        LoroField(
+          label = t.customerPhone,
+          value = c.phone,
+          onValueChange = { v -> model.draft = model.draft.copy(customer = model.draft.customer.copy(phone = v)) },
+          placeholder = "(301) 555-0100", kind = FieldKind.Phone,
+          error = if (c.phone.isEmpty()) null else problems.sentence("customer.phone"),
+        )
+        LongField(
+          value = c.email,
+          onValueChange = { v -> model.draft = model.draft.copy(customer = model.draft.customer.copy(email = v)) },
+          label = t.customerEmail, placeholder = t.w("correo@ejemplo.com", "name@example.com"), minLines = 1, maxLines = 3, typing = Typing.Email,
+          error = if (c.email.isEmpty()) null else problems.sentence("customer.email"),
+        )
+        LoroText(t.contactHint, TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
+        if (companyOpen) {
           LongField(
             value = c.company,
             onValueChange = { v -> model.draft = model.draft.copy(customer = model.draft.customer.copy(company = v)) },
             label = t.customerCompany, minLines = 1, maxLines = 3, typing = Typing.Words,
           )
-          LongField(
-            value = c.email,
-            onValueChange = { v -> model.draft = model.draft.copy(customer = model.draft.customer.copy(email = v)) },
-            label = t.customerEmail, placeholder = t.w("correo@ejemplo.com", "name@example.com"), minLines = 1, maxLines = 3, typing = Typing.Email,
-            error = if (c.email.isEmpty()) null else problems.sentence("customer.email"),
-          )
-          LoroField(
-            label = t.customerPhone,
-            value = c.phone,
-            onValueChange = { v -> model.draft = model.draft.copy(customer = model.draft.customer.copy(phone = v)) },
-            placeholder = "(301) 555-0100", kind = FieldKind.Phone,
-            error = if (c.phone.isEmpty()) null else problems.sentence("customer.phone"),
-          )
-          LoroText(t.contactHint, TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
         } else {
-          LoroButton(t.addContact, onClick = onContactOpen, kind = ButtonKind.Quiet, size = ButtonSize.Compact, fill = false, icon = LoroIcon.Add)
+          LoroButton(t.addCompany, onClick = onContactOpen, kind = ButtonKind.Quiet, size = ButtonSize.Compact, fill = false, icon = LoroIcon.Add)
         }
       }
 
@@ -338,7 +347,11 @@ private fun ReviewPage(
           )
         }
         LoroButton(
-          if (model.saving) t.creating else if (saved) t.created(draft.kind) else t.create(draft.kind),
+          if (model.editing) {
+            if (model.saving) t.savingChanges else if (saved) t.changesSaved(draft.kind) else t.saveChanges
+          } else {
+            if (model.saving) t.creating else if (saved) t.created(draft.kind) else t.create(draft.kind)
+          },
           onClick = onSave,
           busy = model.saving,
           // While it saves the button keeps its colour: it's working, not unavailable.

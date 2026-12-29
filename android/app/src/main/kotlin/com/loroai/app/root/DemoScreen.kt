@@ -122,6 +122,17 @@ fun DemoScreen(name: String, app: AppModel) {
       val model = remember { DocumentModel(id = Sample.detail.doc.id, service = service, lang = lang, explain = explain, detail = Sample.detail) }
       DocumentView(model = model, onBack = {}, onOpen = {}, onOpenWeb = {})
     }
+    // A sent invoice with a send scheduled and Loro's follow-ups planned; the sheets around sending; editing.
+    "document-later" -> DemoDocument(app, Sample.detailScheduled)
+    "send" -> DemoDocument(app, Sample.detail, open = "send")
+    "contact" -> DemoDocument(app, Sample.detailNoContact, open = "contact")
+    "schedule" -> DemoDocument(app, Sample.detail, open = "schedule")
+    "edit" -> {
+      val model = remember {
+        CreateModel(service, Sample.settings, lang, draft = CreateDraft.of(Sample.detail.doc), editing = Sample.detail.doc.id)
+      }
+      CreateFlow(model = model, start = CreateStart.Editing, onSaved = {}, onClose = {})
+    }
     // The sheet alone, top to bottom, in its different states.
     "paper" -> DemoPaper(Sample.detailLate, logo = true)
     "paper-paid" -> DemoPaper(Sample.detailPaid)
@@ -244,4 +255,23 @@ private fun demoLogo(): androidx.compose.ui.graphics.ImageBitmap {
   paint.textAlign = android.graphics.Paint.Align.CENTER
   canvas.drawText("HERNÁNDEZ", 180f, 108f, paint)
   return bitmap.asImageBitmap()
+}
+
+/** A document's page over one sample document, with one of its sheets open; the clock stands still. */
+@Composable
+private fun DemoDocument(app: AppModel, detail: com.loroai.app.data.DocDetail, open: String = "") {
+  val model = remember {
+    // The page reads the document again when it opens: this stand-in answers with the same one.
+    val service = object : com.loroai.app.data.LoroService by app.service {
+      override suspend fun document(id: String): com.loroai.app.data.DocDetail = detail
+    }
+    DocumentModel(
+      id = detail.doc.id, service = service, lang = Lang.ES, explain = { app.handle(it) }, detail = detail,
+      showSend = open == "send", showContact = open == "contact",
+    ).also { m ->
+      m.clock = { java.time.ZonedDateTime.parse("2026-12-26T15:00:00Z[UTC]") }
+      if (open == "schedule") m.openSchedule()
+    }
+  }
+  DocumentView(model = model, onBack = {}, onOpen = {}, onOpenWeb = {})
 }

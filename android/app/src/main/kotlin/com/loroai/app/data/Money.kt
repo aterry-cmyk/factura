@@ -105,6 +105,12 @@ object Dates {
     return if (lang == Lang.ES) "$d ${monthsEs[m - 1].take(3)}" else "${monthsEn[m - 1].take(3)} $d"
   }
 
+  /** "7 de enero" / "January 7": the day without its year. */
+  fun dayMonth(iso: String, lang: Lang): String {
+    val (_, m, d) = parts(iso) ?: return iso
+    return if (lang == Lang.ES) "$d de ${monthsEs[m - 1]}" else "${monthsEn[m - 1]} $d"
+  }
+
   /** "7 ene 2027" / "Jan 7, 2027": the short date for tight places, with its year. */
   fun shortYear(iso: String, lang: Lang): String {
     val (y, _, _) = parts(iso) ?: return iso

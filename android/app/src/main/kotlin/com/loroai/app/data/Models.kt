@@ -192,6 +192,10 @@ data class Doc(
   val paidAt: String? = null,
   val acceptedAt: String? = null,
   val paidVia: String? = null,
+  /** When Loro will send it by itself (ISO time, UTC); null when nothing is scheduled. */
+  val scheduledSendAt: String? = null,
+  /** How the scheduled send goes out: "email", "sms" or "whatsapp". */
+  val scheduledChannel: String? = null,
 )
 
 /** One row in Facturas or Estimados (GET /api/app/documents). */
@@ -210,6 +214,8 @@ data class DocRow(
   val totalCents: Int = 0,
   val overdue: Boolean = false,
   val viewCount: Int = 0,
+  /** When Loro will send it by itself; null when nothing is scheduled. */
+  val scheduledSendAt: String? = null,
 )
 
 @Serializable
@@ -251,6 +257,8 @@ data class DocDetail(
   val projectId: String? = null,
   val amountDueCents: Int = 0,
   val lateFeeCents: Int = 0,
+  /** Loro's automatic follow-ups for this document; null from a server that doesn't have them yet. */
+  val followUps: FollowUps? = null,
 ) {
   @Serializable
   data class Event(
@@ -510,3 +518,24 @@ data class NewTicket(
 /** What POST /api/support answers. */
 @Serializable
 data class SupportSent(val ok: Boolean = true, val id: String = "", val number: String = "")
+
+// MARK: Follow-ups
+
+/** Where Loro's automatic follow-ups stand for one document. */
+@Serializable
+data class FollowUps(
+  /** The owner can switch them off for one document. */
+  val on: Boolean = true,
+  /** How many Loro has sent so far. */
+  val sent: Int = 0,
+  /** The next one planned; null when nothing more is, or when they are off. */
+  val next: Next? = null,
+) {
+  @Serializable
+  data class Next(
+    /** The day, "2027-01-03". */
+    val on: String = "",
+    /** "unopened", "due_soon", "due", "overdue" or "expiring". */
+    val kind: String = "",
+  )
+}

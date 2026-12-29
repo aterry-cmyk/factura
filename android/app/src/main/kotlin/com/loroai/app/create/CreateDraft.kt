@@ -2,6 +2,8 @@ package com.loroai.app.create
 
 import com.loroai.app.data.Business
 import com.loroai.app.data.Customer
+import com.loroai.app.data.Dates
+import com.loroai.app.data.Doc
 import com.loroai.app.data.DocKind
 import com.loroai.app.data.DraftItem
 import com.loroai.app.data.Lang
@@ -106,6 +108,46 @@ data class CreateDraft(
     payment = settings.paymentMethods,
     docLang = lang,
   )
+
+  companion object {
+    /**
+     * A saved document as a draft to change: its client, lines, notes and terms as they are.
+     * Prices nobody has to confirm again; the due days are the ones it was made with.
+     */
+    fun of(doc: Doc): CreateDraft {
+      val issued = Dates.day(doc.issueDate)
+      val due = Dates.day(doc.dueDate)
+      val days = if (issued != null && due != null) java.time.temporal.ChronoUnit.DAYS.between(issued, due).toInt() else 0
+      return CreateDraft(
+        kind = doc.kind,
+        // The number as he would type it, not as the server stores it ("+13015550100").
+        customer = doc.customer.copy(phone = if (doc.customer.phone.isEmpty()) "" else com.loroai.app.data.Phone.pretty(doc.customer.phone)),
+        lines = doc.items.map { item ->
+          Line(
+            description = item.description,
+            quantity = CreateRules.numberText(item.quantity),
+            price = CreateRules.priceText(item.unitPriceCents),
+            source = item.source,
+            basis = item.basis,
+            confirmed = true,
+            detail = item.detail ?: "",
+          )
+        },
+        notes = doc.notes,
+        transcript = "",
+        ai = null,
+        business = doc.business,
+        state = doc.state,
+        taxEnabled = doc.taxRate > 0,
+        taxRate = if (doc.taxRate > 0) CreateRules.numberText(doc.taxRate) else "",
+        dueDays = maxOf(0, days),
+        reminderDays = doc.reminderDays,
+        lateFee = doc.lateFee,
+        payment = doc.paymentMethods,
+        docLang = doc.lang,
+      )
+    }
+  }
 
   // MARK: Editing (each returns the changed draft)
 

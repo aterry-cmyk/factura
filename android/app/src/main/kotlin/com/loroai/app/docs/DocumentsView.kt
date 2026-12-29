@@ -385,6 +385,10 @@ internal fun DocRowView(row: DocRow, w: Words, modifier: Modifier = Modifier) {
         }
       }
       Spacer(Modifier.weight(1f))
+      // Loro will send it by itself at a time he chose.
+      if (row.scheduledSendAt != null && (row.status == DocStatus.DRAFT || row.status == DocStatus.SENT)) {
+        StatusPill(if (row.kind == DocKind.INVOICE) w("Programada", "Scheduled") else w("Programado", "Scheduled"), PillTone.Wait)
+      }
       StatusPill(DocsLogic.statusLabel(row.kind, row.status, w, row.overdue), DocsLogic.statusTone(row.kind, row.status, row.overdue))
     }
     if (row.summary.isNotEmpty()) {
