@@ -932,7 +932,7 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     /** How loud (0 to 1) counts as a voice, how recent, and for how long after the last word. */
     const val SPEAKING_LEVEL = 0.45
     const val TALKING_RECENT_MS = 600L
-    const val TALKING_LIMIT_MS = 9_000L
+    const val TALKING_LIMIT_MS = 6_000L
     const val TALKING_WAIT_SECONDS = 0.7
     /** After the recognizer hears the end of the sentence, how long its final words may take. */
     const val RESULTS_WAIT_SECONDS = 4.0
