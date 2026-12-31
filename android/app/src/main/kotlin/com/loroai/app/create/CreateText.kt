@@ -54,6 +54,13 @@ class CreateText(lang: Lang) {
   val customerEmail: String get() = w("Correo del cliente", "Customer email")
   val customerPhone: String get() = w("Celular del cliente", "Customer cell phone")
   val contactHint: String get() = w("Para mandársela por texto o correo. Con uno basta.", "To send it by text or email. One is enough.")
+  val jobAddress: String get() = w("Dirección del trabajo", "Job address")
+  fun jobAddressHint(k: DocKind): String = if (k == DocKind.INVOICE) {
+    w("Dónde se hace el trabajo. Sale en la factura.", "Where the work is done. It shows on the invoice.")
+  } else {
+    w("Dónde se hace el trabajo. Sale en el estimado.", "Where the work is done. It shows on the estimate.")
+  }
+  fun jobAddressUse(name: String, address: String): String = w("Usar la dirección de $name: $address", "Use $name's address: $address")
   val addContact: String get() = w("Agregar datos del cliente", "Add the client's details")
   val addCompany: String get() = w("Agregar su empresa", "Add their company")
   val editHello: String get() = w("Cambia lo que haga falta. Tu cliente ve la versión nueva en su enlace.", "Change what you need. Your client sees the new version at their link.")

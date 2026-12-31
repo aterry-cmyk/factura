@@ -3,6 +3,7 @@ package com.loroai.app.docs
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -70,9 +72,10 @@ internal fun decodeLogo(bytes: ByteArray): ImageBitmap? = try {
 
 /**
  * @param logo the business's logo; without one the sheet shows the business's initials on a tile.
+ * @param onAddress tapping the job's address (it opens in Maps); null leaves it as plain words.
  */
 @Composable
-internal fun DocPaper(detail: DocDetail, modifier: Modifier = Modifier, logo: ImageBitmap? = null) {
+internal fun DocPaper(detail: DocDetail, modifier: Modifier = Modifier, logo: ImageBitmap? = null, onAddress: (() -> Unit)? = null) {
   val doc = detail.doc
   val lang = doc.lang
   val w = Words(lang)
@@ -109,12 +112,12 @@ internal fun DocPaper(detail: DocDetail, modifier: Modifier = Modifier, logo: Im
       if (narrow) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
           Party(PaperLogic.fromLabel(w), business, PaperLogic.fromLines(doc.business).map { PaperLogic.PartyLine(it) })
-          Party(PaperLogic.toLabel(w), doc.customer.name, PaperLogic.toLines(doc.customer))
+          BillTo(doc, w, onAddress)
         }
       } else {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
           Party(PaperLogic.fromLabel(w), business, PaperLogic.fromLines(doc.business).map { PaperLogic.PartyLine(it) }, Modifier.weight(1f))
-          Party(PaperLogic.toLabel(w), doc.customer.name, PaperLogic.toLines(doc.customer), Modifier.weight(1f))
+          BillTo(doc, w, onAddress, Modifier.weight(1f))
         }
       }
 
@@ -255,6 +258,26 @@ private fun Mark(logo: ImageBitmap?, letters: String) {
   } else if (letters.isNotEmpty()) {
     Box(Modifier.size(side).background(Paper.accent, RoundedCornerShape(12.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
       LoroText(letters, TypeStyle.Heading, Paper.onAccent, maxLines = 1, shrink = true)
+    }
+  }
+}
+
+/** "PARA" with the client, and under it where the work is done when the document says. */
+@Composable
+private fun BillTo(doc: Doc, w: Words, onAddress: (() -> Unit)?, modifier: Modifier = Modifier) {
+  val address = PaperLogic.jobAddress(doc)
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+    Party(PaperLogic.toLabel(w), doc.customer.name, PaperLogic.toLines(doc.customer))
+    if (address.isNotEmpty()) {
+      val tap = if (onAddress == null) {
+        Modifier
+      } else {
+        Modifier.clickable(onClickLabel = PaperLogic.openMap(w), role = Role.Button, onClick = onAddress)
+      }
+      Column(tap.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SmallLabel(PaperLogic.jobAddressLabel(w).uppercase(), Paper.muted)
+        LoroText(address, TypeStyle.Caption, Paper.ink)
+      }
     }
   }
 }

@@ -53,7 +53,7 @@ sealed class CreateStart {
 private enum class Stage { Thinking, Questions, Review, Terms }
 
 @Composable
-fun CreateFlow(model: CreateModel, start: CreateStart, onSaved: (String) -> Unit, onClose: () -> Unit) {
+fun CreateFlow(model: CreateModel, start: CreateStart, onSaved: (String) -> Unit, onClose: () -> Unit, reviewStartsAt: Int = 0) {
   val t = CreateText(model.lang)
   val scope = rememberCoroutineScope()
   val haptics = rememberHaptics()
@@ -61,7 +61,8 @@ fun CreateFlow(model: CreateModel, start: CreateStart, onSaved: (String) -> Unit
   var asking by remember(model) { mutableStateOf(false) }
   var termsOpen by remember(model) { mutableStateOf(false) }
   // The review page's place and what is open on it, kept while its details are on screen.
-  val reviewScroll = rememberScrollState()
+  // (`reviewStartsAt` is for pictures of the lower part of the page: how far down it opens, in pixels.)
+  val reviewScroll = rememberScrollState(initial = reviewStartsAt)
   var contactOpen by remember(model) { mutableStateOf(false) }
   var reviewSeen by remember(model) { mutableStateOf(false) }
 

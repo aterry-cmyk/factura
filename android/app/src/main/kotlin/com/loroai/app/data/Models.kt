@@ -1,5 +1,7 @@
 package com.loroai.app.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -39,8 +41,19 @@ enum class PriceSource(val raw: String) {
   @SerialName("typed") TYPED("typed"),
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Customer(val name: String = "", val company: String = "", val email: String = "", val phone: String = "")
+data class Customer(
+  val name: String = "",
+  val company: String = "",
+  val email: String = "",
+  val phone: String = "",
+  /**
+   * The client's own saved address ("" when none). Only on rows from GET /api/customers; never
+   * sent with a document (a job's address is the document's `jobAddress`).
+   */
+  @EncodeDefault(EncodeDefault.Mode.NEVER) val address: String = "",
+)
 
 @Serializable
 data class Business(
@@ -196,6 +209,8 @@ data class Doc(
   val scheduledSendAt: String? = null,
   /** How the scheduled send goes out: "email", "sms" or "whatsapp". */
   val scheduledChannel: String? = null,
+  /** Where the work is done, one line; "" when none (and from servers that don't send it). */
+  val jobAddress: String = "",
 )
 
 /** One row in Facturas or Estimados (GET /api/app/documents). */
@@ -363,6 +378,8 @@ data class ParsedRequest(
   val questions: List<FollowUp> = emptyList(),
   val model: String = "",
   val promptVersion: String = "",
+  /** The job's address when he said one, word for word; "" otherwise (the server never completes it). */
+  val jobAddress: String = "",
   /**
    * What Loro says out loud about this draft, in his own words (the server checked every amount
    * in it). Missing from older servers, or when the line didn't pass: the app says its plain summary.
@@ -438,6 +455,8 @@ data class NewDocument(
   val transcript: String,
   /** From ParsedRequest; null for hand-typed documents. */
   val ai: AI? = null,
+  /** Where the work is done. Always sent: on an edit, "" takes the address off. */
+  val jobAddress: String = "",
 ) {
   @Serializable
   data class Item(

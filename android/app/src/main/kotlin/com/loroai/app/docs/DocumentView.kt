@@ -255,7 +255,16 @@ fun DocumentView(
               if (detail.doc.kind == DocKind.ESTIMATE && detail.doc.status == DocStatus.ACCEPTED) {
                 ProjectOffer(detail, w, onOpenWeb)
               }
-              DocPaper(detail, logo = logo)
+              // No address yet on one that can still be changed: a quiet way in.
+              if (PaperLogic.offersAddress(detail.doc)) {
+                LoroButton(
+                  PaperLogic.addAddress(w), onClick = { act(DocsLogic.Action.EDIT) },
+                  kind = ButtonKind.Quiet, size = ButtonSize.Compact, fill = false, icon = LoroIcon.Pin, enabled = !model.working,
+                )
+              }
+              DocPaper(detail, logo = logo, onAddress = {
+                if (!DocsIntents.openMap(context, PaperLogic.jobAddress(detail.doc))) model.couldNotOpen()
+              })
               val strong = plan.strong
               if (strong != null) {
                 LoroButton(

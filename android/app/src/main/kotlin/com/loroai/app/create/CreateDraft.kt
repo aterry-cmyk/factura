@@ -43,6 +43,8 @@ data class CreateDraft(
   val payment: PaymentMethods,
   /** The language the client reads the document in. */
   val docLang: Lang,
+  /** Where the work is done, as typed; "" when none. Optional: it never blocks saving. */
+  val jobAddress: String = "",
 ) {
   /** One line as it is being edited. */
   data class Line(
@@ -145,6 +147,7 @@ data class CreateDraft(
         lateFee = doc.lateFee,
         payment = doc.paymentMethods,
         docLang = doc.lang,
+        jobAddress = doc.jobAddress,
       )
     }
   }
@@ -158,6 +161,8 @@ data class CreateDraft(
     lines = parsed.items.map { Line.from(it) },
     notes = parsed.notes,
     ai = NewDocument.AI(model = parsed.model, promptVersion = parsed.promptVersion),
+    // The address he said; one already typed stays when he said none.
+    jobAddress = if (CreateRules.address(parsed.jobAddress).isNotEmpty()) CreateRules.address(parsed.jobAddress) else jobAddress,
   )
 
   /** One line changed; the draft as it was when there is no such line. */
@@ -247,5 +252,6 @@ data class CreateDraft(
     notes = notes,
     transcript = transcript,
     ai = ai,
+    jobAddress = CreateRules.address(jobAddress),
   )
 }

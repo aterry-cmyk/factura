@@ -105,8 +105,11 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
   /** The two-note sound when the microphone opens and closes. */
   var cues = true
 
-  /** After the last word, how long before the turn is over (a hint: Android's recognizer decides). */
-  var pauseAfterWords = 1.6
+  /**
+   * After the last word, how long before the turn is over: `VoicePause.after` by what was heard
+   * (longer when the thought looks unfinished). Tests may fix it to one number.
+   */
+  var pauseAfterWords: (String) -> Double = VoicePause::after
 
   /** How long to wait for a first word before giving the turn up. */
   var waitForFirstWord = 9.0
@@ -122,6 +125,20 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
   /** Waiting for the recognizer to say the microphone is open. */
   private var opening: CompletableDeferred<Int>? = null
   private var quiet: Job? = null
+  /** The words of this turn from sentences the recognizer already closed. */
+  private var kept = ""
+  /** How many times this turn went back to listening after the recognizer closed a sentence. */
+  private var segments = 0
+  /** When the last new word arrived (`SystemClock.elapsedRealtime`), 0 before the first. */
+  private var lastWordAt = 0L
+  /** When the microphone last heard a voice-loud sound. */
+  private var lastLoudAt = 0L
+  /** The app asked the recognizer to stop (the pause ran out, or Listo): its words end the turn. */
+  private var asked = false
+  /** When the recognizer said the sentence was over. */
+  private var endedAt = 0L
+  /** Going back to listening already had its second try. */
+  private var retried = false
 
   // Speaking
   private var speakJob: Job? = null
@@ -159,6 +176,13 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     }
     permission = Permission.Granted
     heard = ""
+    kept = ""
+    segments = 0
+    lastWordAt = 0L
+    lastLoudAt = 0L
+    asked = false
+    endedAt = 0L
+    retried = false
     if (!recognizerHere()) {
       problem = ListenProblem.NoRecognizer
       return@withContext false
@@ -245,7 +269,8 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
   }
 
   private fun recognizerIntent(): Intent {
-    val silence = (pauseAfterWords * 1000).toLong()
+    // The long wait: the app's own timer ends the turn sooner when the thought is finished.
+    val silence = (VoicePause.UNFINISHED * 1000).toLong()
     return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
       .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -307,6 +332,8 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
   /** The person started talking: the recognizer decides when they have finished. */
   private fun spoke(id: Int) {
     if (id != turn || !listening || finishing) return
+    // Back to listening inside a turn: the pause already running decides, not a noise.
+    if (segments > 0) return
     arm(SPOKE_WAIT_SECONDS)
   }
 
@@ -314,16 +341,21 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     if (id != turn) return
     if (opening != null) ready(id)
     if (!listening || finishing) return
-    level = VoiceLevels.follow(level, VoiceLevels.fromRmsDb(db))
+    val loud = VoiceLevels.fromRmsDb(db)
+    if (loud >= SPEAKING_LEVEL) lastLoudAt = SystemClock.elapsedRealtime()
+    level = VoiceLevels.follow(level, loud)
   }
 
   private fun partial(id: Int, text: String) {
     if (id != turn) return
     if (opening != null) ready(id)
     if (!listening) return
-    if (text.isNotBlank() && text != heard) {
-      heard = text
-      if (!finishing) arm(MAX_TURN_SECONDS)
+    val all = VoiceText.join(kept, text)
+    if (text.isNotBlank() && all != heard) {
+      heard = all
+      lastWordAt = SystemClock.elapsedRealtime()
+      // From here the app's own pause decides: longer when the thought looks unfinished.
+      if (!finishing) arm(pauseAfterWords(all))
     }
   }
 
@@ -333,6 +365,7 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     level = 0.0
     if (!finishing) {
       finishing = true
+      endedAt = SystemClock.elapsedRealtime()
       arm(RESULTS_WAIT_SECONDS)
     }
   }
@@ -341,7 +374,55 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     if (id != turn) return
     if (opening != null) ready(id)
     if (!listening) return
-    finish(text)
+    val all = if (text.isBlank()) heard else VoiceText.join(kept, text)
+    // A recognizer that only gives its words at the end: they are new now, not when the last
+    // live word came.
+    if (VoicePause.words(all) != VoicePause.words(heard)) {
+      lastWordAt = if (endedAt != 0L) endedAt else SystemClock.elapsedRealtime()
+    }
+    if (asked || !goOn(all)) finish(all)
+  }
+
+  /**
+   * The recognizer closed the sentence by itself. If the pause Loro gives isn't used up, the turn
+   * stays open: the words so far are kept and a fresh recognizer listens for more, without a sound.
+   * False = the turn is over.
+   */
+  private fun goOn(all: String): Boolean {
+    val now = SystemClock.elapsedRealtime()
+    if (lastWordAt == 0L) lastWordAt = now
+    val left = VoicePause.keepListening(all, (now - lastWordAt) / 1000.0, segments) ?: return false
+    quiet?.cancel()
+    quiet = null
+    kept = all.trim()
+    heard = kept
+    segments += 1
+    finishing = false
+    asked = false
+    endedAt = 0L
+    retried = false
+    if (!reopen(fresh = false)) return false
+    arm(left)
+    return true
+  }
+
+  /** Listens again inside the same turn, without a sound. `fresh` = with a new recognizer. */
+  private fun reopen(fresh: Boolean): Boolean {
+    val id = ++turn
+    return try {
+      var r = recognizer
+      if (fresh || r == null) {
+        closeRecognizer()
+        r = SpeechRecognizer.createSpeechRecognizer(app)
+        recognizer = r
+      }
+      r!!.setRecognitionListener(TurnListener(id))
+      r.startListening(recognizerIntent())
+      true
+    } catch (_: Throwable) {
+      closeRecognizer()
+      false
+    }
   }
 
   private fun failed(id: Int, code: Int) {
@@ -357,7 +438,23 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     // Silence or nothing made out ends the turn with what was heard, as the iPhone's silence rule
     // does. Anything else ends it too (with what was heard), and leaves the reason in `problem`;
     // an error while the microphone is already being closed is just the recognizer letting go.
-    if (!finishing && ListenErrors.kind(code) != ListenEnd.Quiet) problem = ListenErrors.problem(code)
+    val kind = ListenErrors.kind(code)
+    val quietEnd = kind == ListenEnd.Quiet
+    if (segments > 0 && !asked && kind == ListenEnd.Busy && !retried) {
+      // It was still letting go of the sentence it just closed: once more, with a new one. The
+      // pause already running keeps counting.
+      retried = true
+      scope.launch {
+        delay(RETRY_MS)
+        if (turn == id && listening && !finishing && !reopen(fresh = true)) finish(null)
+      }
+      return
+    }
+    // Words are already in hand when the turn went back to listening: no complaint about that.
+    if (!finishing && !quietEnd && segments == 0) problem = ListenErrors.problem(code)
+    // The recognizer gave up on a sentence it couldn't make out, with words already heard: same
+    // as a sentence it closed by itself.
+    if (quietEnd && !asked && goOn(heard)) return
     finish(null)
   }
 
@@ -371,8 +468,25 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     quiet = scope.launch {
       delay((seconds * 1000).toLong())
       quiet = null
-      if (finishing) finish(null) else wrapUp()
+      when {
+        finishing -> finish(null)
+        stillTalking() -> arm(TALKING_WAIT_SECONDS)
+        // Listening again and nothing new came: the turn is what was kept.
+        segments > 0 && heard == kept -> finish(null)
+        else -> wrapUp()
+      }
     }
+  }
+
+  /**
+   * A recognizer that sends its words in big pieces can be quiet while he is still talking: the
+   * microphone says so. Only for a while after the last word, so a loud job site can't hold the
+   * turn open (the recognizer's own ending still applies).
+   */
+  private fun stillTalking(): Boolean {
+    val now = SystemClock.elapsedRealtime()
+    if (lastWordAt == 0L || now - lastWordAt > TALKING_LIMIT_MS) return false
+    return lastLoudAt != 0L && now - lastLoudAt < TALKING_RECENT_MS
   }
 
   /** Closes the microphone and gives the recognizer a moment to hand over its final words. */
@@ -384,6 +498,7 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
       return
     }
     finishing = true
+    asked = true
     level = 0.0
     try {
       r.stopListening()
@@ -814,8 +929,11 @@ class VoiceEngine(context: Context, private val service: LoroService, var lang: 
     const val RETRY_MS = 250L
     /** Once someone starts talking, how long the recognizer may go without a word or an ending. */
     const val SPOKE_WAIT_SECONDS = 20.0
-    /** After a new word, how long the recognizer may go without another or an ending. */
-    const val MAX_TURN_SECONDS = 60.0
+    /** How loud (0 to 1) counts as a voice, how recent, and for how long after the last word. */
+    const val SPEAKING_LEVEL = 0.45
+    const val TALKING_RECENT_MS = 600L
+    const val TALKING_LIMIT_MS = 9_000L
+    const val TALKING_WAIT_SECONDS = 0.7
     /** After the recognizer hears the end of the sentence, how long its final words may take. */
     const val RESULTS_WAIT_SECONDS = 4.0
     /** After a tap on Done, how long the recognizer gets to settle the last words. */

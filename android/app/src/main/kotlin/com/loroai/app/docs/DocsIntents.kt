@@ -25,6 +25,12 @@ internal object DocsIntents {
     }
   }
 
+  /** Shows an address in the phone's maps app; Google Maps in the browser when there is none. */
+  fun openMap(context: Context, address: String): Boolean {
+    if (address.isBlank()) return false
+    return openLink(context, PaperLogic.mapGeo(address)) || openLink(context, PaperLogic.mapWeb(address))
+  }
+
   /** The phone's own "share" sheet with a piece of text (the client's link). */
   fun shareText(context: Context, text: String, title: String): Boolean {
     if (text.isBlank()) return false

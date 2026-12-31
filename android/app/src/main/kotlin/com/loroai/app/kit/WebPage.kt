@@ -1,6 +1,7 @@
 package com.loroai.app.kit
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -32,11 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import com.loroai.app.data.Lang
 import com.loroai.app.data.LoroApi
 import com.loroai.app.data.WebSession
 import com.loroai.app.data.Words
+import java.io.File
 
 // One of Loro's existing web pages, shown inside the app and signed in as the same person. Used for
 // the parts of Loro that aren't rebuilt natively yet (projects, the estimator, settings…).
@@ -68,6 +72,21 @@ fun WebPage(path: String, web: WebSession?, lang: Lang = Lang.ES, modifier: Modi
     picking?.onReceiveValue(uris.toTypedArray())
     picking = null
   }
+  // Taking a new photo for a page (the estimator's "Tomar una foto"): the phone's camera writes it
+  // into the app's own shared folder, and the page gets that one picture.
+  val context = LocalContext.current
+  var shot by remember { mutableStateOf<Uri?>(null) }
+  val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+    val photo = shot
+    picking?.onReceiveValue(if (taken && photo != null) arrayOf(photo) else null)
+    picking = null
+    shot = null
+  }
+  val takePhoto: () -> Unit = {
+    val photo = WebPhotos.newPhoto(context)
+    shot = photo
+    camera.launch(photo)
+  }
   BackHandler(enabled = view?.canGoBack() == true) { view?.goBack() }
 
   Box(modifier.fillMaxSize().background(Palette.page), contentAlignment = Alignment.Center) {
@@ -78,7 +97,7 @@ fun WebPage(path: String, web: WebSession?, lang: Lang = Lang.ES, modifier: Modi
         LoroText(path, TypeStyle.Support, Palette.muted)
       }
     } else {
-      WebSurface(path, web, reload, loading || failed, { loading = it }, { failed = it }, { view = it }, { view }, { picking }, { picking = it }, { picker.launch(it) })
+      WebSurface(path, web, reload, loading || failed, { loading = it }, { failed = it }, { view = it }, { view }, { picking }, { picking = it }, { picker.launch(it) }, takePhoto)
     }
     if (failed) {
       Column(
@@ -114,6 +133,7 @@ private fun WebSurface(
   getPicking: () -> ValueCallback<Array<Uri>>?,
   setPicking: (ValueCallback<Array<Uri>>?) -> Unit,
   launchPicker: (String) -> Unit,
+  takePhoto: () -> Unit,
 ) {
   key(path, reload) {
     AndroidView(
@@ -160,9 +180,17 @@ private fun WebSurface(
             override fun onShowFileChooser(v: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
               getPicking()?.onReceiveValue(null)
               setPicking(callback)
-              val type = params?.acceptTypes?.firstOrNull { it.isNotBlank() } ?: "*/*"
+              val accept = params?.acceptTypes?.toList().orEmpty()
+              if (WebFiles.camera(params?.isCaptureEnabled == true, accept)) {
+                try {
+                  takePhoto()
+                  return true
+                } catch (_: Exception) {
+                  // No camera app on this phone: the gallery still works.
+                }
+              }
               return try {
-                launchPicker(if (type.contains("/")) type else "*/*")
+                launchPicker(WebFiles.pickerType(accept))
                 true
               } catch (_: Exception) {
                 setPicking(null)
@@ -180,5 +208,18 @@ private fun WebSurface(
         if (getView() === it) setView(null)
       },
     )
+  }
+}
+
+/** Where a photo taken for a web page is written: the cache's "shared" folder the manifest's FileProvider serves. */
+object WebPhotos {
+  fun newPhoto(context: Context): Uri {
+    val folder = File(context.cacheDir, "shared")
+    folder.mkdirs()
+    val now = System.currentTimeMillis()
+    // Yesterday's photos have long been read by their page.
+    folder.listFiles()?.forEach { if (WebFiles.stale(it.name, it.lastModified(), now)) it.delete() }
+    val file = File(folder, WebFiles.photoName(now))
+    return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
   }
 }

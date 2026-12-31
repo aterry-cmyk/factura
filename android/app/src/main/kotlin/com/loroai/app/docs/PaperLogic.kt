@@ -52,6 +52,24 @@ object PaperLogic {
     return lines
   }
 
+  // MARK: Where the work is done
+
+  fun jobAddressLabel(w: Words): String = w("Dirección del trabajo", "Job address")
+
+  /** The job's address as it is shown; "" when the document has none. */
+  fun jobAddress(doc: Doc): String = doc.jobAddress.trim()
+
+  /** "Agregar la dirección del trabajo": only while the document has none and can still be changed. */
+  fun offersAddress(doc: Doc): Boolean = jobAddress(doc).isEmpty() && EditLogic.canEdit(doc.kind, doc.status)
+  fun addAddress(w: Words): String = w("Agregar la dirección del trabajo", "Add the job address")
+  fun openMap(w: Words): String = w("Abrir en Mapas", "Open in Maps")
+
+  /** The address for the phone's own maps app, and for Google Maps on the web when there is none. */
+  fun mapGeo(address: String): String = "geo:0,0?q=" + encoded(address)
+  fun mapWeb(address: String): String = "https://www.google.com/maps/search/?api=1&query=" + encoded(address)
+
+  private fun encoded(text: String): String = java.net.URLEncoder.encode(text.trim(), "UTF-8").replace("+", "%20")
+
   /**
    * An address that breaks after a comma: each piece between commas stays whole (its spaces are
    * made unbreakable) unless it is long enough to need its own line breaks.
