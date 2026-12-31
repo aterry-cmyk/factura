@@ -6,7 +6,7 @@ package com.loroai.app.kit
 object WebFiles {
   /**
    * True when the page asked for a new photo from the camera: its input has `capture` and takes
-   * pictures (`accept="image/*"`, or no type at all).
+   * pictures (it accepts images, or names no type at all).
    */
   fun camera(capture: Boolean, accept: List<String>): Boolean {
     if (!capture) return false
