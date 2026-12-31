@@ -19,6 +19,8 @@ export async function POST(req: Request) {
   if (checked.value.estimateId) {
     const est = await getDocument(ctx.accountId, checked.value.estimateId);
     if (!est || est.kind !== "estimate") checked.value.estimateId = null;
+    // A project made from an estimate is at the estimate's address, unless the form gave another.
+    else if (!checked.value.address) checked.value.address = est.jobAddress;
   }
   const ai = body?.ai && typeof body.ai === "object" ? (body.ai as Record<string, unknown>) : {};
   try {

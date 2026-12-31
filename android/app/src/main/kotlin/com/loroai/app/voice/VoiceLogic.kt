@@ -139,10 +139,64 @@ object VoiceText {
     }
   }
 
+  /** One turn heard in pieces: what was already kept, then the new piece. */
+  fun join(kept: String, piece: String?): String = live(kept, piece)
+
   /** What the turn ends with: the recognizer's final words, or what was heard live when it gave none. */
   fun ending(result: String?, heard: String): String {
     val r = result.orEmpty().trim()
     return if (r.isEmpty()) heard.trim() else r
+  }
+}
+
+/**
+ * How long Loro waits after the last word before he takes the turn. People stop to think in the
+ * middle of a job ("cambié el calentador y…"), so a thought that looks unfinished gets longer.
+ * The same rule and the same words as the iPhone.
+ */
+object VoicePause {
+  /** Seconds when the thought looks unfinished. */
+  const val UNFINISHED = 3.6
+  /** Seconds otherwise. */
+  const val FINISHED = 2.4
+  /** With fewer words than this so far, he has barely started. */
+  const val FEW_WORDS = 4
+  /** Under this much left to wait, the turn simply ends. */
+  const val TOO_SHORT = 0.35
+  /** How many times one turn may go back to listening after the recognizer closed a sentence. */
+  const val MAX_SEGMENTS = 8
+
+  /** A sentence that ends in one of these is still going. */
+  val trailing: Set<String> = (
+    "y e o u ni de del la el los las un una unos unas para por con en a al que más mas también tambien " +
+      "pero como son es cuesta cuestan vale cobré cobre total precio " +
+      "and or the a an for to of with in at plus also but is was costs cost price total by"
+    ).split(' ').toSet()
+
+  /** The words heard, lower-cased, without punctuation. */
+  fun words(heard: String): List<String> = heard.lowercase(Locale.ROOT)
+    .split(Regex("\\s+"))
+    .map { w -> w.filter { it.isLetterOrDigit() } }
+    .filter { it.isNotEmpty() }
+
+  fun unfinished(heard: String): Boolean {
+    val w = words(heard)
+    return w.size < FEW_WORDS || w.last() in trailing
+  }
+
+  /** Seconds of quiet after `heard` before the turn is over. */
+  fun after(heard: String): Double = if (unfinished(heard)) UNFINISHED else FINISHED
+
+  /**
+   * Android's recognizer often decides by itself that a sentence is over, sooner than this rule.
+   * When it does, with `heard` so far and `sinceLastWord` seconds since the last new word: how many
+   * seconds Loro keeps listening for more, or null when the turn is over (nothing was said, the
+   * wait is used up, or the turn has gone back to listening too many times already).
+   */
+  fun keepListening(heard: String, sinceLastWord: Double, segments: Int): Double? {
+    if (heard.isBlank() || segments >= MAX_SEGMENTS) return null
+    val left = after(heard) - sinceLastWord.coerceAtLeast(0.0)
+    return if (left < TOO_SHORT) null else left
   }
 }
 

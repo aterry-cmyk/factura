@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
-import { amountsHeard, checkParsed, cleanAnswers, inventedNumbers, parseEffort, parseRequest, withoutListed, type AiClient } from "@/lib/ai/parse";
+import { amountsHeard, checkParsed, cleanAnswers, inventedNumbers, parseEffort, parseRequest, saidAddress, withoutListed, type AiClient } from "@/lib/ai/parse";
 import { parseSystemPrompt, parseUserMessage, RECORD_TOOL, type PriceListEntry } from "@/lib/ai/prompts/parse-request";
 
 const tool = (input: unknown, id = "t1"): Anthropic.Message =>
@@ -81,7 +81,7 @@ describe("parseRequest", () => {
     const r = await parseRequest({ transcript: "presupuesto para Juan, cambiar 3 ventanas", lang: "es", catalog: [{ description: "Pintar <b>baño</b>", unitPriceCents: 90000 }], today: "2026-10-01", client });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value).toMatchObject({ kind: "estimate", customerName: "Juan", promptVersion: "parse-request@6+trades@1" });
+    expect(r.value).toMatchObject({ kind: "estimate", customerName: "Juan", promptVersion: "parse-request@7+trades@1" });
     expect(r.value.items[0].needsConfirm).toBe(true);
     const p = client.calls[0];
     expect(p.tool_choice).toEqual({ type: "auto" });
@@ -197,7 +197,7 @@ describe("professional descriptions", () => {
       expect(system).toContain("professional invoice");
       expect(system).toContain("never new facts");
       expect(system).toContain("No number he didn't say");
-      expect(r.ok && r.value.promptVersion).toBe("parse-request@6+trades@1");
+      expect(r.ok && r.value.promptVersion).toBe("parse-request@7+trades@1");
     });
   });
 });
@@ -386,5 +386,65 @@ describe("words that aren't a job", () => {
     expect(client.calls.length).toBe(1);
     expect(client.calls[0].tools!.map((t) => (t as { name: string }).name)).toEqual(["record_request", "not_a_job"]);
     expect(String(client.calls[0].system)).toContain("Not everything he says is a job");
+  });
+});
+
+describe("the job address he said", () => {
+  const said = "factura para Ana, pinté la sala en la 4500 Georgia Avenue apartamento 12, Silver Spring, 1200";
+  const item = { description: "Pintura interior de sala", detail: "Se realizó el servicio de pintura interior en la sala.", quantity: 1, unit_price: 1200, price_source: "said" };
+  const answer = (job_address: unknown) => ({ kind: "invoice", customer_name: "Ana", items: [item], job_address, notes: "", say: "", questions: [] });
+
+  it("keeps an address made only of his own words and numbers", () => {
+    expect(saidAddress("4500 Georgia Avenue, Apartamento 12, Silver Spring", said)).toBe("4500 Georgia Avenue, Apartamento 12, Silver Spring");
+    // Order, capitals and accents may differ; "Ave" may be spelled out; a spoken number may be a digit.
+    expect(saidAddress("4500 Georgia Ave", "pinté en la 4500 georgia ave")).toBe("4500 Georgia Ave");
+    expect(saidAddress("4500 Georgia Avenue", "pinté en la 4500 georgia ave")).toBe("4500 Georgia Avenue");
+    expect(saidAddress("Calle 8, Hialeah", "en la casa de la calle ocho en hialeah")).toBe("Calle 8, Hialeah");
+    expect(saidAddress("  12 Oak\nStreet  ", "at 12 oak street")).toBe("12 Oak Street");
+  });
+
+  it("drops an address with a zip code, a number or a city he never said", () => {
+    expect(saidAddress("4500 Georgia Avenue, Silver Spring, MD 20910", said)).toBe("");
+    expect(saidAddress("4500 Georgia Avenue, Washington", said)).toBe("");
+    expect(saidAddress("4501 Georgia Avenue", said)).toBe("");
+    // A state he didn't name is a completion too; said as letters or by its name, it stays.
+    expect(saidAddress("4500 Georgia Avenue, Silver Spring, MD", said)).toBe("");
+    expect(saidAddress("12 Oak Street, Rockville, MD", "at 12 oak street in rockville maryland")).toBe("12 Oak Street, Rockville, MD");
+    expect(saidAddress("12 Oak Street, Rockville, MD", "at 12 Oak Street, Rockville MD")).toBe("12 Oak Street, Rockville, MD");
+    expect(saidAddress("4500 Georgia Avenue NE", "en la 4500 georgia avenue northeast")).toBe("4500 Georgia Avenue NE");
+    expect(saidAddress("123 Main Street", "factura para Ana, pinté la sala, 1200")).toBe("");
+    for (const v of ["", "   ", undefined, null, 7, {}]) expect(saidAddress(v, said)).toBe("");
+  });
+
+  it("the parsed request carries the address he said, and never one the model completed", async () => {
+    const kept = await parseRequest({ transcript: said, lang: "es", catalog: [], today: "2026-12-30", client: scripted(tool(answer("4500 Georgia Avenue, Apartamento 12, Silver Spring"))) });
+    expect(kept.ok && kept.value.jobAddress).toBe("4500 Georgia Avenue, Apartamento 12, Silver Spring");
+    // The model added a state and a zip code: the whole address is dropped, the rest of the draft stands.
+    const client = scripted(tool(answer("4500 Georgia Avenue, Apt 12, Silver Spring, MD 20910")));
+    const invented = await parseRequest({ transcript: said, lang: "es", catalog: [], today: "2026-12-30", client });
+    expect(invented.ok).toBe(true);
+    if (!invented.ok) return;
+    expect(invented.value.jobAddress).toBe("");
+    expect(invented.value.items[0]).toMatchObject({ unitPriceCents: 120000, source: "said" });
+    expect(client.calls).toHaveLength(1);
+    // He gave no address at all: "" whatever the model returns, and "" when it returns nothing.
+    const none = "factura para Ana, pinté la sala, 1200";
+    for (const guess of ["123 Main Street, Springfield", "", undefined]) {
+      const r = await parseRequest({ transcript: none, lang: "es", catalog: [], today: "2026-12-30", client: scripted(tool(answer(guess))) });
+      expect(r.ok && r.value.jobAddress, String(guess)).toBe("");
+    }
+    // An address given as the answer to a question counts as said.
+    const asked = await parseRequest({ transcript: none, answers: [{ question: "¿Dónde fue?", answer: "en la 77 Elm Road" }], lang: "es", catalog: [], today: "2026-12-30", client: scripted(tool(answer("77 Elm Road"))) });
+    expect(asked.ok && asked.value.jobAddress).toBe("77 Elm Road");
+  });
+
+  it("the tool asks for the address as its own field, and the prompt forbids guessing it", () => {
+    expect(RECORD_TOOL.input_schema.properties.job_address.type).toBe("string");
+    expect(RECORD_TOOL.input_schema.required).toContain("job_address");
+    const prompt = parseSystemPrompt("es", "2026-12-30");
+    expect(prompt).toMatch(/job_address: where the work is done, ONLY when he said or typed/);
+    expect(prompt).toMatch(/Never guess it, never complete it/);
+    // The address no longer goes in the notes.
+    expect(prompt).not.toMatch(/notes: anything else he wants on the document \(job address/);
   });
 });

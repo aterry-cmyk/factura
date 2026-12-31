@@ -23,6 +23,7 @@ function toProject(r: Row): Project {
     customer: (r.customer as Customer) ?? { name: "", company: "", email: "", phone: "" },
     name: s(r.name),
     description: s(r.description),
+    address: s(r.address),
     status: r.status as ProjectStatus,
     totalCents: n(r.total_cents),
     lang: r.lang === "en" ? "en" : "es",
@@ -86,9 +87,9 @@ export async function createProject(acct: string, d: ProjectInput, meta: { model
         values (${acct}, ${d.customer.name}, ${d.customer.company}, ${d.customer.email}, ${d.customer.phone}) returning id`;
       customerId = s(c.id);
     }
-    const [row] = await tx`insert into projects (account_id, customer_id, customer, name, description, total_cents, lang, estimate_id,
+    const [row] = await tx`insert into projects (account_id, customer_id, customer, name, description, address, total_cents, lang, estimate_id,
         public_token, plan_source, ai_model, prompt_version)
-      values (${acct}, ${customerId}, ${tx.json(d.customer as never)}, ${d.name}, ${d.description}, ${d.totalCents}, ${d.lang},
+      values (${acct}, ${customerId}, ${tx.json(d.customer as never)}, ${d.name}, ${d.description}, ${d.address ?? ""}, ${d.totalCents}, ${d.lang},
         ${d.estimateId}, ${newToken()}, ${d.planSource}, ${meta.model ?? null}, ${meta.promptVersion ?? null}) returning *`;
     const projectId = s(row.id);
     let position = 0;
@@ -151,6 +152,13 @@ export async function listProjects(acct: string, limit = 100): Promise<ProjectCa
     milestones: ms.filter((m) => s(m.project_id) === s(r.id)).map((m) => ({ id: s(m.id), position: n(m.position), amountCents: n(m.amount_cents), status: m.status as MilestoneStatus, doneAt: iso(m.done_at) })),
     items: items.filter((i) => s(i.project_id) === s(r.id)).map((i) => ({ milestoneId: i.milestone_id ? s(i.milestone_id) : null, doneAt: iso(i.done_at) })),
   }));
+}
+
+/** Where the work is done. Changing it doesn't touch invoices already made; the next ones carry it. */
+export async function setProjectAddress(acct: string, id: string, address: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await sql()`update projects set address = ${address}, updated_at = now() where account_id = ${acct} and id = ${id} returning id`;
+  return rows.length === 1;
 }
 
 export async function setProjectStatus(acct: string, id: string, status: ProjectStatus): Promise<boolean> {
@@ -227,6 +235,8 @@ export async function invoiceMilestone(acct: string, view: ProjectView, mileston
     reminderDays: settings.reminderDays,
     lateFee: settings.lateFee,
     paymentMethods: settings.paymentMethods,
+    // The invoice says where the work is, like the project does.
+    jobAddress: project.address,
     notes: lang === "es" ? `Pago por hito del proyecto "${project.name}". El total del proyecto ya incluye impuestos cuando aplican.` : `Milestone payment for the project "${project.name}". The project total already includes tax where it applies.`,
     transcript: "",
   }, { today });

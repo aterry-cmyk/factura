@@ -50,6 +50,8 @@ public struct CreateDraft: Equatable, Sendable {
   public var customer: Customer
   public var lines: [Line]
   public var notes: String
+  /// Where the work is done, as typed; "" when there is none. Optional: it never stops a save.
+  public var jobAddress: String
   /// What was said or typed, kept with the document.
   public var transcript: String
   /// Which model wrote the lines; nil for a document typed by hand.
@@ -74,6 +76,7 @@ public struct CreateDraft: Equatable, Sendable {
     customer = Customer()
     lines = []
     notes = ""
+    jobAddress = ""
     transcript = ""
     ai = nil
     business = settings.business
@@ -95,11 +98,14 @@ public struct CreateDraft: Equatable, Sendable {
     kind = doc.kind
     customer = doc.customer
     customer.phone = doc.customer.phone.isEmpty ? "" : Phone.pretty(doc.customer.phone)
+    customer.address = nil
     lines = doc.items.map {
       Line(description: $0.description, quantity: CreateRules.numberText($0.quantity), price: CreateRules.priceText($0.unitPriceCents),
            source: $0.source, basis: $0.basis, confirmed: true, detail: $0.detail ?? "")
     }
     notes = doc.notes
+    // An older server doesn't send one: the field starts empty.
+    jobAddress = CreateRules.cleanAddress(doc.jobAddress ?? "")
     // What was said isn't part of what the app is given back; the lines are his own now.
     transcript = ""
     ai = nil
@@ -123,6 +129,9 @@ public struct CreateDraft: Equatable, Sendable {
     if !parsed.customerName.isEmpty { customer.name = parsed.customerName }
     lines = parsed.items.map(Line.init)
     notes = parsed.notes
+    // An address he said fills the field; with none, what is already typed stays.
+    let said = CreateRules.cleanAddress(parsed.jobAddress ?? "")
+    if !said.isEmpty { jobAddress = said }
     ai = NewDocument.AI(model: parsed.model, promptVersion: parsed.promptVersion)
   }
 
@@ -211,6 +220,8 @@ public struct CreateDraft: Equatable, Sendable {
       lateFee: kind == .invoice ? lateFee : .none,
       paymentMethods: payment,
       notes: notes,
+      // Always sent, so that emptying the field on a saved document clears its address.
+      jobAddress: CreateRules.cleanAddress(jobAddress),
       transcript: transcript,
       ai: ai)
   }

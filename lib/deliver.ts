@@ -97,7 +97,9 @@ export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean;
   const href = payable ? `${link}#pagar` : link;
   const ways = payable ? paymentLines(doc) : [];
   const waysTitle = es ? "Formas de pago:" : "Ways to pay:";
-  const text = [greeting, "", intro, "", `${cta}: ${href}`, ...(ways.length ? ["", waysTitle, ...ways.map((w) => `- ${w}`)] : []), "", t.thankYou, doc.business.name].join("\n");
+  // Where the work is done, when the document says so: a line here and a row in the card.
+  const jobAt = doc.jobAddress ? `${t.jobAt}: ${doc.jobAddress}` : "";
+  const text = [greeting, "", intro, ...(jobAt ? ["", jobAt] : []), "", `${cta}: ${href}`, ...(ways.length ? ["", waysTitle, ...ways.map((w) => `- ${w}`)] : []), "", t.thankYou, doc.business.name].join("\n");
   const home = base.replace(/\/$/, "");
   const late = doc.kind === "invoice" && doc.status !== "paid" && doc.status !== "void" ? lateFeeCents(doc, opts.today) : 0;
   const pastDue = doc.kind === "invoice" && doc.dueDate < opts.today;
@@ -133,6 +135,7 @@ export function emailContent(doc: Doc, base: string, opts: { reminder?: boolean;
         [t.issued, shortDate(doc.issueDate, doc.lang)],
         [doc.kind === "estimate" ? t.validUntil : pastDue ? (es ? "Venció" : "Was due") : t.due, shortDate(doc.dueDate, doc.lang)],
         ...(late > 0 ? [[t.lateCharge, money(late)] as [string, string]] : []),
+        ...(doc.jobAddress ? [[t.jobAt, doc.jobAddress] as [string, string]] : []),
       ],
     },
     detail: {

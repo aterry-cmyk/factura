@@ -124,6 +124,64 @@ struct PriceSavedHost: View {
   }
 }
 
+/// "¿Cuánto cobrar?" pressed on the lines, to see what comes back under each.
+struct LineGuideHost: View {
+  @State var model: CreateModel
+  var startAt: ReviewView.Anchor = .lines
+  @MainActor init(_ draft: CreateDraft? = nil, service: LoroService = SampleService(), lang: Lang = .es, startAt: ReviewView.Anchor = .lines) {
+    self.startAt = startAt
+    let d = draft ?? Make.heard(confirmed: true)
+    _model = State(initialValue: CreateModel(service: service, settings: Sample.settings, lang: lang, draft: d, summary: d.summary(lang: lang)))
+  }
+  var body: some View {
+    ReviewView(model: model, frozenAt: Make.t, startAt: startAt)
+      .task {
+        // All at once, the way several taps would be.
+        for line in model.draft.lines { Task { await model.askLineGuide(line.id) } }
+      }
+  }
+}
+
+extension Make {
+  /// The sample draft with where the work is done, as he said it.
+  static var withAddress: CreateDraft {
+    var d = withContact
+    d.jobAddress = Sample.jobAddress
+    return d
+  }
+  /// A long address on an estimate, typed by hand.
+  static var longAddress: CreateDraft {
+    var d = bigEstimate
+    d.jobAddress = "Restaurante La Esquina del Sabor, 12450 Georgia Avenue Northwest, Local 14B (entrada por el estacionamiento de atrás), Silver Spring, MD 20902"
+    return d
+  }
+  /// Prices far from what is typical: one well under, one well over.
+  static var farOff: CreateDraft {
+    var d = heard(confirmed: true)
+    d.setPrice(d.lines[0].id, "1200")
+    d.setPrice(d.lines[1].id, "30")
+    return d
+  }
+  /// One big job: amounts with many digits, to see them wrap on a small phone.
+  static var bigJob: CreateDraft {
+    var d = CreateDraft(settings: Sample.settings, lang: .es, kind: .estimate)
+    d.customer = Customer(name: "Ana López")
+    d.lines = [.init(description: "Remodelación completa de cocina", quantity: "1", price: "125000", source: .typed)]
+    return d
+  }
+  /// Three of the same job, a job Loro has no guide for, and a line too short to ask about.
+  static var mixedLines: CreateDraft {
+    var d = CreateDraft(settings: Sample.settings, lang: .es)
+    d.customer = Customer(name: "Juan Pérez", phone: "(301) 555-0111")
+    d.lines = [
+      .init(description: "Pintura de un cuarto", quantity: "3", price: "450", source: .typed),
+      .init(description: "Retiro de escombros del sótano", quantity: "1", price: "", source: .typed),
+      .init(description: "AC", quantity: "1", price: "20", source: .typed),
+    ]
+    return d
+  }
+}
+
 @MainActor let gallery: [Shot] = [
   // Loro reading the job
   Shot("30-thinking", dark: true) { ThinkingView(words: Make.words, line: 1, frozenAt: Make.t) },
@@ -170,6 +228,23 @@ struct PriceSavedHost: View {
     ReviewView(model: CreateModel(service: SampleService(), settings: Sample.settings, lang: .es, editing: Sample.doc, saveErrors: [Words(.es).message(for: "closed")]), frozenAt: Make.t, startAt: .totals)
   },
   Shot("54-review-edit-saved") { EditSavedHost() },
+  // Where the work is done
+  Shot("55-review-address", dark: true) { ReviewView(model: Make.model(Make.withAddress), frozenAt: Make.t, startAt: .client) },
+  Shot("55b-review-address-offer", dark: true) { ReviewView(model: Make.model(Make.withContact), frozenAt: Make.t, startAt: .address) },
+  Shot("55c-review-address-long") { ReviewView(model: Make.model(Make.longAddress), frozenAt: Make.t, startAt: .address) },
+  Shot("55d-review-address-english") {
+    ReviewView(model: CreateModel(service: SampleService(), settings: Sample.settings, lang: .en, draft: Make.withContact, summary: Make.withContact.summary(lang: .en)), frozenAt: Make.t, startAt: .address)
+  },
+  // Loro's price guide under a line
+  Shot("56-review-guide", dark: true) { LineGuideHost() },
+  Shot("56b-review-guide-far-off", dark: true) { LineGuideHost(Make.farOff) },
+  Shot("56c-review-guide-mixed") { LineGuideHost(Make.mixedLines) },
+  Shot("56c2-review-guide-mixed-end", dark: true) { LineGuideHost(Make.mixedLines, startAt: .linesEnd) },
+  Shot("56b2-review-guide-far-off-end") { LineGuideHost(Make.farOff, startAt: .linesEnd) },
+  Shot("56g-review-guide-big") { LineGuideHost(Make.bigJob, startAt: .linesEnd) },
+  Shot("56d-review-guide-looking") { LineGuideHost(service: SampleService(delay: 30)) },
+  Shot("56e-review-guide-limit") { LineGuideHost(service: SampleService(failWith: APIError(code: "limit_ai", status: 402))) },
+  Shot("56f-review-guide-english") { LineGuideHost(lang: .en) },
   // The details
   Shot("60-terms", dark: true) { TermsSheet(model: Make.model(Make.heard(confirmed: true))) },
   Shot("61-terms-late-fee") { TermsSheet(model: Make.model(Make.heard(confirmed: true, settings: Make.taxed), settings: Make.taxed), startAt: .tax) },

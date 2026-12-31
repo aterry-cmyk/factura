@@ -16,7 +16,7 @@ import { validateCustomer, validateDraft } from "./validate";
 // A private copy of the sample business for one demo visitor: Pintura Hernández, five clients, invoices
 // paid and owed, estimates, and a bathroom remodel under way with a change order waiting for the
 // client. Everything goes through the same validation and storage the app uses, so the demo shows the
-// real product, not a mock-up. The sample names and numbers are made up.
+// real product, not a mock-up. The sample names, numbers and addresses are made up.
 
 const BUSINESS = { name: "Pintura Hernández", ownerName: "José Hernández", address: "", phone: "(301) 555-0199", email: "", website: "" };
 
@@ -24,9 +24,9 @@ type Who = { name: string; company: string; email: string; phone: string };
 const person = (name: string, email: string, phone: string): Who => ({ name, company: "", email, phone });
 const ANA = person("Ana López", "ana@example.com", "3015550100");
 
-function draft(kind: "invoice" | "estimate", lang: Lang, customer: Who, items: { description: string; quantity: number; unitPriceCents: number }[], notes = "") {
+function draft(kind: "invoice" | "estimate", lang: Lang, customer: Who, items: { description: string; quantity: number; unitPriceCents: number }[], notes = "", jobAddress = "") {
   return {
-    kind, lang, customer, business: BUSINESS, state: "MD", taxEnabled: false, taxRate: 0, dueDays: 15, reminderDays: 7,
+    kind, lang, customer, jobAddress, business: BUSINESS, state: "MD", taxEnabled: false, taxRate: 0, dueDays: 15, reminderDays: 7,
     lateFee: { type: "none" }, paymentMethods: { cash: { enabled: true }, zelle: { enabled: true, handle: "(301) 555-0199" } },
     items: items.map((i) => ({ ...i, source: "said" })), notes, transcript: "",
   };
@@ -88,16 +88,16 @@ async function seed(acct: string, lang: Lang): Promise<void> {
   const L = (a: string, b: string) => (es ? a : b);
 
   await doc(acct, draft("invoice", lang, person("Jorge Torres", "jorge@example.com", "3015550111"),
-    [{ description: L("Pintura exterior, casa de dos pisos", "Exterior paint, two-story house"), quantity: 1, unitPriceCents: 315_000 }]), ["sent", "paid"]);
+    [{ description: L("Pintura exterior, casa de dos pisos", "Exterior paint, two-story house"), quantity: 1, unitPriceCents: 315_000 }], "", "812 Cedar Lane, Rockville, MD 20850"), ["sent", "paid"]);
   await doc(acct, draft("invoice", lang, ANA,
     [{ description: L("Pintura de cocina, dos manos, con material", "Kitchen paint, two coats, with materials"), quantity: 1, unitPriceCents: 120_000 }]), ["sent", "paid"]);
   await doc(acct, draft("invoice", lang, person("Carlos Ruiz", "carlos@example.com", "3015550122"),
-    [{ description: L("Reparación de drywall en sala", "Living room drywall repair"), quantity: 1, unitPriceCents: 64_000 }]), ["sent"]);
+    [{ description: L("Reparación de drywall en sala", "Living room drywall repair"), quantity: 1, unitPriceCents: 64_000 }], "", "2305 Elm Street, Hyattsville, MD 20782"), ["sent"]);
   await doc(acct, draft("invoice", lang, person("Familia Soto", "soto@example.com", "3015550133"),
     [{ description: L("Pintura de recámara", "Bedroom paint"), quantity: 3, unitPriceCents: 36_700 }]), ["sent"]);
   await doc(acct, draft("estimate", lang, person("Lucía Ramírez", "lucia@example.com", "3015550144"),
     [{ description: L("Cerca de madera, 60 pies lineales", "Wood fence, 60 linear feet"), quantity: 60, unitPriceCents: 6_500 },
-     { description: L("Puerta de jardín", "Garden gate"), quantity: 1, unitPriceCents: 90_000 }]), ["sent"]);
+     { description: L("Puerta de jardín", "Garden gate"), quantity: 1, unitPriceCents: 90_000 }], "", "67 Birch Court, Bethesda, MD 20814"), ["sent"]);
   await doc(acct, draft("estimate", lang, person("Pedro Martínez", "pedro@example.com", "3015550155"),
     [{ description: L("Pintura de oficina, 1,200 pies cuadrados", "Office paint, 1,200 square feet"), quantity: 1, unitPriceCents: 280_000 }]));
 
@@ -118,6 +118,7 @@ async function seed(acct: string, lang: Lang): Promise<void> {
       ];
   const checked = validateProjectInput({
     name: L("Remodelación de baño", "Bathroom remodel"), description: L("Baño principal completo", "Full main bathroom"),
+    address: "1420 Maple Avenue, Silver Spring, MD 20910",
     customer: ANA, totalCents: 2_500_000, lang, estimateId: null, planSource: "template", plan,
   }, validateCustomer);
   if (!checked.ok) throw new Error(`demo seed: ${checked.errors.join("; ")}`);

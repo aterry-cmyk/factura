@@ -51,7 +51,7 @@ class SampleService(
     step()
     return Sample.transcript
   }
-  override suspend fun searchCustomers(q: String): List<Customer> = listOf(Sample.customer)
+  override suspend fun searchCustomers(q: String): List<Customer> = listOf(Sample.customer.copy(address = Sample.clientAddress))
   override suspend fun createDocument(body: NewDocument): String {
     step()
     return Sample.detail.doc.id
@@ -100,6 +100,19 @@ class SampleService(
     return Sample.prices.items + lines.filter { it.id == null }.mapIndexed { i, l -> PriceItem("new$i", l.description, l.unit, l.unitPriceCents, l.trade ?: "") }
   }
   override suspend fun deleteMyPrice(id: String) = step()
+  /** What the guide was last asked about, for tests to look at. */
+  var guideAsked: List<GuideAsk> = emptyList()
+  /** What the guide answers per job; a job not here gets none. */
+  var guideFor: (GuideAsk) -> PriceGuide? = { ask -> Sample.guide(ask) }
+  override suspend fun priceGuide(items: List<GuideAsk>): GuideAnswer {
+    step()
+    guideAsked = items
+    return GuideAnswer(
+      guides = items.map { guideFor(it) },
+      yours = items.map { ask -> if (ask.description.contains("calentador", ignoreCase = true)) OwnPrice(220_000, PriceUnit.JOB, "past") else null },
+      state = "MD",
+    )
+  }
   override suspend fun readMyPrices(text: String): List<PriceDraft> {
     step()
     return listOf(
@@ -132,6 +145,20 @@ class SampleService(
 object Sample {
   val business = Business(name = "Pintura Hernández LLC", ownerName = "José Hernández", address = "1200 Main St, Rockville, MD", phone = "+13015550199", email = "jose@pinturahernandez.com")
   val customer = Customer(name = "María Fernanda Rodríguez", company = "Restaurante La Esquina", email = "maria@example.com", phone = "+13015550100")
+  /** Where María's job is; also her own saved address. */
+  const val clientAddress = "812 Maple Ave, Rockville, MD 20850"
+
+  /** What the sample guide says for a job: a range by unit; none for a repair counted one by one. */
+  fun guide(ask: GuideAsk): PriceGuide? = when {
+    ask.description.contains("drywall", ignoreCase = true) && ask.unit == PriceUnit.EACH -> null
+    ask.unit == PriceUnit.SQFT -> PriceGuide(250, 450, "Sube con techos altos y mucha preparación.")
+    ask.unit == PriceUnit.HOUR -> PriceGuide(4500, 7500, "Más con herramienta especial o trabajo de noche.")
+    ask.unit == PriceUnit.ROOM -> PriceGuide(35_000, 60_000, "Depende del tamaño del cuarto y de las manos de pintura.")
+    ask.unit == PriceUnit.EACH -> PriceGuide(6000, 12_000, "Sube si hay que desmontar y volver a colgar.")
+    ask.description.contains("pintura", ignoreCase = true) -> PriceGuide(40_000, 90_000, "Sube con techos altos, muchos colores o mucha preparación.")
+    else -> PriceGuide(180_000, 320_000, "Sube si hay que cambiar tubería o sacar permiso.")
+  }
+
   val settings = Settings(
     name = business.name, ownerName = business.ownerName, address = business.address, phone = business.phone, email = business.email,
     lang = Lang.ES, state = "MD", dueDays = 15, reminderDays = 7,
@@ -182,6 +209,7 @@ object Sample {
     state = "MD", taxRate = 0.0, subtotalCents = 135_000, taxCents = 0, totalCents = 135_000, issueDate = "2026-12-20", dueDate = "2027-01-04", reminderDays = 7,
     lateFee = LateFee.None, paymentMethods = settings.paymentMethods, notes = "Gracias por su preferencia.", publicToken = "sampletoken",
     sentAt = "2026-12-20T15:04:00Z", lastViewedAt = "2026-12-21T09:30:00Z", viewCount = 2,
+    jobAddress = clientAddress,
   )
   val detail = DocDetail(
     doc = doc,
@@ -201,7 +229,7 @@ object Sample {
 
   /** A draft for a client Loro has no way to reach yet. */
   val detailNoContact = detail.copy(
-    doc = doc.copy(status = DocStatus.DRAFT, number = "F-0013", customer = Customer(name = "Sofía Ramírez"), sentAt = null, lastViewedAt = null, viewCount = 0),
+    doc = doc.copy(status = DocStatus.DRAFT, number = "F-0013", customer = Customer(name = "Sofía Ramírez"), sentAt = null, lastViewedAt = null, viewCount = 0, jobAddress = ""),
     whatsappShare = "",
   )
 

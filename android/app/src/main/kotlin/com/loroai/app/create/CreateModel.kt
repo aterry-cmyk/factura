@@ -8,13 +8,17 @@ import com.loroai.app.data.ApiError
 import com.loroai.app.data.Customer
 import com.loroai.app.data.DocKind
 import com.loroai.app.data.FollowUp
+import com.loroai.app.data.GuideAsk
 import com.loroai.app.data.Lang
 import com.loroai.app.data.LoroService
 import com.loroai.app.data.ParsedRequest
 import com.loroai.app.data.Phone
+import com.loroai.app.data.PriceUnit
 import com.loroai.app.data.Settings
 import com.loroai.app.data.Words
 import com.loroai.app.data.message
+import com.loroai.app.docs.GuideLogic
+import com.loroai.app.docs.GuideView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -120,6 +124,12 @@ class CreateModel(
   /** Saved clients whose name matches what is typed. */
   var suggestions: List<Customer> by mutableStateOf<List<Customer>>(emptyList())
     private set
+  /**
+   * The saved client with exactly the name on screen, when they have an address of their own:
+   * offered in one tap while the job has no address ("Usar la dirección de María: …").
+   */
+  var clientAddress: ClientAddress? by mutableStateOf<ClientAddress?>(null)
+    private set
   var saving: Boolean by mutableStateOf(false)
     private set
   /** Why the last save was refused, one sentence each. */
@@ -136,6 +146,10 @@ class CreateModel(
     private set
   /** Lines whose price was sent to "Mis precios", by the line's id. */
   var priceSaves: Map<String, PriceSave> by mutableStateOf<Map<String, PriceSave>>(emptyMap())
+    private set
+
+  /** Loro's price guide under a line ("¿Cuánto cobrar?"), by the line's id. */
+  var lineGuides: Map<String, GuideView> by mutableStateOf<Map<String, GuideView>>(emptyMap())
     private set
 
   private var firstPass: ParsedRequest? = null
@@ -380,6 +394,7 @@ class CreateModel(
   suspend fun findCustomers(name: String) {
     if (CreateRules.trimmed(name).length < 2) {
       suggestions = emptyList()
+      clientAddress = null
       return
     }
     val found = try {
@@ -387,7 +402,21 @@ class CreateModel(
     } catch (_: ApiError) {
       return
     }
-    if (draft.customer.name == name) suggestions = found
+    if (draft.customer.name == name) {
+      // The address stays out of the draft's client: it belongs to the client, not to this job.
+      suggestions = found.map { it.copy(address = "") }
+      clientAddress = ClientAddress.of(name, found)
+    }
+  }
+
+  /** The offer to show under the job's address: only while that field is empty. */
+  val addressOffer: ClientAddress?
+    get() = if (CreateRules.address(draft.jobAddress).isEmpty()) clientAddress else null
+
+  /** One tap: the job is at the client's own address. */
+  fun useClientAddress() {
+    val offer = addressOffer ?: return
+    draft = draft.copy(jobAddress = offer.address)
   }
 
   /** The suggestions worth showing: none once the client on screen already is one of them. */
@@ -400,8 +429,50 @@ class CreateModel(
 
   /** Fills all four of the client's fields from a saved client. */
   fun pick(customer: Customer) {
-    draft = draft.copy(customer = customer.copy(phone = Phone.pretty(customer.phone)))
+    // Their own address stays out of the document's client: it is offered for the job instead.
+    draft = draft.copy(customer = customer.copy(phone = Phone.pretty(customer.phone), address = ""))
     suggestions = emptyList()
+  }
+
+  // MARK: Loro's price guide
+
+  /** "¿Cuánto cobrar?" is offered under a line once it says what the work is. */
+  fun offersGuide(line: CreateDraft.Line): Boolean = GuideLogic.askable(line.description)
+
+  /**
+   * The guide a line shows. It is for the words and the quantity it was asked about: change
+   * either and the question comes back.
+   */
+  fun lineGuide(line: CreateDraft.Line): GuideView? {
+    val seen = lineGuides[line.id] ?: return null
+    val about = seen.about
+    return if (about == null || about == GuideLogic.lineKey(line.description, line.quantityValue)) seen else null
+  }
+
+  /**
+   * Asks Loro what is typical for one line's work in his state (for one unit of it). Nothing is
+   * filled in: the price is whatever he types or taps. True when a guide came.
+   */
+  suspend fun askLineGuide(id: String): Boolean {
+    val line = draft.lines.firstOrNull { it.id == id } ?: return false
+    if (!offersGuide(line) || lineGuides[id] is GuideView.Busy) return false
+    val of = GuideLogic.lineKey(line.description, line.quantityValue)
+    lineGuides = lineGuides + (id to GuideView.Busy)
+    try {
+      val answer = service.priceGuide(listOf(GuideAsk(GuideLogic.name(line.description), PriceUnit.JOB, GuideLogic.lineQuantity(line.quantityValue))))
+      val guide = answer.guides.firstOrNull()
+      lineGuides = lineGuides + (id to if (guide == null) GuideView.None(of) else GuideView.Ok(of, guide, answer.yours.firstOrNull(), answer.state))
+      return guide != null
+    } catch (e: ApiError) {
+      lastError = e
+      lineGuides = lineGuides + (id to GuideView.Bad(of, GuideLogic.failure(e, Words(lang))))
+      return false
+    }
+  }
+
+  /** A tap on one of the guide's amounts: the line's price, as if he had typed it. */
+  fun useLineGuide(id: String, cents: Int) {
+    draft = draft.setPrice(id, CreateRules.priceText(cents))
   }
 
   /** The draft changed after a refused save: the old reasons no longer describe it. */
@@ -496,6 +567,19 @@ class CreateModel(
       return SaveResult.Refused(saveErrors)
     } finally {
       saving = false
+    }
+  }
+}
+
+/** A saved client's own address, offered for the job. */
+data class ClientAddress(val name: String, val address: String) {
+  companion object {
+    /** The first saved client called exactly `name` (capitals aside) that has an address. */
+    fun of(name: String, found: List<Customer>): ClientAddress? {
+      val wanted = CreateRules.trimmed(name)
+      if (wanted.length < 2) return null
+      val match = found.firstOrNull { it.name.trim().equals(wanted, ignoreCase = true) && CreateRules.address(it.address).isNotEmpty() } ?: return null
+      return ClientAddress(match.name.trim().ifEmpty { wanted }, CreateRules.address(match.address))
     }
   }
 }

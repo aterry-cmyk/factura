@@ -15,6 +15,8 @@ export interface PlannerEstimate {
   customer: Customer;
   totalCents: number;
   summary: string;
+  /** Where the estimate's work is done; the project starts with it. */
+  jobAddress?: string;
 }
 
 /**
@@ -26,6 +28,7 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
   const es = lang === "es";
   const [name, setName] = useState(estimate ? estimate.summary : "");
   const [description, setDescription] = useState("");
+  const [address, setAddress] = useState(estimate?.jobAddress ?? "");
   const [customer, setCustomer] = useState<Customer>(estimate?.customer ?? defaultCustomer ?? { name: "", company: "", email: "", phone: "" });
   const [totalText, setTotalText] = useState(estimate ? (estimate.totalCents / 100).toFixed(2) : "");
   const [plan, setPlan] = useState<PlanMilestone[]>([]);
@@ -114,7 +117,7 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
     setBusy("save");
     const res = await fetch("/api/projects", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, description, customer, totalCents, lang, estimateId: estimate?.id ?? null, plan, planSource, ai }),
+      body: JSON.stringify({ name, description, address, customer, totalCents, lang, estimateId: estimate?.id ?? null, plan, planSource, ai }),
     }).catch(() => null);
     const json = res ? ((await res.json().catch(() => ({}))) as { id?: string; error?: string; errors?: string[] }) : {};
     if (res?.ok && json.id) {
@@ -156,6 +159,11 @@ export function ProjectPlanner({ lang, estimate, aiReady, defaultCustomer }: { l
         <label className="field">
           <span className="field-label">{L(lang, "Qué incluye (opcional)", "What it includes (optional)")}</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={4000} placeholder={L(lang, "Lo que acordaste con el cliente, en tus palabras.", "What you agreed with the customer, in your words.")} />
+        </label>
+        <label className="field">
+          <span className="field-label">{L(lang, "Dirección del trabajo (opcional)", "Job address (optional)")}</span>
+          <input value={address} onChange={(e) => setAddress(e.target.value)} maxLength={300} autoComplete="off" placeholder={L(lang, "Calle y número, ciudad, estado", "Street and number, city, state")} data-testid="project-address-input" />
+          <span className="hint">{L(lang, "Dónde se hace el trabajo. Sale en las facturas del proyecto.", "Where the work is done. It shows on the project's invoices.")}</span>
         </label>
         <div className="grid2">
           <label className="field">

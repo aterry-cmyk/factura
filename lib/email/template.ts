@@ -105,9 +105,10 @@ export function clientEmail(m: ClientEmail): string {
 <td valign="middle" style="font-family:${BODY};font-size:17px;line-height:22px;font-weight:700;color:${C.ink}">${esc(m.business.name)}</td>
 </tr></table>`;
 
+  // A long value (a job address) wraps in its own cell; its label stays on one line, at the top.
   const rows = m.card.rows.map(([k, v]) => `<tr>
-<td style="padding:5px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.onInk}">${esc(k)}</td>
-<td align="right" style="padding:5px 0;font-family:${BODY};font-size:14px;line-height:20px;font-weight:700;color:#ffffff">${esc(v)}</td>
+<td valign="top" style="padding:5px 16px 5px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.onInk};white-space:nowrap">${esc(k)}</td>
+<td valign="top" align="right" style="padding:5px 0;font-family:${BODY};font-size:14px;line-height:20px;font-weight:700;color:#ffffff">${esc(v)}</td>
 </tr>`).join("");
   const amountCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.ink}" style="background:${C.ink};border-radius:16px"><tr><td style="padding:22px 24px 18px">
 <div style="font-family:${BODY};font-size:11px;line-height:16px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${C.onInk}">${esc(m.card.label)}</div>

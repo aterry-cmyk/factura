@@ -376,6 +376,32 @@ public enum DocsLogic {
     return s
   }
 
+  // MARK: Where the work is done
+
+  /// The job's address as one line; "" when the document has none (or the server doesn't keep one yet).
+  public static func jobAddress(_ doc: Doc) -> String {
+    (doc.jobAddress ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  }
+  /// "Dirección del trabajo" / "Job address": the heading on the sheet (shown in capitals).
+  public static func jobAddressLabel(_ w: Words) -> String { w("Dirección del trabajo", "Job address") }
+  /// "Agregar la dirección del trabajo": offered when a document that can still be changed has none.
+  public static func addJobAddress(_ w: Words) -> String { w("Agregar la dirección del trabajo", "Add the job address") }
+  public static func offersJobAddress(_ doc: Doc) -> Bool {
+    jobAddress(doc).isEmpty && EditLogic.canEdit(kind: doc.kind, status: doc.status)
+  }
+  /// An address short enough to stand under the client in half the sheet (about three lines).
+  public static func addressFitsInHalf(_ address: String) -> Bool { address.count <= 48 }
+  /// The address in Maps: Apple's own link, which the Maps app opens. Nil for an empty address.
+  public static func mapsURL(_ address: String) -> URL? {
+    let line = address.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    // Everything but letters, digits and - . _ ~ is escaped, so "#12", "&" and "+" stay part of the address.
+    var plain = CharacterSet.alphanumerics
+    plain.insert(charactersIn: "-._~")
+    guard !line.isEmpty, let q = line.addingPercentEncoding(withAllowedCharacters: plain) else { return nil }
+    return URL(string: "https://maps.apple.com/?q=\(q)")
+  }
+  public static func openInMaps(_ w: Words) -> String { w("Abrir en Mapas", "Open in Maps") }
+
   // MARK: People
 
   /// "MR" from "María Rodríguez"; "?" when there is no name.

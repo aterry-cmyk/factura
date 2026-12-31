@@ -35,6 +35,20 @@ enum class PriceUnit(val raw: String) {
     }
   }
 
+  /** As Loro's guide says it after a range, word for word as on the website: "$45–$65 por hora". */
+  fun guidePer(lang: Lang): String {
+    val es = lang == Lang.ES
+    return when (this) {
+      JOB -> if (es) "por trabajo" else "per job"
+      HOUR -> if (es) "por hora" else "per hour"
+      DAY -> if (es) "por día" else "per day"
+      SQFT -> if (es) "por pie²" else "per sq ft"
+      LF -> if (es) "por pie lineal" else "per linear ft"
+      ROOM -> if (es) "por cuarto" else "per room"
+      EACH -> if (es) "cada uno" else "each"
+    }
+  }
+
   /** The short name for a chooser: "Pie²", "Hora". */
   fun label(lang: Lang): String {
     val es = lang == Lang.ES
@@ -86,3 +100,25 @@ data class PriceDraft(
   val unitPriceCents: Int = 0,
   val trade: String? = null,
 )
+
+// Loro's price guide (POST /api/prices/guide): what is normally charged for a job like this in his
+// state. A range and a note, never a quote: his price is whatever he types or taps.
+
+/** What is typical for ONE unit of a job: from `lowCents` to `highCents`, and what moves it. */
+@Serializable
+data class PriceGuide(val lowCents: Int = 0, val highCents: Int = 0, val note: String = "")
+
+/** His own number for the same job: `from` is "list" (his price list) or "past" (what he charged before, always per job). */
+@Serializable
+data class OwnPrice(val cents: Int = 0, val unit: PriceUnit = PriceUnit.JOB, val from: String = "") {
+  val fromList: Boolean get() = from == "list"
+  val fromPast: Boolean get() = from == "past"
+}
+
+/** One job to ask about. `quantity` is a document line's quantity; the answer is still for one unit. */
+@Serializable
+data class GuideAsk(val description: String, val unit: PriceUnit = PriceUnit.JOB, val quantity: Double? = null)
+
+/** The answer: `guides[i]` and `yours[i]` are for the i-th job asked; null = none. `state` is his state ("MD") or "". */
+@Serializable
+data class GuideAnswer(val guides: List<PriceGuide?> = emptyList(), val yours: List<OwnPrice?> = emptyList(), val state: String = "")

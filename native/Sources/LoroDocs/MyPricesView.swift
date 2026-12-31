@@ -91,6 +91,14 @@ public struct MyPricesView: View {
             addButton
             common
           }
+          if model.showsGuideCaution {
+            // Once any guide is on screen: what it is, and that the price is his.
+            Text(GuideLogic.caution(lang))
+              .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, Space.xxs)
+              .transition(.opacity)
+          }
         }
         .padding(.horizontal, Space.screen)
         .padding(.top, Space.xxs)
@@ -115,6 +123,7 @@ public struct MyPricesView: View {
     .motion(Motion.move, value: model.lines.map(\.id))
     .motion(Motion.move, value: model.editing)
     .motion(Motion.quick, value: model.notice)
+    .motion(Motion.quick, value: model.guides)
   }
 
   private func tell(badge: Bool) -> some View {
@@ -127,19 +136,31 @@ public struct MyPricesView: View {
   @ViewBuilder private var groups: some View {
     ForEach(Array(model.groups.enumerated()), id: \.element.id) { index, group in
       VStack(spacing: Space.xs) {
-        SectionLabel(group.title)
+        GuideHeader(title: group.title, lang: lang, offers: model.offersGuide(group), busy: model.guideBusy(group), enabled: model.canAskGuide(group)) {
+          Task { await model.askGuide(group) }
+        }
         RowGroup(items: group.lines) { line in
-          if model.editing == line.id {
-            PriceEditor(
-              line: binding(line.id), lang: lang, missing: model.missing(line), removing: model.removing == line.id,
-              remove: { if model.asksBeforeRemoving(line.id) { asking = line.id } else { Task { await model.remove(line.id) } } },
-              done: { model.closeEditor() })
-              .id(line.id)
-              .transition(.opacity)
-          } else {
-            PriceRow(line: line, lang: lang, missing: model.missing(line)) { model.edit(line.id) }
-              .id(line.id)
+          VStack(alignment: .leading, spacing: 0) {
+            if model.editing == line.id {
+              PriceEditor(
+                line: binding(line.id), lang: lang, missing: model.missing(line), removing: model.removing == line.id,
+                remove: { if model.asksBeforeRemoving(line.id) { asking = line.id } else { Task { await model.remove(line.id) } } },
+                done: { model.closeEditor() })
+                .transition(.opacity)
+            } else {
+              PriceRow(line: line, lang: lang, missing: model.missing(line)) { model.edit(line.id) }
+            }
+            // Loro's guide for this job and this unit, under its price. An amount tapped here
+            // goes in the price box; nothing is saved until Guardar.
+            if let guide = model.guide(for: line) {
+              PriceGuideCell(guide: guide, unit: line.unit, state: model.guideState, cents: PricesLogic.shownCents(line), lang: lang) {
+                model.useGuide($0, line: line.id)
+              }
+              .padding(.horizontal, Space.md)
+              .padding(.bottom, Space.sm)
+            }
           }
+          .id(line.id)
         }
       }
       .id(group.id)
@@ -160,15 +181,26 @@ public struct MyPricesView: View {
     let open = model.openStarters
     if !open.isEmpty {
       VStack(alignment: .leading, spacing: Space.xs) {
-        SectionLabel(w("Trabajos comunes", "Common jobs"))
+        GuideHeader(title: w("Trabajos comunes", "Common jobs"), lang: lang, offers: model.offersStarterGuide, busy: model.starterGuideBusy, enabled: model.canAskStarterGuide) {
+          Task { await model.askStarterGuide() }
+        }
         Text(w("Pon solo el precio. Los que llenes se guardan con tu lista.", "Just add the price. The ones you fill in are saved with your list."))
           .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
           .padding(.horizontal, Space.xxs)
         RowGroup(items: open) { starter in
-          StarterRow(
-            starter: starter, lang: lang,
-            price: Binding(get: { model.starterPrices[starter.key] ?? "" }, set: { model.starterPrices[starter.key] = $0 }),
-            problem: model.starterProblem(starter))
+          VStack(alignment: .leading, spacing: 0) {
+            StarterRow(
+              starter: starter, lang: lang,
+              price: Binding(get: { model.starterPrices[starter.key] ?? "" }, set: { model.starterPrices[starter.key] = $0 }),
+              problem: model.starterProblem(starter))
+            if let guide = model.guide(for: starter) {
+              PriceGuideCell(guide: guide, unit: starter.unit, state: model.guideState, cents: PricesLogic.cents(model.starterPrices[starter.key] ?? ""), lang: lang) {
+                model.useGuide($0, starter: starter)
+              }
+              .padding(.horizontal, Space.md)
+              .padding(.bottom, Space.sm)
+            }
+          }
         }
       }
     }

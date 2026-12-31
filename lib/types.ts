@@ -113,6 +113,8 @@ export interface Doc {
   lateFee: LateFee;
   paymentMethods: PaymentMethods;
   notes: string;
+  /** Where the work is done, one line. Not the client's own address; "" when nobody gave one. */
+  jobAddress: string;
   publicToken: string;
   sentAt: string | null;
   /** The client's page: first and last time someone outside the business opened it, and how many visits. */

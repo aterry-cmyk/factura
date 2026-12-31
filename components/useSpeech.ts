@@ -56,6 +56,12 @@ export function nativeLocale(locale: string, platform: string | undefined): stri
 
 /** What we use of Azure's speech kit, loaded only when he taps the microphone. */
 type AzureRun = { stop(): void; done: boolean };
+/**
+ * How long he has to be quiet before Loro takes it that he finished. People stop to think in the
+ * middle of a job ("pinté la cocina… y también el pasillo"): at 1.3 s Loro kept jumping in on them.
+ */
+export const END_QUIET_MS = 2200;
+
 const hasMic = () => typeof window !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
 
 /** Azure listens in US Spanish (it understands every Latin accent) or US English. */
@@ -109,7 +115,7 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     const chunks: Blob[] = [];
     const m = new MediaRecorder(stream);
     // He stops talking, Loro notices: the microphone's level, checked ten times a second. Words, then
-    // 1.3 s of quiet, ends his turn; 9 s with nothing said ends it too. Where the level can't be read,
+    // END_QUIET_MS of quiet, ends his turn; 9 s with nothing said ends it too. Where the level can't be read,
     // he taps Listo as before.
     let ended = false;
     let level: AudioContext | null = null;
@@ -156,7 +162,7 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
           quietSince = 0;
         } else if (spoke) {
           quietSince ||= now;
-          if (now - quietSince > 1300) return ((ended = true), m.stop());
+          if (now - quietSince > END_QUIET_MS) return ((ended = true), m.stop());
         } else if (now - t0 > 9000) return ((ended = true), m.stop());
         window.setTimeout(tick, 100);
       };
@@ -299,7 +305,7 @@ export function useSpeech(locale: string, onFinal: (text: string) => void, cloud
     const cfg = sdk.SpeechConfig.fromAuthorizationToken(tok.token, tok.region);
     cfg.speechRecognitionLanguage = azureListenLocale(lang);
     // He pauses to think between items: don't cut a sentence in two on a short breath.
-    cfg.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "900");
+    cfg.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, String(Math.round(END_QUIET_MS * 0.7)));
     const r = new sdk.SpeechRecognizer(cfg, sdk.AudioConfig.fromStreamInput(stream));
     const run: AzureRun = {
       done: false,

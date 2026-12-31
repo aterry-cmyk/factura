@@ -7,8 +7,11 @@ import { anthropicClient, type AiClient, type TokenUsage } from "./parse";
 import { PRODUCTS_TOOL, SPACE_TOOL, productsSystemPrompt, spaceSystemPrompt } from "./prompts/estimator";
 import type { PhotoType } from "./read-photo";
 
-// The estimator's two Claude calls. Reading the photo: which space, what shape it's in, and which
-// projects fit (only from the price book's list for that space). The product list: what to look
+// The estimator's two Claude calls. Reading the photos (one to six of the same job, read together):
+// which space, what shape it's in, and which projects fit (only from the price book's list for that
+// space). A room is never turned away for how it was photographed: when the contractor already said
+// what it is and the model can't see it, the reading comes back as "not recognized" with what the
+// model does see and how to take a better photo, and he carries on. The product list: what to look
 // for at Home Depot to build the preview. Neither ever writes a price; both answer with a tool,
 // get checked, get one retry with the problems, then fail clearly.
 
@@ -18,7 +21,13 @@ export interface SpaceReading {
   condition: "good" | "fair" | "worn";
   observations: string[];
   suggestions: { trade: string; reason: string; priority: "high" | "medium" | "low" }[];
+  /** false when the contractor named the space and the photos don't show it: nothing is suggested. */
+  recognized: boolean;
+  /** How to take a better photo, when one was hard to read. */
+  tips: string[];
 }
+/** How many photos of one job are read together. */
+export const MAX_SPACE_PHOTOS = 6;
 export interface Product { category: string; name: string; details: string; search: string; url: string }
 
 const clip = (v: unknown, n: number): string =>
@@ -28,7 +37,12 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** Checks the model's reading; anything outside the fixed lists is dropped. */
 export function checkSpace(raw: unknown, hint?: Space): { value?: SpaceReading; notHome?: boolean; errors: string[] } {
   const r = (raw ?? {}) as Record<string, unknown>;
-  if (r.is_home === false) return { notHome: true, errors: [] };
+  const tips = list(r.photo_tips).map((x) => clip(x, 120)).filter(Boolean).slice(0, 2);
+  if (r.is_home === false) {
+    // He told us which space it is: his word stands, Loro says what it sees and suggests nothing.
+    if (hint) return { value: { space: hint, summary: clip(r.summary, 220), condition: "fair", observations: [], suggestions: [], recognized: false, tips }, errors: [] };
+    return { notHome: true, errors: [] };
+  }
   const space = (spaceIds as string[]).includes(String(r.space)) ? (r.space as Space) : hint;
   const errors: string[] = [];
   if (!space) errors.push(`space must be one of ${spaceIds.join(", ")}`);
@@ -44,8 +58,8 @@ export function checkSpace(raw: unknown, hint?: Space): { value?: SpaceReading; 
     return [{ trade, reason: clip(s.reason, 160), priority }];
   }).slice(0, 4);
   const condition = r.condition === "good" || r.condition === "worn" ? r.condition : "fair";
-  const observations = list(r.observations).map((x) => clip(x, 140)).filter(Boolean).slice(0, 4);
-  return { value: { space, summary, condition, observations, suggestions }, errors: [] };
+  const observations = list(r.observations).map((x) => clip(x, 140)).filter(Boolean).slice(0, 6);
+  return { value: { space, summary, condition, observations, suggestions, recognized: true, tips }, errors: [] };
 }
 
 /** Checks the product list and turns each search into a Home Depot search link. */
@@ -71,7 +85,7 @@ async function withTool<T>(opts: {
 }): Promise<(T & { errors: string[] }) | null> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.content }];
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const res = await opts.client.create({ model: MODEL, max_tokens: 2000, system: opts.system, messages, tools: [opts.tool], tool_choice: { type: "auto" } });
+    const res = await opts.client.create({ model: MODEL, max_tokens: 4000, system: opts.system, messages, tools: [opts.tool], tool_choice: { type: "auto" } });
     opts.usage.input += res.usage?.input_tokens ?? 0;
     opts.usage.output += res.usage?.output_tokens ?? 0;
     const call = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
@@ -89,15 +103,23 @@ export type SpaceResult =
   | { ok: true; value: SpaceReading; usage: TokenUsage }
   | { ok: false; error: "not_home" | "failed"; usage: TokenUsage };
 
-export async function readSpace(opts: { photo: { type: PhotoType; base64: string }; lang: Lang; hint?: Space; client?: AiClient }): Promise<SpaceResult> {
+type Photo = { type: PhotoType; base64: string };
+
+export async function readSpace(opts: { photo?: Photo; photos?: Photo[]; lang: Lang; hint?: Space; client?: AiClient }): Promise<SpaceResult> {
   const usage: TokenUsage = { input: 0, output: 0 };
+  const photos = (opts.photos?.length ? opts.photos : opts.photo ? [opts.photo] : []).slice(0, MAX_SPACE_PHOTOS);
+  if (!photos.length) return { ok: false, error: "failed", usage };
   let notHome = false;
+  const many = photos.length > 1;
   const out = await withTool({
     client: opts.client ?? anthropicClient(),
-    system: spaceSystemPrompt(opts.lang, opts.hint ? SPACES[opts.hint].label.en : ""),
+    system: spaceSystemPrompt(opts.lang, opts.hint ? SPACES[opts.hint].label.en : "", photos.length),
     content: [
-      { type: "image", source: { type: "base64", media_type: opts.photo.type, data: opts.photo.base64 } },
-      { type: "text", text: "What does this photo show, and which projects could make sense?" },
+      ...photos.flatMap((p, i): Anthropic.ContentBlockParam[] => [
+        ...(many ? [{ type: "text" as const, text: `Photo ${i + 1} of ${photos.length}:` }] : []),
+        { type: "image", source: { type: "base64", media_type: p.type, data: p.base64 } },
+      ]),
+      { type: "text", text: many ? "What do these photos show, and which projects could make sense?" : "What does this photo show, and which projects could make sense?" },
     ],
     tool: SPACE_TOOL,
     check: (input) => { const c = checkSpace(input, opts.hint); if (c.notHome) notHome = true; return c.notHome ? { ...c, errors: [] } : c; },

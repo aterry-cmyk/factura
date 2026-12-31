@@ -7,7 +7,7 @@ import SwiftUI
 
 public struct ReviewView: View {
   /// A place on the page, for opening it part-way down (pictures, coming back from a sheet).
-  public enum Anchor: Hashable, Sendable { case top, client, lines, totals, details }
+  public enum Anchor: Hashable, Sendable { case top, client, address, lines, linesEnd, totals, details }
 
   let model: CreateModel
   let frozenAt: Double?
@@ -72,7 +72,8 @@ private struct ReviewPage: View {
         .scrollBounceBehavior(.basedOnSize)
         .dragDismissesKeyboard()
         .onAppear {
-          if startAt != .top { proxy.scrollTo(startAt, anchor: .top) }
+          // The end of the lines is shown mid-page: the foot of the last line (where its guide is) above it.
+          if startAt != .top { proxy.scrollTo(startAt, anchor: startAt == .linesEnd ? .center : .top) }
         }
         .onChange(of: saved) { _, now in
           if now { withAnimation(Motion.move) { proxy.scrollTo(ReviewView.Anchor.top, anchor: .top) } }
@@ -81,6 +82,8 @@ private struct ReviewPage: View {
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(problems) }
     .onAppear { shown = true }
+    // A client already on the page (a saved document) may have an address of their own to offer.
+    .task { await model.lookUpClientAddress() }
     .onChange(of: model.draft) { _, _ in model.clearSaveErrors() }
     .onChange(of: model.draft.customer.name) { _, _ in model.customerNameChanged() }
     .sheet(isPresented: $termsOpen) {
@@ -91,6 +94,8 @@ private struct ReviewPage: View {
     .motion(Motion.move, value: model.saveErrors)
     .motion(Motion.move, value: saved)
     .motion(Motion.quick, value: model.priceSaves)
+    .motion(Motion.quick, value: model.lineGuides)
+    .motion(Motion.move, value: model.addressOffer)
   }
 
   // MARK: Loro
@@ -148,6 +153,7 @@ private struct ReviewPage: View {
       Label(t.contactHint(model.draft.kind), systemImage: "paperplane")
         .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Space.xxs)
+      jobAddress.id(ReviewView.Anchor.address)
       if open {
         LongField(t.customerCompany, text: $model.draft.customer.company, lines: 1...3, typing: .words)
       } else {
@@ -163,6 +169,42 @@ private struct ReviewPage: View {
     .motion(Motion.move, value: model.visibleSuggestions)
   }
 
+  /// Where the work is done: said, typed, or the client's own address in one tap. Optional.
+  private var jobAddress: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      LongField(
+        t.jobAddress, text: Binding(get: { model.draft.jobAddress }, set: { model.draft.jobAddress = CreateRules.typedAddress($0) }),
+        lines: 1...6, typing: .words)
+      Label(t.jobAddressHint(model.draft.kind), systemImage: "mappin.and.ellipse")
+        .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Space.xxs)
+      if let offer = model.addressOffer {
+        let box = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        Button {
+          Haptic.select()
+          model.useClientAddress()
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            Image(systemName: "arrow.turn.left.up").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.green)
+              .accessibilityHidden(true)
+            Text(t.jobAddressUse(offer.name, offer.address))
+              .loroText(.caption, color: Palette.ink).fontWeight(.semibold)
+              .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, Space.md)
+          .padding(.vertical, Space.sm)
+          .frame(maxWidth: .infinity, minHeight: Size.tap, alignment: .leading)
+          .background(box.fill(Palette.surface))
+          .overlay(box.strokeBorder(Palette.line, lineWidth: 1))
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(0.98))
+        .transition(.rise)
+      }
+    }
+  }
+
   // MARK: Lines
 
   private func lines(_ problems: CreateRules.Problems) -> some View {
@@ -176,7 +218,11 @@ private struct ReviewPage: View {
           remove: { model.draft.removeLine(line.id) },
           canSavePrice: CreateRules.myPriceDraft(line) != nil,
           priceSave: model.priceSave(for: line),
-          savePrice: { Task { await model.saveAsMyPrice(line.id) } })
+          savePrice: { Task { await model.saveAsMyPrice(line.id) } },
+          offersGuide: model.offersGuide(line),
+          guide: model.lineGuide(for: line),
+          askGuide: { Task { await model.askLineGuide(line.id) } },
+          useGuide: { model.useGuide(line.id, cents: $0) })
           .arrives(2 + n, shown: visible)
           .transition(.rise)
       }
@@ -185,6 +231,7 @@ private struct ReviewPage: View {
       } label: {
         Label(t.addItem, systemImage: "plus")
       }
+      .id(ReviewView.Anchor.linesEnd)
       .arrives(2 + model.draft.lines.count, shown: visible)
     }
   }
@@ -392,6 +439,12 @@ private struct LineCard: View {
   var canSavePrice = false
   var priceSave: PriceSave.State?
   var savePrice: () -> Void = {}
+  /// The line has enough of a description to ask Loro what is typical for it.
+  var offersGuide = false
+  /// Where that question stands; nil while nothing was asked.
+  var guide: LineGuide.State?
+  var askGuide: () -> Void = {}
+  var useGuide: (Int) -> Void = { _ in }
 
   private var t: CreateText { CreateText(lang) }
 
@@ -417,6 +470,7 @@ private struct LineCard: View {
           .frame(width: 88)
         LoroField(t.price, text: Binding(get: { line.price }, set: { if $0 != line.price { setPrice($0) } }), placeholder: "0.00", kind: .number)
       }
+      if offersGuide { guideView }
       if line.source == .suggested {
         if let basis = line.basis, !basis.isEmpty {
           Text(basis).loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
@@ -460,6 +514,35 @@ private struct LineCard: View {
       if cents > CreateRules.maxPriceCents { return w("El precio por unidad llega hasta $1,000,000.", "The price per unit goes up to $1,000,000.") }
     }
     return nil
+  }
+
+  /// Loro's guide for this line: the quiet "¿Cuánto cobrar?", then what is typical, to decide with.
+  /// Tapping an amount is him choosing it.
+  @ViewBuilder private var guideView: some View {
+    switch guide {
+    case .busy:
+      GuideLine(GuideLogic.checking(lang), busy: true)
+    case .some(.none):
+      GuideLine(GuideLogic.noneForLine(lang))
+    case .ok(let found, let yours, let place):
+      let words = CreateRules.guideWords(found, yours: yours, place: place, line: line, lang: lang)
+      GuideBlock(
+        lang: lang, typical: words.typical, more: words.more, amounts: GuideLogic.amounts(found), chosen: line.cents,
+        warning: line.cents.flatMap { GuideLogic.warning($0, found, lang) }, caution: GuideLogic.lineCaution(lang), use: useGuide)
+        .transition(.opacity)
+    case .failed, nil:
+      VStack(alignment: .leading, spacing: 0) {
+        GuideAskButton(GuideLogic.ask(lang), action: askGuide)
+        if case .failed(let why) = guide {
+          Label(why, systemImage: "exclamationmark.circle.fill").loroText(.caption, color: Palette.bad)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, Space.xs)
+            .transition(.rise)
+        }
+      }
+      // A full finger tall, but only a text line's room in the card.
+      .padding(.vertical, -Space.xs)
+    }
   }
 
   /// "Guardar como mi precio": a quiet line at the foot of the card. It turns into "Guardado en

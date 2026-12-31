@@ -1,4 +1,5 @@
 import type { Customer, Lang } from "./types";
+import { cleanAddress } from "./validate";
 
 // Projects: the job between the estimate and the invoices. Pure logic only (no database): how a
 // total is split into milestone amounts, what "percent done" means, the checks on what the owner
@@ -41,6 +42,8 @@ export interface Project {
   customer: Customer;
   name: string;
   description: string;
+  /** Where the work is done, one line; "" when not given. Its milestone invoices carry it. */
+  address: string;
   status: ProjectStatus;
   totalCents: number;
   lang: Lang;
@@ -182,6 +185,8 @@ export function validatePlan(raw: unknown): Result<PlanMilestone[]> {
 export interface ProjectInput {
   name: string;
   description: string;
+  /** Where the work is done. "" or left out when not given (an estimate's own address may fill it). */
+  address?: string;
   customer: Customer;
   totalCents: number;
   lang: Lang;
@@ -207,7 +212,7 @@ export function validateProjectInput(raw: unknown, checkCustomer: (c: unknown, e
   return {
     ok: true,
     value: {
-      name, description: str(r.description, 4000), customer, totalCents, lang: r.lang === "en" ? "en" : "es",
+      name, description: str(r.description, 4000), address: cleanAddress(r.address), customer, totalCents, lang: r.lang === "en" ? "en" : "es",
       estimateId, plan: (plan as { ok: true; value: PlanMilestone[] }).value, planSource,
     },
   };

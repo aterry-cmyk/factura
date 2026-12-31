@@ -491,6 +491,8 @@ async function makeDraft(c: Conv, p: ParsedRequest, transcript: string, accepted
     lateFee: settings.lateFee,
     paymentMethods: settings.paymentMethods,
     notes: p.notes,
+    // The address he said for the job, if any (an older conversation in progress has none).
+    jobAddress: typeof p.jobAddress === "string" ? p.jobAddress : "",
     transcript,
   };
   const checked = validateDraft(raw);
@@ -546,13 +548,13 @@ async function revise(c: Conv, change: string): Promise<Reply[]> {
   const [row] = await sql()`select transcript from documents where account_id = ${link.accountId} and id = ${doc.id}`;
   const saidBefore = typeof row?.transcript === "string" ? row.transcript : "";
   const started = Date.now();
-  const result = await reviseDraft({ kind: doc.kind, lang: doc.lang, customerName: doc.customer.name, items: doc.items, notes: doc.notes, saidBefore, change }, deps.ai);
+  const result = await reviseDraft({ kind: doc.kind, lang: doc.lang, customerName: doc.customer.name, items: doc.items, notes: doc.notes, jobAddress: doc.jobAddress, saidBefore, change }, deps.ai);
   await recordUsage(link.accountId, "ai_request", 1, result.usage);
   // For the console: the change he asked for and the draft as Loro rewrote it.
   await saveAi({
     ...who(link), task: "revise", model: MODEL, promptVersion: REVISE_PROMPT_VERSION, ms: Date.now() - started, usage: result.usage, attempts: result.attempts ?? 1,
     result: result.ok ? "ok" : result.error === "cannot" ? "cannot" : "failed", transcript: change, documentId: doc.id,
-    ...(result.ok ? { output: { kind: doc.kind, customerName: result.value.customerName, items: result.value.items, notes: result.value.notes } } : {}),
+    ...(result.ok ? { output: { kind: doc.kind, customerName: result.value.customerName, items: result.value.items, notes: result.value.notes, ...(result.value.jobAddress ? { jobAddress: result.value.jobAddress } : {}) } } : {}),
   });
   if (!result.ok) return [{ body: result.reply ? result.reply : es(lang) ? `Ese cambio no lo pude hacer desde aquí. ${inApp}` : `I couldn't make that change from here. ${inApp}` }];
   const v = result.value;
@@ -582,6 +584,7 @@ async function revise(c: Conv, change: string): Promise<Reply[]> {
     lateFee: doc.lateFee,
     paymentMethods: doc.paymentMethods,
     notes: v.notes,
+    jobAddress: v.jobAddress,
     transcript: `${saidBefore}\n${change}`.trim().slice(0, 5000),
   });
   if (!checked.ok) return [{ body: es(lang) ? `Ese cambio no lo pude guardar. ${inApp}` : `I couldn't save that change. ${inApp}` }];

@@ -42,6 +42,24 @@ func answers(_ lang: Lang = .es, _ change: (inout SetupAnswers) -> Void = { _ in
   return SetupPricesModel(service: service, lines: lines, text: text)
 }
 
+/// "Guía de precios de Loro" pressed on the prices step.
+struct PricesGuideStep: View {
+  @State var model: SetupPricesModel
+  var bottom = false
+  @MainActor init(bottom: Bool = false, service: LoroService = SampleService(), change: (inout [SetupPriceLine]) -> Void = { _ in }) {
+    _model = State(initialValue: prices(change, service: service))
+    self.bottom = bottom
+  }
+  var body: some View {
+    setup(.prices, answered, prices: model)
+      .defaultScrollAnchor(bottom ? .bottom : .top)
+      .task {
+        await model.askGuide(lang: .es)
+        if let first = model.lines.first, first.price.isEmpty, model.guide(for: first)?.found == true { model.useGuide(450, line: first.id) }
+      }
+  }
+}
+
 /// "Leer" pressed on the prices step, and the server said it found no prices.
 struct PricesReadRefused: View {
   @State var model = prices(text: "mañana voy a pintar la casa de Juan", service: SampleService(failWith: APIError(code: "not_understood", status: 422)))
@@ -204,6 +222,14 @@ let codeNow = Date(timeIntervalSince1970: 1_798_000_000)
       $0[0].price = "4.25"; $0[2].price = "85"
       $0 = SetupPrices.merge([PriceDraft(description: "Mano de obra", unit: .hour, unitPriceCents: 6500)], into: $0)
     })
+  },
+  Shot("45f-setup-prices-guide", dark: true) { PricesGuideStep() },
+  Shot("45f2-setup-prices-guide-end", dark: true) { PricesGuideStep(bottom: true) },
+  Shot("45f3-setup-prices-guide-far-off") { PricesGuideStep(change: { $0[0].price = "1"; $0[2].price = "900" }) },
+  Shot("45f4-setup-prices-guide-limit") { PricesGuideStep(service: SampleService(failWith: APIError(code: "limit_ai", status: 402))) },
+  Shot("45f5-setup-prices-guide-looking") { PricesGuideStep(service: SampleService(delay: 30)) },
+  Shot("45f6-setup-prices-guide-by-hand") {
+    PricesGuideStep(bottom: true, change: { $0 = [SetupPriceLine(description: "Pintura interior", unit: .sqft, price: "3")] })
   },
   Shot("45c-setup-prices-load-failed") { setup(.prices, answered, prices: SetupPricesModel(service: SampleService(), loadFailed: true)) },
   Shot("45d-setup-prices-loading") { setup(.prices, answered, prices: SetupPricesModel(service: SampleService(delay: 30))) },

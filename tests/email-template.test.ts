@@ -46,6 +46,25 @@ describe("the email a client gets", () => {
     expect(html).toContain("Pintura &quot;H&quot; &amp; Hijos &lt;b&gt;");
   });
 
+  it("says where the work is done in the card and the plain text, only when the document has an address", () => {
+    const at = "12345 Old Georgetown Road, Apartment 1204, North Bethesda, MD 20852";
+    const es = emailContent(sampleDoc({ status: "sent", jobAddress: at }), B, { today: "2026-10-02" });
+    expect(es.html).toMatch(/>Trabajo en<\/td>\s*<td[^>]*>12345 Old Georgetown Road, Apartment 1204, North Bethesda, MD 20852<\/td>/);
+    expect(es.text.split("\n")).toContain(`Trabajo en: ${at}`);
+    const en = emailContent(sampleDoc({ status: "sent", lang: "en", kind: "estimate", jobAddress: at }), B, { today: "2026-10-02" });
+    expect(en.html).toContain(">Job at</td>");
+    expect(en.text).toContain(`Job at: ${at}`);
+    // No address: no row and no line, in either version. Never a link to a map.
+    const bare = emailContent(doc, B, { today: "2026-10-02" });
+    expect(bare.html).not.toContain("Trabajo en");
+    expect(bare.text).not.toContain("Trabajo en");
+    expect(es.html).not.toContain("google.com/maps");
+    // Escaped like every other word a person typed.
+    const nasty = emailContent(sampleDoc({ status: "sent", jobAddress: `12 Oak St <script>alert(1)</script> & "Sons"` }), B, { today: "2026-10-02" }).html;
+    expect(nasty).not.toMatch(/<script/i);
+    expect(nasty).toContain("12 Oak St &lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Sons&quot;");
+  });
+
   it("tags a follow-up, shows the late charge once it applies, and says 'Venció'", () => {
     const soon = emailContent(doc, B, { followUp: "due_soon", today: "2026-10-15" }).html;
     expect(soon).toContain("Vence mañana");

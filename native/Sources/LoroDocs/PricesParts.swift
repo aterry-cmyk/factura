@@ -301,3 +301,41 @@ struct StarterRow: View {
     .motion(Motion.quick, value: problem)
   }
 }
+
+// MARK: Loro's price guide
+
+/// A group's heading with "Guía de precios de Loro" beside it (under it when the two don't fit).
+/// The button shows once a line of the group has a job name; it rests when there is nothing left to ask.
+struct GuideHeader: View {
+  let title: String
+  let lang: Lang
+  let offers: Bool
+  let busy: Bool
+  let enabled: Bool
+  let ask: () -> Void
+
+  var body: some View {
+    if offers {
+      let button = GuideAskButton(GuideLogic.button(lang), busy: busy, action: ask)
+        .disabled(!enabled)
+        .opacity(enabled || busy ? 1 : 0.45)
+        .fixedSize()
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .center, spacing: Space.sm) {
+          SectionLabel(title).fixedSize()
+          Spacer(minLength: Space.xs)
+          button
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          SectionLabel(title)
+          button.padding(.horizontal, Space.xxs)
+        }
+      }
+      // The button is a full finger tall, but the heading keeps a heading's room.
+      .padding(.vertical, -Space.xs)
+      .motion(Motion.quick, value: enabled)
+    } else {
+      SectionLabel(title)
+    }
+  }
+}

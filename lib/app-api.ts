@@ -140,6 +140,8 @@ export function appDoc(doc: Doc): AppDoc {
     items: (Array.isArray(doc.items) ? doc.items : []).map(appItem),
     lateFee: appLateFee(doc.lateFee),
     paymentMethods: appPayments(doc.paymentMethods),
+    // Always a string: "" when the document has no job address.
+    jobAddress: str(doc.jobAddress),
     viewedAt: doc.viewedAt ?? null,
     lastViewedAt: doc.lastViewedAt ?? null,
     viewCount: doc.viewCount ?? 0,

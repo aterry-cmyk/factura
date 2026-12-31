@@ -16,8 +16,17 @@ public struct Customer: Codable, Equatable, Hashable, Sendable {
   public var company: String
   public var email: String
   public var phone: String
-  public init(name: String = "", company: String = "", email: String = "", phone: String = "") {
-    self.name = name; self.company = company; self.email = email; self.phone = phone
+  /// The client's own saved address. Only the client search (GET /api/customers?q=) carries it, to
+  /// offer it as the job's address; it is never part of a document's client, and never sent back.
+  public var address: String?
+  public init(name: String = "", company: String = "", email: String = "", phone: String = "", address: String? = nil) {
+    self.name = name; self.company = company; self.email = email; self.phone = phone; self.address = address
+  }
+  // The address is read, never written: a document's client goes to the server without it.
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(name, forKey: .name); try c.encode(company, forKey: .company)
+    try c.encode(email, forKey: .email); try c.encode(phone, forKey: .phone)
   }
 }
 
@@ -175,6 +184,9 @@ public struct Doc: Codable, Equatable, Identifiable, Sendable {
   public var lateFee: LateFee
   public var paymentMethods: PaymentMethods
   public var notes: String
+  /// Where the work is done, one line; "" when the document has none. Nil from a server that
+  /// doesn't keep it yet (read it through `DocsLogic.jobAddress`, which treats both as none).
+  public var jobAddress: String?
   public var publicToken: String
   public var sentAt: String?
   public var lastViewedAt: String?
@@ -430,6 +442,9 @@ public struct ParsedRequest: Codable, Equatable, Sendable {
   public var customerName: String
   public var items: [DraftItem]
   public var notes: String
+  /// Where the work is done, only when he said it; "" otherwise, and nil from an older server.
+  /// Never guessed or completed: the server drops anything he didn't say.
+  public var jobAddress: String?
   public var questions: [FollowUp]
   public var model: String
   public var promptVersion: String
@@ -505,11 +520,14 @@ public struct NewDocument: Codable, Equatable, Sendable {
   public var lateFee: LateFee
   public var paymentMethods: PaymentMethods
   public var notes: String
+  /// Where the work is done. Creating: "" or missing is no address. Changing a document: a missing
+  /// key keeps the address it has and "" clears it, so this build always sends the key.
+  public var jobAddress: String?
   public var transcript: String
   public var ai: AI?
-  public init(kind: DocKind, lang: Lang, customer: Customer, business: Business, items: [Item], state: String, taxEnabled: Bool, taxRate: Double, dueDays: Int, reminderDays: Int, lateFee: LateFee, paymentMethods: PaymentMethods, notes: String, transcript: String, ai: AI?) {
+  public init(kind: DocKind, lang: Lang, customer: Customer, business: Business, items: [Item], state: String, taxEnabled: Bool, taxRate: Double, dueDays: Int, reminderDays: Int, lateFee: LateFee, paymentMethods: PaymentMethods, notes: String, jobAddress: String? = nil, transcript: String, ai: AI?) {
     self.kind = kind; self.lang = lang; self.customer = customer; self.business = business; self.items = items; self.state = state; self.taxEnabled = taxEnabled
-    self.taxRate = taxRate; self.dueDays = dueDays; self.reminderDays = reminderDays; self.lateFee = lateFee; self.paymentMethods = paymentMethods; self.notes = notes; self.transcript = transcript; self.ai = ai
+    self.taxRate = taxRate; self.dueDays = dueDays; self.reminderDays = reminderDays; self.lateFee = lateFee; self.paymentMethods = paymentMethods; self.notes = notes; self.jobAddress = jobAddress; self.transcript = transcript; self.ai = ai
   }
 }
 

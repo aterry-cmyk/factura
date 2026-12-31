@@ -1,12 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
-import { checkProducts, checkSpace, listProducts, readSpace } from "@/lib/ai/estimator";
+import { MAX_SPACE_PHOTOS, checkProducts, checkSpace, listProducts, readSpace } from "@/lib/ai/estimator";
 import type { AiClient } from "@/lib/ai/parse";
 import { DESIGN, PRICED_EXAMPLES, PRICED_LOOK, SPACES, designFor, examplePrompt, previewPrompt, spaceIds } from "@/lib/estimator/catalog";
 import { draftItems, draftNotes, pricedAll, rangeText, totalRange } from "@/lib/estimator/draft";
 import { isFalUrl, previewPicture } from "@/lib/estimator/images";
+import { applyMeasure, kitchenSize, measureNotes, measureUse, parseFeet, roomText, rooms, totals } from "@/lib/estimator/measure";
 import { TRADES, choiceKeys, complete, priceTrade, tradeIds, weeksFor, weeksText, withDefaults } from "@/lib/estimator/pricebook";
-import { asChoices, asKeys, decodePhoto } from "@/lib/estimator/request";
+import { MAX_PHOTOS_CHARS, asChoices, asKeys, decodePhoto, decodePhotos } from "@/lib/estimator/request";
 import { validateDraft } from "@/lib/validate";
 
 const HOME = { size: "m", stories: "2" };
@@ -147,10 +148,92 @@ describe("what the browser can send", () => {
     expect(asChoices({ style: "modern", bad: "<x>", "Bad Key": "x", n: 3 })).toEqual({ style: "modern" });
     expect(asKeys(["kitchen.scope.full", "a b", 5, "d:kitchen.style.modern"])).toEqual(["kitchen.scope.full", "d:kitchen.style.modern"]);
   });
+  it("prices with the exact square feet of the house when someone knows them", () => {
+    const a = { mat: "arch", pitch: "low" };
+    expect(complete("roofing", a, { size: "", stories: "1", sqft: 1850 })).toBe(true);
+    const band = priceTrade("roofing", a, { size: "m", stories: "1" }, "MD"), exact = priceTrade("roofing", a, { size: "m", stories: "1", sqft: 1850 }, "MD");
+    expect(band.lines[0].label.en).toMatch(/2,360 sq ft of roof/);
+    expect(exact.lines[0].label.en).toMatch(/2,180 sq ft of roof/);
+    expect(exact.total[1]).toBeLessThan(band.total[1]);
+  });
+
   it("only trusts pictures fal made", () => {
     expect(isFalUrl("https://v3b.fal.media/files/b/x/y.jpg")).toBe(true);
     expect(isFalUrl("https://evil.example/y.jpg")).toBe(false);
     expect(isFalUrl("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("the tape's measurements", () => {
+  it("reads feet the way people write them, and nothing else", () => {
+    expect(parseFeet("12")).toBe(12);
+    expect(parseFeet("12.5")).toBe(12.5);
+    expect(parseFeet("12,5")).toBe(12.5);
+    expect(parseFeet("12' 6\"")).toBe(12.5);
+    expect(parseFeet("12’6”")).toBe(12.5);
+    expect(parseFeet("12 ft 6 in")).toBe(12.5);
+    expect(parseFeet("12 pies 3 pulgadas")).toBe(12.25);
+    expect(parseFeet("12 6")).toBe(12.5);
+    expect(parseFeet("12-6")).toBe(12.5);
+    expect(parseFeet("6\"")).toBe(0.5);
+    for (const bad of ["", "doce", "12 x 14", "12 14", "-3", "0", "9999", "12'13\""]) expect(parseFeet(bad), bad).toBeNull();
+  });
+
+  it("keeps the rooms that have both sides and assumes an 8 ft ceiling", () => {
+    const list = rooms([{ name: "  Sala   grande ", length: "12", width: "14' 6\"", height: "" }, { name: "", length: "10", width: "", height: "9" }, { name: "x", length: "abc", width: "3", height: "" }]);
+    expect(list).toEqual([{ name: "Sala grande", length: 12, width: 14.5, height: 8 }]);
+    expect(totals(list)).toEqual({ rooms: 1, floor: 174, walls: 424 });
+    expect(roomText(list[0], "es", false)).toBe("Sala grande 12 × 14' 6\" pies (174 pies²)");
+    expect(roomText(list[0], "en", true)).toBe("Sala grande 12 × 14' 6\" ft (174 sq ft), ceiling 8 ft");
+  });
+
+  it("puts the measured square feet where the book prices by them", () => {
+    const two = rooms([{ name: "Sala", length: "20", width: "15", height: "" }, { name: "Pasillo", length: "12", width: "4", height: "" }]);
+    expect(measureUse("flooring")).toBe("area");
+    expect(measureUse("kitchen")).toBe("kitchen");
+    expect(measureUse("painting")).toBe("walls");
+    expect(measureUse("bathroom")).toBe("note");
+    expect(measureUse("windows")).toBeNull();
+    const floor = applyMeasure("flooring", { area: 500, mat: "lvp" }, two);
+    expect(floor.area).toBe(348); // exact, not the slider's steps of 25
+    expect(priceTrade("flooring", floor, HOME, "MD").lines[0].label.es).toBe("Vinil de lujo (LVP) · 348 pies²");
+    expect(priceTrade("flooring", floor, HOME, "MD").lines[0].range).toEqual([1500, 3000]);
+    // Nothing measured: the answers are his own again.
+    expect(applyMeasure("flooring", { area: 500, mat: "lvp", measured: 2 }, [])).toEqual({ area: 500, mat: "lvp" });
+    expect(applyMeasure("deck", { area: 300 }, rooms([{ name: "", length: "400", width: "400", height: "" }])).area).toBe(1200); // held to what the book allows
+  });
+
+  it("sizes a measured kitchen and prices its floor by the real square feet", () => {
+    expect([kitchenSize(100), kitchenSize(120), kitchenSize(200), kitchenSize(201)]).toEqual(["s", "m", "m", "l"]);
+    const k = applyMeasure("kitchen", { size: "s", scope: "full", layout: "keep", extras: ["floor"] }, rooms([{ name: "", length: "12", width: "14", height: "" }]));
+    expect(k).toMatchObject({ size: "m", sqft: 168, measured: 1 });
+    expect(complete("kitchen", k, HOME)).toBe(true);
+    const p = priceTrade("kitchen", k, HOME, "MD");
+    expect(p.lines[0].label.es).toBe("Remodelación completa · mediana · 168 pies²");
+    expect(p.lines[1].range).toEqual([1250, 2500]); // 168 × $8–$14, rounded out to $250 (the book's 160 would be the same band here)
+    expect(priceTrade("kitchen", { size: "m", scope: "full", layout: "keep" }, HOME, "MD").lines[0].label.es).toBe("Remodelación completa · mediana");
+  });
+
+  it("paints by the measured wall, in proportion to the room the book's price stands for", () => {
+    const one = rooms([{ name: "", length: "12", width: "12", height: "8" }]);
+    const std = priceTrade("painting", applyMeasure("painting", { where: "in", rooms: 4 }, one), HOME, "MD");
+    expect(std.lines[0]).toMatchObject({ range: [250, 1000] }); // one 12 × 12 × 8 room = the book's one room ($450–$950), rounded out
+    const big = rooms([{ name: "Sala", length: "24", width: "12", height: "10" }, { name: "Cuarto", length: "12", width: "12", height: "8" }]);
+    const a = applyMeasure("painting", { where: "in", rooms: 4, inx: ["ceil"] }, big);
+    expect(a).toMatchObject({ rooms: 2, walls: 1104 });
+    const p = priceTrade("painting", a, HOME, "MD");
+    expect(p.lines[0].label.en).toBe("Interior walls · 1,104 sq ft of wall");
+    expect(p.lines[0].range).toEqual([1250, 2750]); // $450–$950 × 1,104 / 384
+    expect(p.lines[1].range).toEqual([250, 750]); // ceilings still by room: 2 × $180–$350
+  });
+
+  it("writes the measures into the estimate's notes in place of the walkthrough caution", () => {
+    const m = measureNotes({ kitchen: rooms([{ name: "", length: "12", width: "14", height: "" }]), painting: rooms([{ name: "Sala", length: "20", width: "15", height: "9" }]), flooring: [], nope: rooms([{ name: "", length: "1", width: "1", height: "" }]) }, "es");
+    expect(m).toEqual(["Cocina: 12 × 14 pies (168 pies²)", "Pintura: Sala 20 × 15 pies (300 pies²), techo 9 pies"]);
+    const notes = draftNotes(["kitchen"], "es", [], [], m);
+    expect(notes).toMatch(/Medidas tomadas en la visita: Cocina: 12 × 14 pies \(168 pies²\)\. Pintura/);
+    expect(notes).not.toMatch(/después de la visita y las medidas/);
+    expect(draftNotes(["kitchen"], "en", [], [])).toMatch(/Final price after the walkthrough and measurements\./);
   });
 });
 
@@ -187,6 +270,48 @@ describe("the AI calls", () => {
     expect((await readSpace({ photo, lang: "en", client: script(tool("record_space", { is_home: false })).client })).ok).toBe(false);
     const bad = await readSpace({ photo, lang: "en", client: script(prose, prose).client });
     expect(bad).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("never turns away a room the contractor named: it says what it sees and how to take a better photo", async () => {
+    const c = checkSpace({ is_home: false, space: "room", summary: "Solo veo una mano frente a la cámara.", condition: "good", observations: ["x"], suggestions: [{ trade: "kitchen", reason: "y", priority: "high" }], photo_tips: ["Da un paso atrás hasta una esquina.", "Prende la luz.", "tercera"] }, "kitchen");
+    expect(c.notHome).toBeUndefined();
+    expect(c.value).toEqual({ space: "kitchen", summary: "Solo veo una mano frente a la cámara.", condition: "fair", observations: [], suggestions: [], recognized: false, tips: ["Da un paso atrás hasta una esquina.", "Prende la luz."] });
+    const r = await readSpace({ photo, lang: "es", hint: "kitchen", client: script(tool("record_space", { is_home: false, summary: "Una mano.", photo_tips: [] })).client });
+    expect(r.ok && r.value.recognized).toBe(false);
+    // A normal reading says it was recognized, and carries a tip only when the model gave one.
+    const ok = checkSpace({ is_home: true, space: "kitchen", summary: "Cocina.", condition: "worn", observations: [], suggestions: [], photo_tips: ["<b>Más luz</b>"] });
+    expect(ok.value).toMatchObject({ recognized: true, tips: ["Más luz"] });
+  });
+
+  it("reads several photos of one job together, each one named, and tells the model how to treat them", async () => {
+    const { client, calls } = script(tool("record_space", { is_home: true, space: "kitchen", summary: "Cocina.", condition: "worn", observations: ["a", "b", "c", "d", "e", "f", "g"], suggestions: [], photo_tips: [] }));
+    const r = await readSpace({ photos: Array.from({ length: MAX_SPACE_PHOTOS + 2 }, () => photo), lang: "es", hint: "kitchen", client });
+    expect(r.ok && r.value.observations).toHaveLength(6);
+    const content = calls[0].messages[0].content as Anthropic.ContentBlockParam[];
+    expect(content.filter((b) => b.type === "image")).toHaveLength(MAX_SPACE_PHOTOS); // never more than six
+    expect(content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlockParam).text).slice(0, 2)).toEqual(["Photo 1 of 6:", "Photo 2 of 6:"]);
+    const system = String(calls[0].system);
+    expect(system).toMatch(/from 6 photos of the same job/);
+    expect(system).toMatch(/Use every photo/);
+    expect(system).toMatch(/The contractor says this is: Kitchen\. Trust him/);
+    expect(system).toMatch(/a photo taken of a screen/); // what used to be turned away
+    expect(calls[0].max_tokens).toBe(4000);
+    // One photo reads as before: no numbering, the one-photo wording.
+    const single = script(tool("record_space", { is_home: true, space: "kitchen", summary: "Cocina.", condition: "worn", observations: [], suggestions: [], photo_tips: [] }));
+    await readSpace({ photo, lang: "en", client: single.client });
+    expect((single.calls[0].messages[0].content as Anthropic.ContentBlockParam[]).map((b) => b.type)).toEqual(["image", "text"]);
+    expect(String(single.calls[0].system)).toMatch(/from one photo/);
+    expect((await readSpace({ photos: [], lang: "en", client: single.client })).ok).toBe(false);
+  });
+
+  it("takes the job's photos as a list or as the older single photo, within what one request can carry", () => {
+    expect(decodePhotos({ photos: [JPEG, JPEG] }, 6)).toHaveLength(2);
+    expect(decodePhotos({ photo: JPEG }, 6)).toHaveLength(1);
+    expect(decodePhotos({ photos: [] }, 6)).toBe("none");
+    expect(decodePhotos(null, 6)).toBe("none");
+    expect(decodePhotos({ photos: [JPEG, "data:image/heic;base64,AAAA"] }, 6)).toBe("none"); // one unusable photo stops the lot
+    expect(decodePhotos({ photos: Array.from({ length: 7 }, () => JPEG) }, 6)).toBe("none");
+    expect(decodePhotos({ photos: [JPEG, "x".repeat(MAX_PHOTOS_CHARS)] }, 6)).toBe("too_big");
   });
 
   it("turns products into Home Depot searches and never needs a price", async () => {

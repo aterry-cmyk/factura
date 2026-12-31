@@ -212,6 +212,19 @@ public enum PricesLogic {
     return out
   }
 
+  // MARK: Loro's price guide
+
+  /// A line of the list as the guide sees it: its name, its unit, and whether a price is typed.
+  public static func guideRow(_ line: PriceLine) -> GuideLogic.Row {
+    GuideLogic.Row(id: line.id, description: line.description, unit: line.unit, priced: !trimmed(line.price).isEmpty)
+  }
+  /// The same for a common job, with whatever is typed beside it.
+  public static func guideRow(_ starter: PriceStarter, price: String) -> GuideLogic.Row {
+    GuideLogic.Row(id: starterGuideId(starter), description: starter.description, unit: starter.unit, priced: !trimmed(price).isEmpty)
+  }
+  /// Where a common job stands in a list of rows (it has no line of its own until it is saved).
+  public static func starterGuideId(_ starter: PriceStarter) -> String { "starter:\(starter.key)" }
+
   // MARK: Words
 
   /// Why reading failed, when it has its own sentence; nil for anything `Words.error` covers.

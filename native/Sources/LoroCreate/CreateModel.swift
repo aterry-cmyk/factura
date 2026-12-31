@@ -96,6 +96,11 @@ public final class CreateModel {
   /// Lines whose price was sent to "Mis precios", by the line's id.
   public private(set) var priceSaves: [UUID: PriceSave] = [:]
 
+  /// The saved client with the name on screen, when they have an address of their own.
+  public private(set) var clientAddress: CreateRules.ClientAddress?
+  /// Loro's price guide for each line it was asked about, by the line's id.
+  public private(set) var lineGuides: [UUID: LineGuide] = [:]
+
   private var firstPass: ParsedRequest?
   /// Loro's own lead-in to his first question ("Va, una cosita: ¿cuántas ventanas fueron?"), when the server wrote one.
   public private(set) var spokenLead: String?
@@ -126,6 +131,7 @@ public final class CreateModel {
     self.draft = draft; self.phase = phase; self.summary = summary; self.questions = questions
     self.suggestions = suggestions; self.saveErrors = saveErrors; self.questionError = questionError
     editing = nil
+    clientAddress = CreateRules.clientAddress(named: draft.customer.name, among: suggestions)
   }
 
   private var text: CreateText { CreateText(lang) }
@@ -312,9 +318,36 @@ public final class CreateModel {
   }
 
   private func findCustomers(_ name: String) async {
-    guard CreateRules.trimmed(name).count >= 2 else { suggestions = []; return }
+    guard CreateRules.trimmed(name).count >= 2 else { suggestions = []; clientAddress = nil; return }
     guard let found = try? await service.searchCustomers(name) else { return }
-    if draft.customer.name == name { suggestions = found }
+    if draft.customer.name == name {
+      suggestions = found
+      clientAddress = CreateRules.clientAddress(named: name, among: found)
+    }
+  }
+
+  // MARK: Where the work is done
+
+  /// "Usar la dirección de María: …": offered while the job's address is empty and the client on
+  /// screen is a saved one with an address of their own.
+  public var addressOffer: CreateRules.ClientAddress? {
+    CreateRules.addressOffer(typed: draft.jobAddress, clientName: draft.customer.name, client: clientAddress)
+  }
+
+  /// One tap: the client's own address becomes the job's.
+  public func useClientAddress() {
+    guard let offer = addressOffer else { return }
+    draft.jobAddress = offer.address
+  }
+
+  /// When the review opens with a client already on it (a saved document, a draft picked back
+  /// up), looks for that client's own address. Only the address: no suggestions are offered for
+  /// a name nobody is typing.
+  public func lookUpClientAddress() async {
+    let name = draft.customer.name
+    guard clientAddress == nil, suggestions.isEmpty, CreateRules.trimmed(name).count >= 2 else { return }
+    guard let found = try? await service.searchCustomers(name), draft.customer.name == name else { return }
+    clientAddress = CreateRules.clientAddress(named: name, among: found)
   }
 
   /// The suggestions worth showing: none once the client on screen already is one of them.
@@ -328,8 +361,11 @@ public final class CreateModel {
     lookup?.cancel()
     var c = customer
     c.phone = Phone.pretty(c.phone)
+    // Their own address is offered for the job; it isn't part of the document's client.
+    c.address = nil
     draft.customer = c
     suggestions = []
+    clientAddress = CreateRules.clientAddress(named: customer.name, among: [customer])
   }
 
   /// The draft changed after a refused save: the old reasons no longer describe it.
@@ -374,6 +410,45 @@ public final class CreateModel {
       priceSaves[id] = PriceSave(state: .failed(why), draft: price)
       Haptic.error()
     }
+  }
+
+  // MARK: Loro's price guide for a line
+
+  /// What to show under a line: nil while nothing was asked (the "¿Cuánto cobrar?" link), or once
+  /// the description or the quantity changed since (the link comes back).
+  public func lineGuide(for line: CreateDraft.Line) -> LineGuide.State? {
+    guard let g = lineGuides[line.id] else { return nil }
+    if g.state == .busy { return .busy }
+    return g.of == CreateRules.guideKey(line) ? g.state : nil
+  }
+
+  /// True when the line can be asked about: a description of three characters or more.
+  public func offersGuide(_ line: CreateDraft.Line) -> Bool { GuideLogic.askable(line.description) }
+
+  /// "¿Cuánto cobrar?": asks Loro what is typical for this one line. Nothing is filled in or
+  /// changed: the price stays whatever he types or taps.
+  public func askLineGuide(_ id: UUID) async {
+    guard let line = draft.lines.first(where: { $0.id == id }), offersGuide(line), lineGuides[id]?.state != .busy else { return }
+    let of = CreateRules.guideKey(line)
+    lineGuides[id] = LineGuide(of: of, state: .busy)
+    do {
+      let answer = try await service.priceGuide([CreateRules.guideAsk(line)])
+      if let guide = answer.guide(0) {
+        lineGuides[id] = LineGuide(of: of, state: .ok(guide: guide, yours: answer.own(0), place: answer.state))
+        Haptic.select()
+      } else {
+        lineGuides[id] = LineGuide(of: of, state: .none)
+      }
+    } catch {
+      lastError = (error as? APIError) ?? APIError(code: "failed")
+      lineGuides[id] = LineGuide(of: of, state: .failed(GuideLogic.failure(error, lang)))
+      Haptic.warning()
+    }
+  }
+
+  /// One of the guide's amounts was tapped: it is the line's price, typed by him.
+  public func useGuide(_ id: UUID, cents: Int) {
+    draft.setPrice(id, CreateRules.priceText(cents))
   }
 
   // MARK: Saving

@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       kind: "estimate", lang: view.project.lang, customer: view.project.customer,
       business: { name: settings.name, ownerName: settings.ownerName, address: settings.address, phone: settings.phone, email: settings.email, website: settings.website },
       items, state: settings.state, taxRate: settings.taxEnabled ? settings.taxRate : 0, dueDays: settings.dueDays, reminderDays: 0,
-      lateFee: { type: "none" }, paymentMethods: settings.paymentMethods, notes: scopeText(checked.value, settings.lang), transcript: "",
+      lateFee: { type: "none" }, paymentMethods: settings.paymentMethods, notes: scopeText(checked.value, settings.lang), jobAddress: view.project.address, transcript: "",
     }, { today: todayIso() });
     await markSent(doc.id);
     await recordUsage(ctx.accountId, "document");

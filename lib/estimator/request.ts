@@ -13,6 +13,21 @@ export function decodePhoto(v: unknown): { type: PhotoType; base64: string; data
   return { type, base64: m[1], dataUrl: `data:${type};base64,${m[1]}` };
 }
 
+/** How much photo one request may carry, as base64 characters: under the host's 4.5 MB request limit. */
+export const MAX_PHOTOS_CHARS = 4_000_000;
+
+/**
+ * The job's photos: `photos` (a list of data URLs) or the older single `photo`. "none" when there is
+ * nothing usable, "too_big" when together they wouldn't fit in one request.
+ */
+export function decodePhotos(body: { photo?: unknown; photos?: unknown } | null, max: number): ReturnType<typeof decodePhoto>[] | "none" | "too_big" {
+  const raw = Array.isArray(body?.photos) && body.photos.length ? body.photos : body?.photo ? [body.photo] : [];
+  if (!raw.length || raw.length > max) return "none";
+  if (raw.reduce<number>((n, x) => n + (typeof x === "string" ? x.length : 0), 0) > MAX_PHOTOS_CHARS) return "too_big";
+  const out = raw.map(decodePhoto);
+  return out.every(Boolean) ? out : "none";
+}
+
 export const asSpace = (v: unknown): Space | undefined => ((spaceIds as string[]).includes(String(v)) ? (v as Space) : undefined);
 
 /** A {question: option} map, strings only, a few dozen at most. */

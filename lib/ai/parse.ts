@@ -1,5 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { US_STATES } from "@/lib/i18n";
 import { isMeasured, unitLabel } from "@/lib/my-prices";
+import { cleanAddress } from "@/lib/validate";
 import type { Lang, LineItem, DocKind } from "@/lib/types";
 import { MODEL } from "./config";
 import {
@@ -34,6 +36,8 @@ export interface ParsedRequest {
   customerName: string;
   items: DraftItem[];
   notes: string;
+  /** Where the work is done, only when he said it (checked against his words); "" otherwise. */
+  jobAddress: string;
   /** Follow-up questions to ask before the invoice is made, each with tap-able answers. */
   questions: FollowUp[];
   /**
@@ -164,6 +168,41 @@ export function inventedNumbers(description: string, transcript: string, catalog
   return [...numbersIn(description)].filter((n) => !allowed.has(n) && !/[.,]/.test(n));
 }
 
+// Words that name a kind of street, a unit or a direction. Writing "Avenue" where he said "Ave" adds
+// no fact, so these may appear in an address without having been heard letter for letter.
+const ADDRESS_WORDS = new Set([
+  "street", "avenue", "road", "drive", "boulevard", "court", "lane", "place", "highway", "parkway", "terrace", "circle",
+  "apartment", "suite", "unit", "north", "south", "east", "west", "northwest", "northeast", "southwest", "southeast",
+  "calle", "avenida", "carretera", "apartamento", "norte", "oeste", "este",
+]);
+const foldText = (s: string): string => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * The job address is never guessed or completed: this keeps the model's address only when every
+ * number in it (house number, apartment, zip code), every word of four letters or more (street,
+ * city) and any state's two letters are in what he said or typed. One invented piece and the whole address is dropped: the
+ * owner types it on the review screen, which is better than a wrong address on an invoice.
+ */
+export function saidAddress(address: unknown, heard: string): string {
+  const a = cleanAddress(address);
+  if (!a) return "";
+  const said = foldText(heard);
+  const numbers = new Set(said.match(/\d+/g) ?? []);
+  const words = new Set(said.match(/[a-z]+/g) ?? []);
+  const spoken = (n: string) => Object.entries(SPOKEN_NUMBERS).some(([word, value]) => String(value) === n && word.length > 1 && words.has(foldText(word)));
+  for (const n of a.match(/\d+/g) ?? []) if (!numbers.has(n) && !spoken(n)) return "";
+  for (const w of foldText(a).match(/[a-z]+/g) ?? []) if (w.length >= 4 && !ADDRESS_WORDS.has(w) && !words.has(w)) return "";
+  // A state's two letters ("MD") count only if he said them or the state's name ("Maryland");
+  // "NE" may also be the northeast of a street address.
+  for (const code of a.match(/\b[A-Z]{2}\b/g) ?? []) {
+    const state = US_STATES.find(([c]) => c === code);
+    if (!state || words.has(code.toLowerCase())) continue;
+    if (code === "NE" && (words.has("northeast") || words.has("noreste"))) continue;
+    if (!said.includes(foldText(state[1]))) return "";
+  }
+  return a;
+}
+
 /** "1", "un", "una", "one": he said there was one of something. ("a" is too common a word to count.) */
 const oneSaid = (transcript: string): boolean => amountsHeard(transcript).has(100) || /\b(un|uno|una|one)\b/i.test(transcript);
 
@@ -177,8 +216,8 @@ export function withoutListed(catalog: CatalogEntry[], prices: PriceListEntry[])
  * Check the model's answer against what was heard, his own price list and what he charged before.
  * A "said" price that isn't in the transcript, or a "catalog" price that is in neither his list nor
  * his past prices, is never trusted: it becomes a suggestion he has to confirm. So does a rate per
- * foot or per hour from his list when he never said how many. Returns the problems that make the
- * answer unusable.
+ * foot or per hour from his list when he never said how many. A job address with anything he didn't
+ * say is dropped (saidAddress). Returns the problems that make the answer unusable.
  */
 export function checkParsed(
   input: unknown,
@@ -265,6 +304,7 @@ export function checkParsed(
       customerName: asString(r.customer_name, 120),
       items,
       notes: asString(r.notes, 1000),
+      jobAddress: saidAddress(r.job_address, transcript),
       questions: (Array.isArray(r.questions) ? r.questions : [])
         .map((q): FollowUp => {
           const o = (q && typeof q === "object" ? q : {}) as Record<string, unknown>;

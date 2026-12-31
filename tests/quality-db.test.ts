@@ -228,7 +228,7 @@ suite("AI quality and cost", () => {
     const who = { accountId: A.accountId, userId: A.userId, surface: "android" as const };
     const ok = events.parseEvent(who, {
       ok: true, usage: { input: 2100, output: 640 }, attempts: 2, sayOk: false,
-      value: { kind: "estimate", customerName: "Juan", notes: "", questions: [], model: SONNET, promptVersion: "p", items: [{ description: "Pintar la sala", detail: "Dos manos.", quantity: 1, unitPriceCents: 90000, source: "suggested", needsConfirm: true, basis: "Típico." }] },
+      value: { kind: "estimate", customerName: "Juan", notes: "", jobAddress: "", questions: [], model: SONNET, promptVersion: "p", items: [{ description: "Pintar la sala", detail: "Dos manos.", quantity: 1, unitPriceCents: 90000, source: "suggested", needsConfirm: true, basis: "Típico." }] },
     }, { ms: 5123.4, transcript: "  estimado para juan, pintar la sala  " });
     await events.recordAiEvent(ok!);
     const [row] = await db`select task, surface, model, ms, input_tokens, output_tokens, attempts, result, say_ok, transcript, output from ai_events`;

@@ -35,12 +35,15 @@ export function draftItems(priced: PricedTrade[], lang: Lang): (LineItem & { nee
   })));
 }
 
-/** Notes for the estimate: time on site, products to look at, and the walkthrough caution. */
-export function draftNotes(trades: string[], lang: Lang, products: EstimatorProduct[], siteNotes: string[]): string {
+/** Notes for the estimate: time on site, the measures taken (or the walkthrough caution), and products to look at. */
+export function draftNotes(trades: string[], lang: Lang, products: EstimatorProduct[], siteNotes: string[], measures: string[] = []): string {
   const es = lang === "es";
   const parts = [
     `${es ? "Tiempo de trabajo estimado" : "Estimated time on site"}: ${weeksText(weeksFor(trades), lang)}.`,
-    es ? "Precio final después de la visita y las medidas." : "Final price after the walkthrough and measurements.",
+    // With the tape's numbers in hand the price no longer waits on them.
+    measures.length
+      ? `${es ? "Medidas tomadas en la visita" : "Measured at the visit"}: ${measures.join(". ")}.`
+      : es ? "Precio final después de la visita y las medidas." : "Final price after the walkthrough and measurements.",
   ];
   if (products.length) parts.push(`${es ? "Productos de referencia (Home Depot)" : "Reference products (Home Depot)"}: ${products.map((p) => `${p.name}${p.details ? ` (${p.details})` : ""}`).join("; ")}.`);
   if (siteNotes.length) parts.push(`${es ? "Confirmar en la visita" : "To confirm on site"}: ${siteNotes.join(" ")}`);

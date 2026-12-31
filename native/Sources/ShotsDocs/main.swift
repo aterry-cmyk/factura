@@ -15,6 +15,9 @@ final class GalleryService: LoroService, @unchecked Sendable {
   var prices: MyPrices
   /// Makes "Leer" fail with this, to see its error.
   var readFails: APIError?
+  /// Makes Loro's price guide fail with this, or take this long, to see both.
+  var guideFails: APIError?
+  var guideDelay: Double = 0
   init(list: DocList = Sample.list, detail: DocDetail = Sample.detail, people: [ClientCard] = Sample.clients, prices: MyPrices = Sample.prices, readFails: APIError? = nil) {
     self.list = list; self.detail = detail; self.people = people; self.prices = prices; self.readFails = readFails
   }
@@ -36,6 +39,12 @@ final class GalleryService: LoroService, @unchecked Sendable {
   func readMyPrices(_ text: String) async throws -> [PriceDraft] {
     if let readFails { throw readFails }
     return try await base.readMyPrices(text)
+  }
+
+  func priceGuide(_ items: [GuideAsk]) async throws -> GuideAnswer {
+    if guideDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(guideDelay * 1_000_000_000)) }
+    if let guideFails { throw guideFails }
+    return try await base.priceGuide(items)
   }
 
   /// What he has written to the team, as a picture needs it.
@@ -175,6 +184,21 @@ enum G {
   static let edited = detail { d in
     d.events.insert(.init(kind: "edited", text: "Editada", at: "2026-12-21T12:28:00Z"), at: 0)
   }
+  /// A draft and a sent invoice nobody gave an address for, and one from a server that keeps none.
+  static let draftNoAddress = detail { d in
+    d.doc.status = .draft; d.doc.number = "F-0013"; d.doc.sentAt = nil; d.doc.lastViewedAt = nil; d.doc.viewCount = 0; d.doc.jobAddress = ""
+    d.events = [.init(kind: "created", text: "Creada", at: "2026-12-21T12:10:00Z")]
+  }
+  static let sentNoAddress = detail { d in d.doc.jobAddress = nil }
+  static let paidNoAddress = detail { d in
+    d.doc.status = .paid; d.doc.number = "F-0010"; d.doc.paidAt = "2026-12-19T18:20:00Z"; d.doc.paidVia = "manual"; d.amountDueCents = 0; d.doc.jobAddress = ""
+  }
+  /// A long address beside long names, in English.
+  static let longAddress = detail { d in
+    d.doc.number = "F-0014"; d.doc.lang = .en
+    d.doc.customer = Customer(name: longName, company: longCompany, email: "mariafernanda.rodriguez-castellanos@laesquinadelsabor.com", phone: "+13015550100")
+    d.doc.jobAddress = "Restaurante La Esquina del Sabor, 12450 Georgia Avenue Northwest, Local 14B (entrada por el estacionamiento de atrás), Silver Spring, MD 20902"
+  }
   static let followOff = detail { d in
     d.followUps = FollowUps(on: false, sent: 1, next: nil)
   }
@@ -284,6 +308,17 @@ enum G {
     ],
     starters: Sample.prices.starters)
 
+  /// Prices to see the guide against: one well under what is typical, one well over, one job in a
+  /// unit Loro has no guide for, and one with a very long name.
+  static let guidePrices = MyPrices(
+    items: [
+      PriceItem(id: "g1", description: "Pintura interior", unit: .sqft, unitPriceCents: 125, trade: "painting"),
+      PriceItem(id: "g2", description: "Pintura de un cuarto", unit: .room, unitPriceCents: 120_000, trade: "painting"),
+      PriceItem(id: "g3", description: "Lavado a presión de fachada y entrada de autos", unit: .day, unitPriceCents: 28_000, trade: "cleaning"),
+      PriceItem(id: "g4", description: "Mano de obra", unit: .hour, unitPriceCents: 6500),
+    ],
+    starters: Sample.prices.starters)
+
   static let manyClients: [ClientCard] = Sample.clients + [
     ClientCard(id: "c4", name: longName, company: longCompany, email: "mf@example.com", phone: "+13015550177", projects: 2, documents: 14, owedCents: 125_000_000, paidCents: 4_000_000),
     ClientCard(id: "c5", name: "Carlos Gómez", phone: "", projects: 1, documents: 1, owedCents: 0, paidCents: 350_000),
@@ -371,8 +406,8 @@ struct PricesHost: View {
   var startAt: UnitPoint?
   let after: @MainActor (MyPricesModel) async -> Void
   /// `prepare` puts the model in a state before it is drawn; `after` runs once it is on screen.
-  init(_ prices: MyPrices? = Sample.prices, lang: Lang = .es, startAt: UnitPoint? = nil, service: LoroService? = nil, prepare: @MainActor (MyPricesModel) -> Void = { _ in }, after: @escaping @MainActor (MyPricesModel) async -> Void = { _ in }) {
-    let m = MyPricesModel(service: service ?? GalleryService(prices: prices ?? Sample.prices), lang: lang, preloaded: prices)
+  init(_ prices: MyPrices? = Sample.prices, lang: Lang = .es, startAt: UnitPoint? = nil, service: LoroService? = nil, guideService: LoroService? = nil, prepare: @MainActor (MyPricesModel) -> Void = { _ in }, after: @escaping @MainActor (MyPricesModel) async -> Void = { _ in }) {
+    let m = MyPricesModel(service: service ?? guideService ?? GalleryService(prices: prices ?? Sample.prices), lang: lang, preloaded: prices)
     prepare(m)
     _model = State(initialValue: m)
     self.startAt = startAt; self.after = after
@@ -380,6 +415,28 @@ struct PricesHost: View {
   var body: some View {
     MyPricesView(model: model, onBack: {}, frozenAt: G.t, startAt: startAt)
       .task { await after(model) }
+  }
+}
+
+/// "Guía de precios de Loro" pressed on every group (and, with `starters`, on the common jobs).
+struct PricesGuideHost: View {
+  let prices: MyPrices
+  var lang: Lang = .es
+  var startAt: UnitPoint?
+  var starters = true
+  var fails: APIError?
+  var delay: Double = 0
+  var prepare: @MainActor (MyPricesModel) -> Void = { _ in }
+  var then: @MainActor (MyPricesModel) -> Void = { _ in }
+  var body: some View {
+    let service = GalleryService(prices: prices)
+    service.guideFails = fails
+    service.guideDelay = delay
+    return PricesHost(prices, lang: lang, startAt: startAt, service: nil, guideService: service, prepare: prepare, after: { m in
+      for g in m.groups { await m.askGuide(g) }
+      if starters { await m.askStarterGuide() }
+      then(m)
+    })
   }
 }
 
@@ -483,6 +540,12 @@ struct MoreHost: View {
   Shot("4h2-doc-later-from-ways") { DocHost(Sample.detail, sheet: true, sheetHeight: 640, prepare: { m in m.openSend(); m.openLater(now: G.now); m.pickLaterDay(G.now.addingTimeInterval(3 * 86_400), now: G.now); m.laterWay = .email }) },
   Shot("4h3-doc-send-sheet-nobody") { DocHost(G.sentNoEmail, sheet: true) },
   Shot("4i-doc-resend-question", dark: true) { DocHost(G.edited, askResend: true) },
+  // La dirección del trabajo
+  Shot("4j-doc-address", dark: true) { DocHost(Sample.detail, startAt: UnitPoint(x: 0.5, y: 0.22)) },
+  Shot("4j2-doc-address-add", dark: true) { DocHost(G.draftNoAddress) },
+  Shot("4j3-doc-address-add-sent") { DocHost(G.sentNoAddress) },
+  Shot("4j4-doc-address-none-paid") { DocHost(G.paidNoAddress) },
+  Shot("4j5-doc-address-long") { DocHost(G.longAddress, startAt: UnitPoint(x: 0.5, y: 0.22)) },
   // Clientes
   Shot("50-clients", dark: true) { ClientsHost(G.manyClients) },
   Shot("51-clients-empty") { ClientsHost([]) },
@@ -511,6 +574,24 @@ struct MoreHost: View {
   Shot("58b-prices-loading") { PricesHost(nil, service: SampleService(delay: 30)) },
   Shot("59-prices-long") { PricesHost(G.bigPrices, startAt: .center) },
   Shot("59b-prices-english") { PricesHost(lang: .en) },
+  // La guía de precios de Loro
+  Shot("5a-prices-guide", dark: true) { PricesGuideHost(prices: Sample.prices, starters: false) },
+  Shot("5a2-prices-guide-end", dark: true) { PricesGuideHost(prices: Sample.prices, startAt: .bottom) },
+  Shot("5a3-prices-guide-far-off", dark: true) { PricesGuideHost(prices: G.guidePrices, starters: false) },
+  Shot("5a4-prices-guide-far-off-middle") { PricesGuideHost(prices: G.guidePrices, startAt: .center, starters: false) },
+  Shot("5a5-prices-guide-first-time", dark: true) {
+    PricesGuideHost(prices: G.noPricesYet, then: { m in
+      if let s = m.openStarters.first { m.useGuide(450, starter: s) }
+    })
+  },
+  Shot("5a6-prices-guide-looking") { PricesGuideHost(prices: Sample.prices, starters: false, delay: 30) },
+  Shot("5a7-prices-guide-limit") { PricesGuideHost(prices: Sample.prices, starters: false, fails: APIError(code: "limit_ai", status: 402)) },
+  Shot("5a8-prices-guide-not-connected") { PricesGuideHost(prices: Sample.prices, starters: false, fails: APIError(code: "ai_setup", status: 501)) },
+  Shot("5a9-prices-guide-older-server") { PricesGuideHost(prices: Sample.prices, starters: false, fails: APIError(code: "failed", status: 404)) },
+  Shot("5aa-prices-guide-editing") { PricesGuideHost(prices: Sample.prices, starters: false, prepare: { $0.edit("p1") }) },
+  Shot("5ab-prices-guide-tapped") { PricesGuideHost(prices: Sample.prices, starters: false, then: { $0.useGuide(350, line: "p1") }) },
+  Shot("5ac-prices-guide-english") { PricesGuideHost(prices: Sample.prices, lang: .en, starters: false) },
+  Shot("5ad-prices-no-button-yet") { PricesHost(prepare: { $0.add() }) },
   // Loro
   Shot("60-chat-opening", dark: true) { ChatHost() },
   Shot("61-chat-conversation", dark: true) { ChatHost(turns: Array(G.conversation.dropLast())) },

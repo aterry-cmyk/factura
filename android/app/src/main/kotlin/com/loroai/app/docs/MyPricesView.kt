@@ -140,6 +140,10 @@ fun MyPricesView(model: MyPricesModel, onBack: () -> Unit) {
               AddPriceButton(w, onAdd = { model.add() })
               CommonJobs(model)
             }
+            // Once any guide is on screen: what it is, and what it isn't.
+            if (model.showsGuideCaution) {
+              LoroText(GuideLogic.caution(w), TypeStyle.Caption, Palette.muted, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xxs))
+            }
           }
           // The button
           Hairline()
@@ -151,6 +155,8 @@ fun MyPricesView(model: MyPricesModel, onBack: () -> Unit) {
               .padding(top = Space.xs, bottom = Space.sm),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
           ) {
+            val guideNote = model.guideNote
+            if (guideNote != null) NoticeLine(NoticeKind.Bad, guideNote)
             val notice = model.notice
             if (notice != null) NoticeLine(if (notice.ok) NoticeKind.Ok else NoticeKind.Bad, notice.text)
             LoroButton(
@@ -197,10 +203,12 @@ private fun PriceGroups(model: MyPricesModel, shown: Boolean, onRemove: (String)
   model.groups.forEachIndexed { index, group ->
     Column(Modifier.fillMaxWidth().arrives(minOf(index, 6) + 2, shown), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
       SectionLabel(group.title)
+      GuideAsk(model, group.id)
       RowGroup(group.lines) { line ->
         // Each line keeps its own place in memory, so the open editor keeps the cursor when
         // another line comes or goes.
         key(line.id) {
+         Column(Modifier.fillMaxWidth()) {
           if (model.editing == line.id) {
             PriceEditor(
               line = line,
@@ -214,10 +222,38 @@ private fun PriceGroups(model: MyPricesModel, shown: Boolean, onRemove: (String)
           } else {
             PriceRow(line, lang, model.missing(line), onOpen = { model.edit(line.id) })
           }
+          val guide = model.guideFor(line.id, line.description, line.unit)
+          if (guide != null) {
+            GuideBlock(
+              view = guide, lang = lang,
+              range = { g -> GuideLogic.range(g, line.unit, model.guideState, lang) },
+              // His own list is on this very screen: only an earlier charge is worth saying.
+              detail = { v -> GuideLogic.detail(v.guide.note, v.yours?.takeIf { it.fromPast }, lang) },
+              none = GuideLogic.noneForUnit(Words(lang)),
+              priceCents = PricesLogic.shownCents(line),
+              onUse = { cents -> model.useGuide(line.id, cents) },
+              modifier = Modifier.padding(horizontal = Space.md).padding(bottom = Space.sm),
+            )
+          }
+         }
         }
       }
     }
   }
+}
+
+/** "✦ Guía de precios de Loro" for one group: asks what is typical for its jobs. */
+@Composable
+private fun GuideAsk(model: MyPricesModel, group: String) {
+  if (!model.offersGuide(group)) return
+  val scope = rememberCoroutineScope()
+  val haptics = rememberHaptics()
+  LoroButton(
+    GuideLogic.groupButton(Words(model.lang)),
+    onClick = { scope.launch { if (model.askGuide(group)) haptics.select() else haptics.error() } },
+    kind = ButtonKind.Quiet, size = ButtonSize.Compact, fill = false,
+    busy = model.guideBusy(group), enabled = model.canAskGuide(group),
+  )
 }
 
 @Composable
@@ -237,14 +273,30 @@ private fun CommonJobs(model: MyPricesModel, modifier: Modifier = Modifier) {
       w("Pon solo el precio. Los que llenes se guardan con tu lista.", "Just add the price. The ones you fill in are saved with your list."),
       TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs),
     )
+    GuideAsk(model, MyPricesModel.COMMON)
     RowGroup(open) { starter ->
-      StarterRow(
-        starter = starter,
-        lang = model.lang,
-        price = model.starterPrices[starter.key] ?: "",
-        onPrice = { model.setStarterPrice(starter.key, it) },
-        problem = model.starterProblem(starter),
-      )
+      Column(Modifier.fillMaxWidth()) {
+        StarterRow(
+          starter = starter,
+          lang = model.lang,
+          price = model.starterPrices[starter.key] ?: "",
+          onPrice = { model.setStarterPrice(starter.key, it) },
+          problem = model.starterProblem(starter),
+        )
+        val row = MyPricesModel.starterRow(starter.key)
+        val guide = model.guideFor(row, starter.description, starter.unit)
+        if (guide != null) {
+          GuideBlock(
+            view = guide, lang = model.lang,
+            range = { g -> GuideLogic.range(g, starter.unit, model.guideState, model.lang) },
+            detail = { v -> GuideLogic.detail(v.guide.note, v.yours?.takeIf { it.fromPast }, model.lang) },
+            none = GuideLogic.noneForUnit(w),
+            priceCents = PricesLogic.cents(model.starterPrices[starter.key] ?: ""),
+            onUse = { cents -> model.useGuide(row, cents) },
+            modifier = Modifier.padding(horizontal = Space.md).padding(bottom = Space.sm),
+          )
+        }
+      }
     }
   }
 }

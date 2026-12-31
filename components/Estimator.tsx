@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { blockMessage } from "@/lib/plans";
 import { PRICED_EXAMPLES, PRICED_LOOK, SPACES, designFor, spaceIds } from "@/lib/estimator/catalog";
 import { draftItems, draftNotes, pricedAll, rangeText, totalRange, type EstimatorProduct } from "@/lib/estimator/draft";
-import { HOME, STORIES, TRADES, choiceKeys, complete, spaceOf, tradeIds, weeksFor, weeksText, withDefaults, type Answers, type Home, type Opt, type Question, type Space } from "@/lib/estimator/pricebook";
+import { MAX_ROOMS, applyMeasure, measureNotes, measureUse, parseFeet, roomText, rooms as measuredRooms, totals, type Room, type RoomInput } from "@/lib/estimator/measure";
+import { HOME, STORIES, TRADES, choiceKeys, complete, homeBand, tradeIds, weeksFor, weeksText, withDefaults, type Answers, type Home, type Opt, type Question, type Space } from "@/lib/estimator/pricebook";
 import { estimatorText } from "@/lib/estimator/text";
 import type { Lang, Settings } from "@/lib/types";
 import { Creator, type Prefill } from "./Creator";
@@ -15,7 +16,15 @@ interface Reading {
   summary: string;
   observations: string[];
   suggestions: { trade: string; reason: string; priority: "high" | "medium" | "low" }[];
+  /** false when Loro couldn't see the space he named in the photos. */
+  recognized?: boolean;
+  tips?: string[];
 }
+/** Photos of one job, read together. The first is the main one: the preview is made from it. */
+const MAX_PHOTOS = 6;
+/** What one request may carry (the host stops at 4.5 MB); the server checks the same. */
+const MAX_PHOTOS_CHARS = 3_900_000;
+const NEW_ROOM: RoomInput = { name: "", length: "", width: "", height: "" };
 type Look = Reading | { error: string } | null;
 interface Product extends EstimatorProduct { search: string }
 
@@ -38,17 +47,33 @@ async function postJson<T>(url: string, body: unknown): Promise<{ ok: true; data
   return res.ok ? { ok: true, data } : { ok: false, code: data.error ?? "" };
 }
 
+/** The exact number beside a slider: what he types stands while he types it, then follows the answer. */
+function Exact({ value, max, label, onChange }: { value: number; max: number; label: string; onChange: (n: number) => void }) {
+  const [text, setText] = useState("");
+  const [typing, setTyping] = useState(false);
+  return (
+    <input className="est-num" type="text" inputMode="numeric" aria-label={label} value={typing ? text : String(value)}
+      onFocus={() => { setText(String(value)); setTyping(true); }}
+      onBlur={() => setTyping(false)}
+      onChange={(e) => { const raw = e.target.value.replace(/\D/g, "").slice(0, 5); setText(raw); if (Number(raw) > 0) onChange(Math.min(max, Number(raw))); }} />
+  );
+}
+
 /**
- * Photo → what Loro sees and which projects fit → a few questions per project (with AI example
- * pictures for the quality and material choices) → the look → a preview made from the customer's
- * photo, with similar products at Home Depot → a price range and time on site → a Loro estimate,
- * every line a suggested price the owner confirms.
+ * Where the job is and one to six photos → what Loro sees in all of them and which projects fit → a
+ * few questions per project, with the tape's measurements when he has them (and AI example pictures
+ * for the quality and material choices) → the look → a preview made from the main photo, with
+ * similar products at Home Depot → a price range and time on site → a Loro estimate, every line a
+ * suggested price the owner confirms.
  */
 export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { lang: Lang; defaults: Settings; ai: boolean; images: boolean; cloudVoice: boolean; model: string }) {
   const t = estimatorText(lang);
   const [step, setStep] = useState(0);
   const [hint, setHint] = useState<Space | "none" | "">("");
-  const [photo, setPhoto] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const photo = photos[0] ?? "";
+  const [address, setAddress] = useState("");
+  const [meas, setMeas] = useState<Record<string, RoomInput[]>>({});
   const [look, setLook] = useState<Look>(null);
   const [space, setSpace] = useState<Space | "">("");
   const [trades, setTrades] = useState<string[]>([]);
@@ -75,20 +100,23 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
   }, [withPhoto, trades, photo, images, space, looks.length]);
   const key = steps[Math.min(step, steps.length - 1)];
 
-  const priced = useMemo(() => pricedAll(trades.filter((x) => complete(x, ans[x] ?? {}, home)), ans, home, defaults.state), [trades, ans, home, defaults.state]);
-  const pricedKeys = trades.flatMap((x) => choiceKeys(x, ans[x] ?? {}));
+  // The tape's numbers, and the answers with them in: what is priced and shown from here on.
+  const measured = useMemo(() => Object.fromEntries(trades.map((x) => [x, measuredRooms(meas[x] ?? [])])) as Record<string, Room[]>, [trades, meas]);
+  const eff = useMemo(() => Object.fromEntries(trades.map((x) => [x, applyMeasure(x, ans[x] ?? {}, measured[x] ?? [])])) as Record<string, Answers>, [trades, ans, measured]);
+  const priced = useMemo(() => pricedAll(trades.filter((x) => complete(x, eff[x] ?? {}, home)), eff, home, defaults.state), [trades, eff, home, defaults.state]);
+  const pricedKeys = trades.flatMap((x) => choiceKeys(x, eff[x] ?? {}));
 
   // ---------- example pictures for what's on screen ----------
   const exKeys = useMemo(() => {
     if (!images) return [];
     if (key.startsWith("q:")) {
-      const tr = key.slice(2), a = ans[tr] ?? {};
+      const tr = key.slice(2), a = eff[tr] ?? {};
       return TRADES[tr].q.filter((q) => (!q.when || q.when(a)) && q.type === "choice" && PRICED_EXAMPLES[`${tr}.${q.id}`])
         .flatMap((q) => (q as { opts: Opt[] }).opts.filter((o) => PRICED_LOOK[`${tr}.${q.id}.${o.v}`]).map((o) => `t:${tr}.${q.id}.${o.v}`));
     }
     if (key === "design" && space) return looks.flatMap((q) => q.opts.map((o) => `d:${space}.${q.id}.${o.v}`));
     return [];
-  }, [key, ans, images, space, looks]);
+  }, [key, eff, images, space, looks]);
   useEffect(() => {
     const want = exKeys.filter((k) => !(k in ex) && !pending.current.has(k));
     for (let i = 0; i < want.length; i += 6) {
@@ -131,9 +159,10 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
 
   function problem(): string {
     if (key === "start" && !hint) return t.whatFor;
-    if (key === "photo" && !photo) return t.takePhoto;
+    if (key === "photo" && !photo) return t.needPhoto;
     if ((key === "look" || key === "trades") && !trades.length) return t.pickOne;
-    if (key.startsWith("q:") && !complete(key.slice(2), ans[key.slice(2)] ?? {}, home)) return t.answerAll;
+    if (key.startsWith("q:") && (meas[key.slice(2)] ?? []).some(badRoom)) return t.badMeasure;
+    if (key.startsWith("q:") && !complete(key.slice(2), eff[key.slice(2)] ?? {}, home)) return t.answerAll;
     if (key === "design") { const miss = looks.find((q) => !design[q.id]); if (miss) return t.pickLook(miss.label[lang]); }
     if (key === "preview" && preview.busy) return t.wait;
     return "";
@@ -150,30 +179,67 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
     top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  async function choosePhoto(file: File | undefined) {
-    if (!file) return;
+  const noPreview = { url: "", busy: false, made: 0, error: "" };
+  /** Photos in from the camera or the gallery, shrunk before they travel. Whatever changes, Loro reads again. */
+  async function addPhotos(input: HTMLInputElement) {
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (!files.length) return;
     setError("");
-    try {
-      setPhoto(await toDataUrl(await shrinkPhoto(file, 1280)));
-      setLook(null); setTrades([]); setDesign({}); setPreview({ url: "", busy: false, made: 0, error: "" });
-    } catch {
-      setError(t.generic);
+    const room = MAX_PHOTOS - photos.length;
+    if (room <= 0) return setError(t.photosFull(MAX_PHOTOS));
+    const added: string[] = [];
+    let bad = false;
+    for (const file of files.slice(0, room)) {
+      try {
+        // The main photo keeps more detail (the preview is made from it); the others are for reading.
+        const blob = await shrinkPhoto(file, photos.length + added.length === 0 ? 1280 : 1024);
+        if (!/^image\/(jpeg|png|webp)$/.test(blob.type)) { bad = true; continue; }
+        added.push(await toDataUrl(blob));
+      } catch {
+        bad = true;
+      }
     }
+    const next = [...photos, ...added];
+    if (next.reduce((n, x) => n + x.length, 0) > MAX_PHOTOS_CHARS) return setError(t.photosBig);
+    if (added.length) { setPhotos(next); setLook(null); if (!photos.length) setPreview(noPreview); }
+    if (bad) setError(t.photoBad);
+    else if (files.length > room) setError(t.photosFull(MAX_PHOTOS));
+  }
+  function removePhoto(i: number) {
+    setError("");
+    setPhotos(photos.filter((_, j) => j !== i));
+    setLook(null);
+    if (i === 0) setPreview(noPreview);
+  }
+  function makeMain(i: number) {
+    if (i === 0) return;
+    setPhotos([photos[i], ...photos.filter((_, j) => j !== i)]);
+    setPreview(noPreview);
   }
 
   async function readPhoto() {
     const fallback = (msg: string) => { setLook({ error: msg }); setSpace(hint as Space); };
     if (!ai) return fallback(t.aiOff);
     setBusy(true);
-    const r = await postJson<Reading>("/api/estimator/read", { photo, hint });
+    const r = await postJson<Reading>("/api/estimator/read", { photos, hint });
     setBusy(false);
-    if (!r.ok) return fallback(blockMessage(r.code, lang) ?? (r.code === "not_home" ? t.notHome : t.readFailed));
+    if (!r.ok) return fallback(blockMessage(r.code, lang) ?? (r.code === "not_home" ? t.notHome : r.code === "photos_too_big" ? t.photosBig : t.readFailed));
     setLook(r.data);
     setSpace(r.data.space);
-    let list: string[] = [];
+    // What he had already picked stays; a new reading only adds its suggestions.
+    let list: string[] = trades;
     for (const s of r.data.suggestions) if (s.priority !== "low") list = addTrade(s.trade, list);
     setTrades(list);
   }
+
+  // ---------- measurements ----------
+  const badRoom = (r: RoomInput) => [r.length, r.width, r.height].some((v) => v.trim() !== "" && parseFeet(v) === null);
+  const setRoom = (id: string, i: number, patch: Partial<RoomInput>) => {
+    setError("");
+    setMeas((all) => ({ ...all, [id]: (all[id]?.length ? all[id] : [NEW_ROOM]).map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+    if (preview.url) setPreview(noPreview);
+  };
 
   async function makePreview() {
     if (!space) return;
@@ -194,8 +260,9 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
     setPrefill({
       kind: "estimate",
       items: items.map(({ description, quantity, unitPriceCents, source, basis }) => ({ description, quantity, unitPriceCents, source, basis })),
-      notes: draftNotes(priced.map((p) => p.id), lang, prod.items ?? [], prod.notes),
-      ai: { model, promptVersion: "estimator@1" },
+      notes: draftNotes(priced.map((p) => p.id), lang, prod.items ?? [], prod.notes, measureNotes(Object.fromEntries(priced.map((p) => [p.id, measured[p.id] ?? []])), lang)),
+      jobAddress: address.replace(/\s+/g, " ").trim().slice(0, 300),
+      ai: { model, promptVersion: "estimator@2" },
     });
     window.scrollTo({ top: 0 });
   }
@@ -245,15 +312,25 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
   );
 
   function question(id: string, q: Question) {
-    const a = ans[id] ?? {};
+    const a = eff[id] ?? {};
     if (q.when && !q.when(a)) return null;
+    // What the tape already answered is shown as it is, not asked again.
+    const tape = a.measured ? measureUse(id) : null;
+    const fixed = (text: string) => (
+      <div className="est-q" key={q.id}>
+        <p className="field-title">{q.label[lang]}</p>
+        <p className="est-fixed" data-testid="est-fixed"><b>{text}</b> <span className="pill">{t.fromMeasure}</span></p>
+      </div>
+    );
     if (q.type === "number") {
+      if (q.id === "area" && tape === "area") return fixed(`${Number(a.area).toLocaleString("en-US")} ${q.unit[lang]}`);
+      if (q.id === "rooms" && tape === "walls") return fixed(`${a.rooms} ${q.unit[lang]} · ${t.measureTotal(totals(measured[id] ?? []).floor, Number(a.walls)).replace(/^[^:]+: /, "")}`);
       const v = Number(a[q.id]) || q.def;
       return (
         <div className="est-q" key={q.id}>
           <p className="field-title">{q.label[lang]}</p>
-          <div className="row"><input className="grow" type="range" min={q.min} max={q.max} step={q.step} value={v} aria-label={q.label[lang]} onChange={(e) => answer(id, q.id, Number(e.target.value))} />
-            <b>{v.toLocaleString("en-US")} {q.unit[lang]}</b></div>
+          <div className="row"><input className="grow" type="range" min={q.min} max={q.max} step={q.step} value={Math.max(q.min, v)} aria-label={q.label[lang]} onChange={(e) => answer(id, q.id, Number(e.target.value))} />
+            <Exact value={v} max={q.max} label={`${q.label[lang]} (${t.exactNumber})`} onChange={(n) => answer(id, q.id, n)} /><b>{q.unit[lang]}</b></div>
           {q.hint && <p className="muted small">{q.hint[lang]}</p>}
         </div>
       );
@@ -262,11 +339,19 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
       return (
         <div className="est-q" key={q.id}>
           <p className="field-title">{q.label[lang]}</p>
-          <div className="chips">{HOME.map((h) => chip(h.label[lang], home.size === h.v, () => setHome((x) => ({ ...x, size: h.v }))))}</div>
+          <div className="chips">{HOME.map((h) => chip(h.label[lang], home.size === h.v, () => setHome((x) => ({ ...x, size: h.v, sqft: undefined }))))}</div>
+          <label className="est-exact">
+            <span className="muted small">{t.exactHome}</span>
+            <input className="est-num wide" type="text" inputMode="numeric" placeholder="2350" value={home.sqft ? String(home.sqft) : ""} data-testid="est-home-sqft"
+              onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, "").slice(0, 5)); setHome((x) => (n > 0 ? { ...x, sqft: n, size: homeBand(n) } : { ...x, sqft: undefined })); }} />
+          </label>
           <p className="field-title" style={{ marginTop: 12 }}>{t.stories}</p>
           <div className="chips">{STORIES.map((s) => chip(s.label[lang], home.stories === s.v, () => setHome((x) => ({ ...x, stories: s.v }))))}</div>
         </div>
       );
+    }
+    if (q.type === "choice" && q.id === "size" && tape === "kitchen") {
+      return fixed(`${q.opts.find((o) => o.v === a.size)?.label[lang] ?? ""} · ${t.sqft(Number(a.sqft))}`);
     }
     const opts = q.opts.filter((o) => !o.when || o.when(a));
     if (q.type === "multi") {
@@ -293,6 +378,48 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
     );
   }
 
+  /** The tape's numbers for one project: each room or area as length × width, and the ceiling when walls matter. */
+  function measureCard(id: string) {
+    const use = measureUse(id);
+    if (!use) return null;
+    const list = meas[id]?.length ? meas[id] : [NEW_ROOM];
+    const sum = totals(measured[id] ?? []);
+    const walls = use === "walls";
+    const empty = !(meas[id] ?? []).some((r) => r.length || r.width);
+    const others = empty ? trades.filter((x) => x !== id && (measured[x] ?? []).length > 0) : [];
+    const wrong = (v: string) => (v.trim() !== "" && parseFeet(v) === null) || undefined;
+    return (
+      <div className="est-measure" data-testid="est-measure">
+        <div className="row"><h3 className="grow">{t.measure}</h3><span className="muted small">{t.measureOptional}</span></div>
+        <p className="muted small">{t.measureHint[use]} {t.feetHelp}</p>
+        {others.length > 0 && (
+          <div className="chips">{others.map((x) => (
+            <button type="button" className="chip" key={x} onClick={() => setMeas((all) => ({ ...all, [id]: (all[x] ?? []).map((r) => ({ ...r })) }))}>{t.copyFrom(TRADES[x].label[lang])}</button>
+          ))}</div>
+        )}
+        {list.map((r, i) => {
+          const ok = measuredRooms([r])[0];
+          return (
+            <div className={`est-room${walls ? " h" : ""}`} key={i} data-testid="est-room">
+              <label className="n"><span className="field-label">{t.roomName}</span><input value={r.name} maxLength={40} placeholder={t.roomNamePh} onChange={(e) => setRoom(id, i, { name: e.target.value })} /></label>
+              <label><span className="field-label">{t.length}</span><input inputMode="decimal" value={r.length} maxLength={14} placeholder={t.feetPh} aria-invalid={wrong(r.length)} onChange={(e) => setRoom(id, i, { length: e.target.value })} /></label>
+              <label><span className="field-label">{t.width}</span><input inputMode="decimal" value={r.width} maxLength={14} placeholder={t.feetPh} aria-invalid={wrong(r.width)} onChange={(e) => setRoom(id, i, { width: e.target.value })} /></label>
+              {walls && <label><span className="field-label">{t.height}</span><input inputMode="decimal" value={r.height} maxLength={14} placeholder="8" aria-invalid={wrong(r.height)} onChange={(e) => setRoom(id, i, { height: e.target.value })} /></label>}
+              <span className="est-sq">{ok ? t.sqft(Math.round(ok.length * ok.width)) : "—"}</span>
+              {(list.length > 1 || r.name || r.length || r.width || r.height) && (
+                <button type="button" className="est-x" aria-label={t.removeRoom(i + 1)} onClick={() => { setMeas((all) => ({ ...all, [id]: list.filter((_, j) => j !== i) })); if (preview.url) setPreview(noPreview); }}>×</button>
+              )}
+            </div>
+          );
+        })}
+        <div className="row">
+          {list.length < MAX_ROOMS && <button type="button" className="btn small" onClick={() => setMeas((all) => ({ ...all, [id]: [...list, NEW_ROOM] }))}>+ {t.addRoom}</button>}
+          {sum.rooms > 0 && <b className="est-mtotal" data-testid="est-measure-total">{t.measureTotal(sum.floor, walls ? sum.walls : 0)}</b>}
+        </div>
+      </div>
+    );
+  }
+
   const tradeButton = (id: string, reason?: string, priority?: string) => (
     <button key={id} type="button" className="est-trade" aria-pressed={trades.includes(id)} onClick={() => toggleTrade(id)} data-trade={id}>
       {priority && <span className={`est-pri ${priority}`}>{priority === "high" ? t.recommended : priority === "medium" ? t.worth : t.optional}</span>}
@@ -311,15 +438,20 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
         <div className="est-spaces">
           {spaceIds.map((s) => (
             <button key={s} type="button" className="est-trade" aria-pressed={hint === s} data-space={s}
-              onClick={() => { if (hint !== s) { setHint(s); setPhoto(""); setLook(null); setSpace(s); setTrades([]); setDesign({}); } }}>
+              onClick={() => { if (hint !== s) { setHint(s); setPhotos([]); setLook(null); setSpace(s); setTrades([]); setDesign({}); } }}>
               <span className="est-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d={ICONS[s]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span><b>{SPACES[s].label[lang]}</b>
             </button>
           ))}
           <button type="button" className="est-trade" aria-pressed={hint === "none"} data-space="none"
-            onClick={() => { if (hint !== "none") { setHint("none"); setPhoto(""); setLook(null); setSpace(""); setTrades([]); setDesign({}); } }}>
+            onClick={() => { if (hint !== "none") { setHint("none"); setPhotos([]); setLook(null); setSpace(""); setTrades([]); setDesign({}); } }}>
             <span className="est-ico" aria-hidden="true">📝</span><b>{t.noPhoto}</b><small className="muted">{t.noPhotoSub}</small>
           </button>
         </div>
+        <label className="field est-address">
+          <span className="field-title">{t.address}</span>
+          <input type="text" value={address} maxLength={300} autoComplete="street-address" placeholder={t.addressPh} data-testid="est-address" onChange={(e) => setAddress(e.target.value)} />
+          <span className="hint">{t.addressHint}</span>
+        </label>
         {!images && <p className="note warn small">{t.imagesOff}</p>}
       </>
     );
@@ -329,33 +461,68 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
       <>
         <h2>{t.photoTitle(what)}</h2>
         <p className="muted">{hint === "exterior" ? t.photoTipOut : t.photoTipIn}</p>
-        {photo ? <div className="est-photo"><img src={photo} alt="" /></div> : null}
-        <label className={photo ? "btn" : "est-drop"}>
-          {!photo && <span className="est-ico" aria-hidden="true">📷</span>}
-          <b>{photo ? t.otherPhoto : t.takePhoto}</b>
-          {!photo && <small className="muted">{t.photoPrivate}</small>}
-          <input type="file" accept="image/*" capture="environment" className="sr" data-testid="est-file" onChange={(e) => choosePhoto(e.target.files?.[0])} />
-        </label>
-        {busy && <p className="note">{t.reading}</p>}
+        {photos.length > 0 && (
+          <>
+            <div className="est-photo"><img src={photo} alt="" /></div>
+            <ul className="est-thumbs" data-testid="est-thumbs">
+              {photos.map((p, i) => (
+                <li key={p.slice(-40) + i}>
+                  <button type="button" className="est-thumb" aria-pressed={i === 0} aria-label={t.makeMain(i + 1)} onClick={() => makeMain(i)}><img src={p} alt="" /></button>
+                  {i === 0 && photos.length > 1 && <span className="est-tag">{t.mainPhoto}</span>}
+                  <button type="button" className="est-x" aria-label={t.removePhoto(i + 1)} data-testid="est-remove" onClick={() => removePhoto(i)}>×</button>
+                </li>
+              ))}
+            </ul>
+            <p className="muted small" data-testid="est-count">{t.photoCount(photos.length, MAX_PHOTOS)}{photos.length > 1 ? ` · ${t.mainHint}` : ""}</p>
+          </>
+        )}
+        {photos.length < MAX_PHOTOS && (
+          <div className={photos.length ? "row est-add" : "est-drop"}>
+            {!photos.length && <span className="est-ico" aria-hidden="true">📷</span>}
+            <div className="row">
+              <label className={`btn${photos.length ? "" : " primary"}`}>
+                {photos.length ? t.addPhoto : t.takePhoto}
+                <input type="file" accept="image/*" capture="environment" className="sr" data-testid="est-camera" onChange={(e) => addPhotos(e.currentTarget)} />
+              </label>
+              <label className="btn">
+                {t.uploadPhotos}
+                <input type="file" accept="image/*" multiple className="sr" data-testid="est-file" onChange={(e) => addPhotos(e.currentTarget)} />
+              </label>
+            </div>
+            {!photos.length && <small className="muted">{t.photoPrivate}</small>}
+          </div>
+        )}
+        {busy && <p className="note">{t.reading(photos.length)}</p>}
       </>
     );
   } else if (key === "look") {
     const L = look && "summary" in look ? look : null;
+    const seen = L && L.recognized !== false;
     const sp = space ? SPACES[space] : null;
     const sugg = L?.suggestions ?? [];
     const rest = tradeIds.filter((x) => !sugg.some((s) => s.trade === x));
     const near = rest.filter((x) => sp?.trades.includes(x)), other = rest.filter((x) => !sp?.trades.includes(x));
     body = (
       <div className="est-look">
-        <div className="est-photo"><img src={photo} alt="" /></div>
         <div>
-          {L ? (
+          <div className="est-photo"><img src={photo} alt="" /></div>
+          {photos.length > 1 && <ul className="est-thumbs still">{photos.slice(1).map((p, i) => <li key={p.slice(-40) + i}><img src={p} alt="" /></li>)}</ul>}
+        </div>
+        <div>
+          {L && seen ? (
             <div data-testid="est-reading">
               <span className="pill">✦ {t.sees}</span>
               <p>{L.summary}</p>
               {L.observations.length > 0 && <ul className="muted">{L.observations.map((o) => <li key={o}>{o}</li>)}</ul>}
             </div>
+          ) : L ? (
+            <div className="note warn" data-testid="est-unseen">
+              <p style={{ margin: 0 }}><b>{t.notSeen((sp?.label[lang] ?? "").toLowerCase(), photos.length)}</b> {L.summary}</p>
+              <p style={{ margin: "6px 0 0" }}>{t.notSeenNext}</p>
+            </div>
           ) : look && "error" in look ? <p className="note warn">{look.error}</p> : null}
+          {L && (L.tips?.length ?? 0) > 0 && <p className="muted small" data-testid="est-tips">{t.betterPhoto}: {L.tips!.join(" ")}</p>}
+          {look && !seen && <p><button type="button" className="btn small" data-testid="est-change-photos" onClick={() => { setError(""); setStep(steps.indexOf("photo")); }}>{t.changePhotos}</button></p>}
           <h2>{sp ? sp.ask[lang] : t.whichProjects}</h2>
           <p className="muted small">{t.pickAll}</p>
           {sugg.length > 0 && <p><button type="button" className="btn primary" onClick={() => setTrades(sugg.reduce((acc, s) => addTrade(s.trade, acc), trades))}>{t.yesAll}</button></p>}
@@ -377,6 +544,7 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
     body = (
       <>
         <h2>{TRADES[id].label[lang]}</h2>
+        {measureCard(id)}
         {TRADES[id].q.map((q) => question(id, q))}
       </>
     );
@@ -419,6 +587,7 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
     body = (
       <>
         <h2>{t.result}</h2>
+        {address.trim() && <p className="muted" data-testid="est-where">{t.address}: {address.trim()}</p>}
         <p className="est-total" data-testid="est-total">{rangeText(total, lang)}</p>
         <p className="muted small">{t.typical}</p>
         <div className="tiles est-facts">
@@ -431,6 +600,7 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
             <div key={p.id} className="est-break">
               <div className="row"><b className="grow">{TRADES[p.id].label[lang]}</b><b>{rangeText(p.total, lang)}</b></div>
               <ul className="muted small">{p.lines.map((x, i) => <li key={i} className="row"><span className="grow">{x.label[lang]}{x.note ? ` (${x.note[lang]})` : ""}</span><span>{rangeText(x.range, lang)}</span></li>)}</ul>
+              {(measured[p.id] ?? []).length > 0 && <p className="muted small">{t.measure}: {measured[p.id].map((r) => roomText(r, lang, measureUse(p.id) === "walls")).join("; ")}</p>}
               <p className="muted small">{t.time}: {weeksText(TRADES[p.id].weeks, lang)}</p>
             </div>
           ))}
@@ -450,7 +620,7 @@ export function Estimator({ lang, defaults, ai, images, cloudVoice, model }: { l
       <div className="row est-nav">
         {step > 0 && <button type="button" className="btn ghost" onClick={() => go(-1)} disabled={busy} aria-busy={busy || undefined}>← {t.back}</button>}
         <span className="grow" />
-        {key !== "result" && <button type="button" className="btn secondary" onClick={() => go(1)} disabled={busy} aria-busy={busy || undefined} data-testid="est-next">{busy ? t.reading : `${key === "photo" ? t.readPhoto : t.next} →`}</button>}
+        {key !== "result" && <button type="button" className="btn secondary" onClick={() => go(1)} disabled={busy} aria-busy={busy || undefined} data-testid="est-next">{busy ? t.reading(photos.length) : `${key === "photo" ? t.readPhoto(photos.length) : t.next} →`}</button>}
       </div>
     </section>
   );

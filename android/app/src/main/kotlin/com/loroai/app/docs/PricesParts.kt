@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -349,5 +350,51 @@ internal fun StarterRow(starter: PriceStarter, lang: Lang, price: String, onPric
       if (problem != null) LoroText(problem, TypeStyle.Caption, Palette.bad)
     }
     PriceBox(price, onPrice, label = "${starter.description}, ${starter.unit.per(lang)}", bad = problem != null)
+  }
+}
+
+/**
+ * Loro's guide under a row: what is typical, the amounts to tap, and a word when the price in the
+ * box is far from it. It only guides: nothing is filled in until he taps an amount.
+ *
+ * @param range the range as this screen reads it ("$2.50–$4.50 por pie² en MD").
+ * @param detail what follows the bold line: the note, and his own number when it is worth saying.
+ * @param none what to say when Loro has no guide for the job.
+ * @param priceCents the price in the box now; null when empty or not an amount.
+ * @param caution the "it's a guide, not a quote" line, when this row carries its own.
+ */
+@Composable
+internal fun GuideBlock(
+  view: GuideView,
+  lang: Lang,
+  range: (PriceGuide) -> String,
+  detail: (GuideView.Ok) -> String,
+  none: String,
+  priceCents: Int?,
+  onUse: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  caution: String? = null,
+) {
+  val w = Words(lang)
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+    when (view) {
+      is GuideView.Busy -> LoroText(GuideLogic.busy(w), TypeStyle.Caption, Palette.muted)
+      is GuideView.None -> LoroText(none, TypeStyle.Caption, Palette.muted)
+      is GuideView.Bad -> LoroText(view.text, TypeStyle.Caption, Palette.bad)
+      is GuideView.Ok -> {
+        LoroText(GuideLogic.lead(range(view.guide), w), TypeStyle.Support, Palette.ink, weight = FontWeight.SemiBold)
+        val more = detail(view)
+        if (more.isNotEmpty()) LoroText(more, TypeStyle.Caption, Palette.muted)
+        Flow(modifier = Modifier.fillMaxWidth(), spacing = Space.xs, lineSpacing = 0.dp) {
+          for (c in GuideLogic.amounts(view.guide)) {
+            val spoken = GuideLogic.useLabel(c, lang)
+            Chip(GuideLogic.money(c, lang), onClick = { onUse(c) }, modifier = Modifier.semantics { contentDescription = spoken }, on = priceCents == c)
+          }
+        }
+        val warn = if (priceCents == null) "" else GuideLogic.warning(priceCents, view.guide, w)
+        if (warn.isNotEmpty()) LoroText(warn, TypeStyle.Caption, Palette.warn)
+        if (caution != null) LoroText(caution, TypeStyle.Caption, Palette.muted)
+      }
+    }
   }
 }

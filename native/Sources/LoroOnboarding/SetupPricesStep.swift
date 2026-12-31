@@ -29,10 +29,21 @@ struct SetupPricesStep: View {
       if !listed.isEmpty {
         VStack(alignment: .leading, spacing: Space.xs) {
           AsideHeading(w("Trabajos comunes", "Common jobs"), hint: w("Pon solo el precio de los que hagas.", "Just add the price for the ones you do."))
+          guideButton
           VStack(spacing: 0) {
             ForEach(Array(listed.enumerated()), id: \.element.id) { index, line in
               if index > 0 { Rectangle().fill(Palette.line.opacity(0.7)).frame(height: 1).padding(.leading, Space.md) }
-              SetupPriceRow(line: binding(line.id), lang: lang) { prices.remove(line.id) }
+              VStack(alignment: .leading, spacing: 0) {
+                SetupPriceRow(line: binding(line.id), lang: lang) { prices.remove(line.id) }
+                // Loro's guide for this job and this unit. An amount tapped here goes in the box.
+                if let guide = prices.guide(for: line) {
+                  PriceGuideCell(guide: guide, unit: line.unit, state: prices.guideState, cents: SetupPrices.cents(line.price), lang: lang) {
+                    prices.useGuide($0, line: line.id)
+                  }
+                  .padding(.horizontal, Space.md)
+                  .padding(.bottom, Space.sm)
+                }
+              }
             }
           }
           .background(shape.fill(Palette.surface))
@@ -42,8 +53,10 @@ struct SetupPricesStep: View {
         .transition(.rise)
       }
       tell(w)
+      // Without the common jobs (they didn't load), the guide is offered for what he adds by hand.
+      if listed.isEmpty { guideButton }
       ForEach(typed) { line in
-        SetupPriceEditor(line: binding(line.id), lang: lang) { prices.remove(line.id) }
+        SetupPriceEditor(line: binding(line.id), lang: lang, guide: prices.guide(for: line), state: prices.guideState, use: { prices.useGuide($0, line: line.id) }) { prices.remove(line.id) }
           .transition(.rise)
       }
       Button {
@@ -53,7 +66,16 @@ struct SetupPricesStep: View {
         Label(w("Agregar un precio", "Add a price"), systemImage: "plus")
       }
       .buttonStyle(.loro(.quiet, size: .regular))
+      if prices.showsGuideCaution {
+        // Once any guide is on screen: what it is, and that the price is his.
+        Text(GuideLogic.caution(lang))
+          .loroText(.caption, color: Palette.muted).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .transition(.opacity)
+      }
     }
+    .motion(Motion.quick, value: prices.guides)
+    .motion(Motion.quick, value: prices.guideError)
     .motion(Motion.move, value: prices.lines.map(\.id))
     .motion(Motion.quick, value: prices.load)
     .motion(Motion.quick, value: prices.readError)
@@ -61,6 +83,23 @@ struct SetupPricesStep: View {
   }
 
   private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.lg, style: .continuous) }
+
+  /// "Guía de precios de Loro": shown once a line has a job name; it rests when every line with a
+  /// name has its guide. Why it didn't come, when it didn't, right under it.
+  @ViewBuilder private var guideButton: some View {
+    if prices.offersGuide {
+      VStack(alignment: .leading, spacing: Space.xs) {
+        GuideAskButton(GuideLogic.button(lang), busy: prices.guideBusy) {
+          Task { await prices.askGuide(lang: lang) }
+        }
+        .disabled(!prices.canAskGuide)
+        .opacity(prices.canAskGuide || prices.guideBusy ? 1 : 0.45)
+        // A full finger tall, taking a text line's room.
+        .padding(.vertical, -Space.xs)
+        if let e = prices.guideError { ErrorNote(e).transition(.rise) }
+      }
+    }
+  }
 
   /// "Dile a Loro tus precios": type or dictate (the keyboard's own microphone), then Leer.
   private func tell(_ w: Words) -> some View {
@@ -161,6 +200,10 @@ struct SetupPriceRow: View {
 struct SetupPriceEditor: View {
   @Binding var line: SetupPriceLine
   let lang: Lang
+  /// Loro's guide for this job and unit, when it was asked for.
+  var guide: PriceGuideView?
+  var state = ""
+  var use: (Int) -> Void = { _ in }
   let remove: () -> Void
 
   var body: some View {
@@ -178,6 +221,9 @@ struct SetupPriceEditor: View {
               Chip(unit.name(lang), on: line.unit == unit) { line.unit = unit }
             }
           }
+        }
+        if let guide {
+          PriceGuideCell(guide: guide, unit: line.unit, state: state, cents: SetupPrices.cents(line.price), lang: lang, use: use)
         }
         LoroButton(w("Quitar", "Remove"), kind: .danger, size: .compact, fill: false, action: remove)
       }

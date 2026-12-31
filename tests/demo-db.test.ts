@@ -36,7 +36,12 @@ suite("demo copies", () => {
       expect(docs.filter((d) => d.kind === "invoice" && d.status === "paid").length).toBe(3); // two jobs + the project deposit
       expect(docs.filter((d) => d.kind === "invoice" && d.status === "sent").length).toBe(2);
       expect(docs.filter((d) => d.kind === "estimate").length).toBe(2);
-      const [p] = await db`select id from projects where account_id = ${accountId}`;
+      // Some of the sample jobs say where the work is, so the demo shows the job address: three
+      // documents typed with one, the remodel, and the deposit invoice the remodel made.
+      const [p] = await db`select id, address from projects where account_id = ${accountId}`;
+      expect(p.address).toBe("1420 Maple Avenue, Silver Spring, MD 20910");
+      const placed = await db`select job_address from documents where account_id = ${accountId} and job_address <> '' order by job_address`;
+      expect(placed.map((d) => d.job_address)).toEqual(["1420 Maple Avenue, Silver Spring, MD 20910", "2305 Elm Street, Hyattsville, MD 20782", "67 Birch Court, Bethesda, MD 20814", "812 Cedar Lane, Rockville, MD 20850"]);
       const cos = await db`select status from change_orders where project_id = ${p.id} order by created_at`;
       expect(cos.map((c) => c.status)).toEqual(["approved", "sent"]);
       const [costs] = await db`select count(*)::int as n from project_costs where project_id = ${p.id}`;

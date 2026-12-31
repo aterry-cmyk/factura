@@ -1,6 +1,6 @@
 import type { DocKind, Lang } from "@/lib/types";
 
-export const REVISE_PROMPT_VERSION = "revise@1";
+export const REVISE_PROMPT_VERSION = "revise@2";
 
 /** One line of the draft as it stands, with the price in dollars. */
 export interface CurrentLine {
@@ -30,6 +30,7 @@ export function reviseSystemPrompt(lang: Lang, kind: DocKind): string {
     "- A price stays exactly as it is unless he says a new amount for it. unit_price is dollars. For a line whose price didn't change use price_source \"kept\". For a price he just said use \"said\" with exactly his number. If he adds a new line and says its price, \"said\"; if he adds a line without saying a price, use price_source \"missing\" with unit_price 0: never make one up.",
     "- quantity stays unless he says a different one.",
     "- customer_name stays unless he says it is for someone else. notes stay unless he asks to add, change or remove a note.",
+    "- job_address is where the work is done. It comes back exactly as it is unless he gives the address of the job now (\"la dirección es…\", \"change the address to…\"): then write it with the words and numbers he used, never completed with a city, state or zip code he didn't say. Empty only if it was empty, or if he asks to take the address off.",
     "- To remove a line, leave it out. The draft always keeps at least one line.",
     `- summary: one short, natural sentence in ${language} telling him what you changed, the way you'd say it in a chat (\"La dejé más corta.\", \"Listo, la pintura quedó en $500.\"). No greeting, no list.`,
     `- If what he asks can't be done on this draft (turn it into the other kind of document, change its number or date, change the tax, send it, something that isn't about the draft at all), call cannot_revise with a short, natural sentence in ${language} saying so.`,
@@ -41,12 +42,13 @@ export function reviseSystemPrompt(lang: Lang, kind: DocKind): string {
 
 const clean = (s: string) => s.replace(/[<>]/g, "");
 
-export function reviseUserMessage(o: { customerName: string; lines: CurrentLine[]; notes: string; saidBefore: string; change: string }): string {
+export function reviseUserMessage(o: { customerName: string; lines: CurrentLine[]; notes: string; jobAddress?: string; saidBefore: string; change: string }): string {
   return [
     "<draft>",
     `customer_name: ${clean(o.customerName)}`,
     ...o.lines.map((l, i) => `line ${i + 1}: description=${JSON.stringify(clean(l.description))} detail=${JSON.stringify(clean(l.detail))} quantity=${l.quantity} unit_price=${l.unitPrice}`),
     `notes: ${JSON.stringify(clean(o.notes))}`,
+    `job_address: ${JSON.stringify(clean(o.jobAddress ?? ""))}`,
     "</draft>",
     "",
     "<said_before>",
@@ -83,9 +85,10 @@ export const REVISION_TOOL = {
         },
       },
       notes: { type: "string" },
+      job_address: { type: "string", description: "Where the work is done: unchanged unless he gave the job's address now." },
       summary: { type: "string", description: "One short sentence telling him what changed." },
     },
-    required: ["customer_name", "items", "notes", "summary"],
+    required: ["customer_name", "items", "notes", "job_address", "summary"],
   },
 };
 

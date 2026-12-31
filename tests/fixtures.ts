@@ -25,6 +25,7 @@ export const sampleDoc = (over: Partial<Doc> = {}): Doc => ({
   lateFee: { type: "flat", amountCents: 2500, graceDays: 5 },
   paymentMethods: { zelle: { enabled: true, handle: "301-555-0199" }, check: { enabled: true, payableTo: "Pintura Hernández LLC" } },
   notes: "Garantía de 1 año. ¡Gracias! 🎨",
+  jobAddress: "",
   publicToken: "abcdefghijklmnopqrstuvwx",
   sentAt: null,
   paidAt: null,

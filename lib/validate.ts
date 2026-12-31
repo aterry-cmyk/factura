@@ -18,6 +18,21 @@ const num = (v: unknown): number => (typeof v === "number" ? v : typeof v === "s
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
+/** How long a job address can be (the database checks the same). */
+export const MAX_ADDRESS_CHARS = 300;
+
+/**
+ * An address as one clean line: control characters and line breaks become spaces, runs of spaces
+ * collapse, the ends are trimmed, and it is cut at 300 characters. Anything that isn't text is "".
+ */
+export function cleanAddress(v: unknown): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ADDRESS_CHARS).trim();
+}
+
+/** The address on Google Maps, for the owner's own pages (never printed or emailed). */
+export const mapsUrl = (address: string): string => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** US numbers only for now: 10 digits, or 11 starting with 1. Returns +1XXXXXXXXXX, "" for empty, null if invalid. */
@@ -152,6 +167,11 @@ export interface DraftInput {
   lateFee: LateFee;
   paymentMethods: PaymentMethods;
   notes: string;
+  /**
+   * Where the work is done. Left out (undefined) when the request didn't carry the key: a new
+   * document then has none, and an edit keeps the one the document already has. "" clears it.
+   */
+  jobAddress?: string;
   transcript: string;
 }
 
@@ -193,6 +213,8 @@ export function validateDraft(raw: unknown): Result<DraftInput> {
       lateFee,
       paymentMethods,
       notes: str(r.notes, 1000),
+      // Older app builds send the whole document without this key; that must not wipe an address.
+      ...(typeof r.jobAddress === "string" ? { jobAddress: cleanAddress(r.jobAddress) } : {}),
       transcript: str(r.transcript, 5000),
     },
   };

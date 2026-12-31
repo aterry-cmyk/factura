@@ -156,6 +156,7 @@ class LoroApi(
   @Serializable private data class PricesBody(val items: List<PriceDraft>)
   @Serializable private data class PricesReply(val items: List<PriceItem> = emptyList())
   @Serializable private data class DraftsReply(val items: List<PriceDraft> = emptyList())
+  @Serializable private data class GuideBody(val items: List<GuideAsk>)
   @Serializable private data class ParseBody(val transcript: String, val answers: List<Answer>? = null)
   @Serializable private data class TurnBody(val said: String, val transcript: String, val log: List<SpokenTurn>)
   @Serializable private data class StatusBody(val status: DocStatus, val via: String? = null)
@@ -312,6 +313,9 @@ class LoroApi(
 
   override suspend fun readMyPrices(text: String): List<PriceDraft> =
     read(DraftsReply.serializer(), raw("POST", "api/my-prices/parse", body = json(buildJsonObject { put("text", text.take(2000)) }))).items
+
+  override suspend fun priceGuide(items: List<GuideAsk>): GuideAnswer =
+    read(GuideAnswer.serializer(), raw("POST", "api/prices/guide", body = json(GuideBody.serializer(), GuideBody(items))))
 
   // MARK: Support
 

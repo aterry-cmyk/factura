@@ -3,22 +3,26 @@ import { SPACES, spaceIds } from "@/lib/estimator/catalog";
 import { tradeIds } from "@/lib/estimator/pricebook";
 import type { Lang } from "@/lib/types";
 
-export const SPACE_PROMPT_VERSION = "estimator-space@1";
+export const SPACE_PROMPT_VERSION = "estimator-space@2";
 export const PRODUCTS_PROMPT_VERSION = "estimator-products@1";
 
 const langName = (lang: Lang) => (lang === "es" ? "Spanish" : "English");
 
 export const SPACE_TOOL: Anthropic.Tool = {
   name: "record_space",
-  description: "Record what the photo shows and which remodeling projects could make sense.",
+  description: "Record what the photos show and which remodeling projects could make sense.",
   input_schema: {
     type: "object",
     properties: {
-      is_home: { type: "boolean", description: "true when the photo shows part of a home, inside or outside." },
-      space: { type: "string", enum: spaceIds, description: "Which space the photo shows." },
-      summary: { type: "string", description: "One friendly sentence about the space, at most 25 words." },
+      is_home: {
+        type: "boolean",
+        description:
+          "true whenever any photo shows a room, a building or part of one. false ONLY when no photo shows any of that at all (only a person, a pet, a car, food, a document, open landscape).",
+      },
+      space: { type: "string", enum: spaceIds, description: "Which space the photos show." },
+      summary: { type: "string", description: "One friendly sentence about the space, at most 25 words. When is_home is false: one plain sentence saying what the photos show instead." },
       condition: { type: "string", enum: ["good", "fair", "worn"] },
-      observations: { type: "array", maxItems: 4, items: { type: "string" }, description: "Up to 4 short things you can see that matter for a remodel, at most 15 words each." },
+      observations: { type: "array", maxItems: 6, items: { type: "string" }, description: "Short things you can see that matter for a remodel, at most 15 words each. Up to 4 for one photo, up to 6 for several." },
       suggestions: {
         type: "array",
         maxItems: 4,
@@ -32,23 +36,36 @@ export const SPACE_TOOL: Anthropic.Tool = {
           required: ["trade", "reason", "priority"],
         },
       },
+      photo_tips: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string" },
+        description: "Only when a photo is hard to read (too dark, blurry, too close, cut off, taken of a screen): one short tip each for a better photo, at most 14 words. Empty when the photos are fine.",
+      },
     },
-    required: ["is_home", "space", "summary", "condition", "observations", "suggestions"],
+    required: ["is_home", "space", "summary", "condition", "observations", "suggestions", "photo_tips"],
   },
 };
 
-export function spaceSystemPrompt(lang: Lang, hint: string): string {
+export function spaceSystemPrompt(lang: Lang, hint: string, photos = 1): string {
   const lists = spaceIds.map((s) => `- ${s}: ${SPACES[s].trades.join(", ")}`).join("\n");
   return [
-    "You help a remodeling contractor estimate a job from one photo of a customer's home. Answer only with the record_space tool.",
+    photos > 1
+      ? `You help a remodeling contractor estimate a job from ${photos} photos of the same job at a customer's home. Answer only with the record_space tool.`
+      : "You help a remodeling contractor estimate a job from one photo of a customer's home. Answer only with the record_space tool.",
     "Say briefly and honestly what you see and which projects could make sense.",
     "Rules:",
     "- Only describe what is visible. Never guess hidden damage, and never mention prices, costs or brands.",
+    photos > 1 ? "- Use every photo: put together what each one shows (a wide shot, a close-up, another corner) into one reading of the job. Something visible in only one photo still counts." : "",
     "- Suggest only projects allowed for that space:",
     lists,
-    "- If the photo isn't part of a home (a person, a car, a document, a view), set is_home to false.",
-    hint ? `- The contractor says this is: ${hint}.` : "",
-    `- Write summary, observations and reasons in ${langName(lang)}.`,
+    "- A photo of a room counts as a home however it was taken: empty, dark, cluttered, mid-demolition or under construction, a close-up of cabinets, a wall, a floor or a fixture, a showroom or a listing picture, a printed picture, or a photo taken of a screen. Read all of those normally; never refuse them.",
+    "- Set is_home to false only when no photo shows any room or building at all (only a person, a pet, a car, food, a document, open landscape). Then say in summary what the photos show instead, and leave suggestions empty.",
+    hint
+      ? `- The contractor says this is: ${hint}. Trust him about which space it is unless the photos plainly show a different one; a tight or unusual shot of it is still that space.`
+      : "",
+    "- photo_tips: only when a photo is hard to read, say how to take a better one (more light, step back to a corner, hold still). Leave it empty otherwise.",
+    `- Write summary, observations, reasons and photo_tips in ${langName(lang)}.`,
   ].filter(Boolean).join("\n");
 }
 

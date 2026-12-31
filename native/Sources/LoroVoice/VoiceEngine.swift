@@ -46,8 +46,8 @@ public final class VoiceEngine: NSObject {
   /// The two-note sound when the microphone opens and closes.
   public var cues = true
 
-  /// After the last word, how long before the turn is over; and how long to wait for a first word.
-  public var pauseAfterWords: Double = 1.6
+  /// How long to wait for a first word. After the last word, the wait follows what was heard so
+  /// far (`VoicePause.after`): longer while the thought looks unfinished.
   public var waitForFirstWord: Double = 9
 
   public init(service: LoroService, lang: Lang) {
@@ -138,7 +138,7 @@ public final class VoiceEngine: NSObject {
     guard listening else { return }
     if let text, text != heard {
       heard = text
-      arm(pauseAfterWords)
+      arm(VoicePause.after(text, lang: lang))
     }
     if final || failed { finish() }
   }

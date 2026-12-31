@@ -91,6 +91,7 @@ export async function pageContext(acct: string, settings: Settings, path: string
       ...head,
       `Page: project "${clean(project.name)}" (${project.status}) for ${clean(project.customer.name)}${project.customer.phone ? `, phone ${clean(project.customer.phone)}` : ""}${project.customer.email ? `, email ${clean(project.customer.email)}` : ""}.`,
       project.description ? `Description: ${clean(project.description)}` : "",
+      project.address ? `Job address (where the work is done): ${clean(project.address)}. "Cambiar" under the project's name changes it.` : `No job address on this project yet ("Agregar la dirección del trabajo" under its name adds one).`,
       est ? `Estimate ${est.number}: ${m(est.totalCents)}, status ${est.status}.` : "No estimate yet (Proposal tab).",
       `Money: contract ${m(money.total)} (initial ${m(money.initial)}, approved changes ${money.changes >= 0 ? "+" : "-"}${m(Math.abs(money.changes))}), received ${m(money.paid)}, invoiced unpaid ${m(money.invoiced)}, not yet invoiced ${m(money.remaining)}.`,
       `Progress: ${percentDone(milestones, items)}% of steps done.${project.startsOn ? ` Starts ${project.startsOn}.` : " No dates on the timeline yet."}`,
@@ -119,6 +120,7 @@ export async function pageContext(acct: string, settings: Settings, path: string
       `Page: ${doc.kind} ${doc.number} for ${clean(doc.customer.name)}, status ${doc.status}, issued ${doc.issueDate}, due ${doc.dueDate}.`,
       `Total ${m(doc.totalCents)} (subtotal ${m(doc.subtotalCents)}, tax ${m(doc.taxCents)}).${doc.paidAt ? ` Paid ${doc.paidAt.slice(0, 10)}${doc.paidVia === "online" ? ` online${doc.payMethod ? ` by ${doc.payMethod}` : ""}` : ""}.` : ""}${doc.acceptedAt ? ` Accepted ${doc.acceptedAt.slice(0, 10)} by ${clean(doc.acceptedBy)}.` : ""}`,
       doc.sentAt ? `Sent ${doc.sentAt.slice(0, 10)}; messages Loro or the owner sent the client about it since: ${doc.reminderCount}.` : "Not sent yet.",
+      doc.jobAddress ? `Job address (where the work is done), printed on it: ${clean(doc.jobAddress)}.` : `No job address on it${doc.status === "draft" || doc.status === "sent" ? ' ("Agregar la dirección del trabajo" on this page opens Editar, where it is typed)' : ""}.`,
       `Client's contact on this document: phone ${doc.customer.phone || "(none)"}, email ${doc.customer.email || "(none)"}. With neither, pressing a send button asks for one.`,
       doc.scheduledSendAt ? `Scheduled to be sent at ${doc.scheduledSendAt} (UTC) by ${doc.scheduledChannel}; "Cambiar" or "Cancelar" on this page.` : "",
       doc.status === "draft" || doc.status === "sent"

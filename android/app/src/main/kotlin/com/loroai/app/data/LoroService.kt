@@ -103,6 +103,11 @@ interface LoroService {
   suspend fun deleteMyPrice(id: String): Unit = throw ApiError("setup", 501)
   /** Turns what he said or typed ("cobro 3 el pie de pintura, 65 la hora") into lines. Saves nothing. */
   suspend fun readMyPrices(text: String): List<PriceDraft> = throw ApiError("setup", 501)
+  /**
+   * Loro's guide for 1 to 12 jobs: what is typical for each, and his own number when he has one.
+   * Counts as one request to the assistant. A server without it answers 404.
+   */
+  suspend fun priceGuide(items: List<GuideAsk>): GuideAnswer = throw ApiError("setup", 501)
 
   // Support: messages to the Loro team. A server without it answers 404 or 501.
   /** His own messages, newest first (at most 30). */

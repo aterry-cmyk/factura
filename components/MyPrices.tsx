@@ -5,6 +5,7 @@ import { errorText } from "@/lib/error-text";
 import { MAX_LINES_PER_REQUEST, PRICE_UNITS, priceKey, unitLabel, type PriceItem, type PriceLine, type PriceStarter, type PriceUnit } from "@/lib/my-prices";
 import { formatMoney, parseMoney } from "@/lib/money";
 import { aiSetupMessage, blockMessage } from "@/lib/plans";
+import { guideMid, guideRange, guideWarning, ownPriceText, type Guide, type OwnPrice } from "@/lib/price-guide";
 import type { Lang } from "@/lib/types";
 import { isTrade, tradeList, tradeName } from "@/lib/waitlist";
 
@@ -22,6 +23,12 @@ interface Row {
   /** Loro read it from his words: shown first, marked, until he saves it. */
   heard?: boolean;
 }
+
+/** Loro's guide for one line: asked for, none to give, or the range (for the job and unit it was asked about). */
+type GuideView = { at: "busy" } | { at: "none"; of: string } | { at: "ok"; of: string; guide: Guide; yours: OwnPrice | null };
+const guideKey = (r: Pick<Row, "description" | "unit">): string => `${r.description.trim().toLowerCase()}|${r.unit}`;
+/** How many lines one question to Loro carries. */
+const GUIDES_AT_ONCE = 12;
 
 /** Where Loro's lines wait to be checked; never a trade. */
 const HEARD = "~heard";
@@ -82,6 +89,9 @@ export function MyPrices(props: {
   const [tellNote, setTellNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const fetched = useRef(false);
+  const [guides, setGuides] = useState<Record<string, GuideView>>({});
+  const [guideState, setGuideState] = useState("");
+  const [guideNote, setGuideNote] = useState("");
 
   useEffect(() => {
     if (props.items !== undefined || fetched.current) return;
@@ -163,6 +173,30 @@ export function MyPrices(props: {
     }
     setNote({ kind: "ok", text: send.length === 1 ? L(lang, "Guardado: 1 precio.", "Saved: 1 price.") : L(lang, `Guardados: ${send.length} precios.`, `Saved: ${send.length} prices.`) });
     return true;
+  }
+
+  /**
+   * "¿Cuánto cobrar?": Loro's typical range for these lines, up to twelve in one question. It only
+   * guides: nothing is filled in or saved until he types a price or taps one of the amounts.
+   */
+  async function askGuide(want: Row[]) {
+    const ask = want.filter((r) => r.description.trim().length >= 3 && guides[r.key]?.at !== "busy").slice(0, GUIDES_AT_ONCE);
+    if (!ask.length) return;
+    setGuideNote("");
+    setGuides((g) => ({ ...g, ...Object.fromEntries(ask.map((r) => [r.key, { at: "busy" } as GuideView])) }));
+    const res = await fetch("/api/prices/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: ask.map((r) => ({ description: r.description.trim(), unit: r.unit })) }) }).catch(() => null);
+    const json = res ? ((await res.json().catch(() => ({}))) as { guides?: (Guide | null)[]; yours?: (OwnPrice | null)[]; state?: string; error?: string }) : {};
+    if (!res?.ok || !json.guides) {
+      setGuides((g) => Object.fromEntries(Object.entries(g).filter(([k]) => !ask.some((r) => r.key === k))));
+      return setGuideNote((res?.status === 402 ? blockMessage(json.error, lang) : aiSetupMessage(json.error, lang))
+        ?? L(lang, "Loro no pudo dar la guía esta vez. Intenta otra vez.", "Loro couldn't give the guide this time. Try again."));
+    }
+    setGuideState(json.state ?? "");
+    const found = json.guides, yours = json.yours ?? [];
+    setGuides((g) => ({
+      ...g,
+      ...Object.fromEntries(ask.map((r, i): [string, GuideView] => [r.key, found[i] ? { at: "ok", of: guideKey(r), guide: found[i]!, yours: yours[i] ?? null } : { at: "none", of: guideKey(r) }])),
+    }));
   }
 
   /** "Leer": Loro reads the prices in his words into lines, which wait unsaved for him to check. */
@@ -252,9 +286,24 @@ export function MyPrices(props: {
         {loading && <p className="muted" style={{ margin: 0 }}>{L(lang, "Cargando tus precios…", "Loading your prices…")}</p>}
         {groups.map((g) => (
           <div key={g.id} className="mp-group" data-testid="price-group" data-group={g.id === HEARD ? "heard" : g.id || "general"}>
-            <h3>{groupName(g.id)}</h3>
+            <div className="mp-head">
+              <h3>{groupName(g.id)}</h3>
+              {aiReady && g.rows.some((r) => r.description.trim().length >= 3) && (
+                <button type="button" className="btn mp-guide-all" data-testid="guide-group"
+                  onClick={() => void askGuide([...g.rows.filter((r) => !guides[r.key] && !r.price.trim()), ...g.rows.filter((r) => !guides[r.key] && r.price.trim())])}
+                  disabled={g.rows.some((r) => guides[r.key]?.at === "busy") || g.rows.every((r) => guides[r.key] || r.description.trim().length < 3)}
+                  aria-busy={g.rows.some((r) => guides[r.key]?.at === "busy") || undefined}>
+                  ✦ {L(lang, "Guía de precios de Loro", "Loro's price guide")}
+                </button>
+              )}
+            </div>
             {g.rows.map((r) => {
               const name = r.description.trim() || L(lang, "precio nuevo", "new price");
+              // A guide belongs to the job and unit it was asked about: change either and it's gone.
+              const seen = guides[r.key];
+              const view = seen && (seen.at === "busy" || seen.of === guideKey(r)) ? seen : undefined;
+              const cents = centsOf(r);
+              const warn = view?.at === "ok" && cents !== null ? guideWarning(cents, view.guide, lang) : "";
               return (
                 <div key={r.key} className={`mp-row${r.heard ? " heard" : ""}`} data-testid="price-row" data-job={r.description.trim()} data-saved={r.id && !changed(r) ? "yes" : "no"}>
                   <textarea className="mp-desc" rows={1} ref={fitHeight} value={r.description} maxLength={120}
@@ -269,6 +318,26 @@ export function MyPrices(props: {
                   <select className="mp-unit" value={r.unit} onChange={(e) => edit(r.key, { unit: e.target.value as PriceUnit })} aria-label={L(lang, `Unidad de ${name}`, `Unit of ${name}`)}>
                     {unitChoices}
                   </select>
+                  {view && (
+                    <div className="mp-guide" data-testid="price-guide">
+                      {view.at === "busy" ? (
+                        <span className="muted small">{L(lang, "Loro está viendo qué se cobra…", "Loro is checking what's typical…")}</span>
+                      ) : view.at === "none" ? (
+                        <span className="muted small">{L(lang, "Loro no tiene una guía para este trabajo con esta unidad.", "Loro has no guide for this job with this unit.")}</span>
+                      ) : (
+                        <>
+                          <span className="small"><b>✦ {L(lang, "Lo típico", "Typical")}: {guideRange(view.guide, r.unit, guideState, lang)}.</b> {view.guide.note}{view.yours?.from === "past" ? ` ${ownPriceText(view.yours, lang)}` : ""}</span>
+                          <span className="mp-use">
+                            {[view.guide.lowCents, guideMid(view.guide), view.guide.highCents].filter((c, i, a) => a.indexOf(c) === i).map((c) => (
+                              <button type="button" className="chip" key={c} aria-pressed={cents === c} onClick={() => edit(r.key, { price: dollars(c) })}
+                                aria-label={L(lang, `Usar ${formatMoney(c, lang)} para ${name}`, `Use ${formatMoney(c, lang)} for ${name}`)}>{formatMoney(c, lang).replace(/[.,]00(?=\D*$)/, "")}</button>
+                            ))}
+                          </span>
+                          {warn && <span className="small mp-warn" role="status">{warn}</span>}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -280,6 +349,10 @@ export function MyPrices(props: {
             )}
           </div>
         ))}
+        {guideNote && <p className="note bad" role="status" data-testid="guide-note">{guideNote}</p>}
+        {aiReady && Object.values(guides).some((v) => v.at === "ok") && (
+          <p className="muted small" data-testid="guide-caution">{L(lang, "La guía es lo que se cobra normalmente por un trabajo así, según Loro. No es una cotización: tu precio lo decides tú.", "The guide is what's normally charged for a job like this, according to Loro. It isn't a quote: you decide your price.")}</p>
+        )}
         {note && <p className={`note ${note.kind === "bad" ? "bad" : ""}`} role="status" data-testid="price-note">{note.text}</p>}
         {!compact && (
           <div className="mp-foot">

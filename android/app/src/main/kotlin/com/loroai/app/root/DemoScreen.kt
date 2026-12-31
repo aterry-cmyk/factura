@@ -133,6 +133,22 @@ fun DemoScreen(name: String, app: AppModel) {
       }
       CreateFlow(model = model, start = CreateStart.Editing, onSaved = {}, onClose = {})
     }
+    // The review page further down: the job's address with the client's own offered, and Loro's
+    // price guide under a line.
+    "review-address" -> DemoReview(app, downDp = 330, guide = false)
+    "review-guide" -> DemoReview(app, downDp = 760, guide = true)
+    // "Mis precios" after a tap on each group's guide button.
+    "prices-guide" -> {
+      val model = remember { MyPricesModel(service = service, lang = lang, explain = explain, preloaded = Sample.prices) }
+      androidx.compose.runtime.LaunchedEffect(Unit) {
+        model.setLine("p1") { it.copy(price = "1") }
+        for (group in model.groups) model.askGuide(group.id)
+        model.askGuide(MyPricesModel.COMMON)
+      }
+      MyPricesView(model = model, onBack = {})
+    }
+    // A draft with no job address yet: the quiet way to add one.
+    "document-draft" -> DemoDocument(app, Sample.detailNoContact)
     // The sheet alone, top to bottom, in its different states.
     "paper" -> DemoPaper(Sample.detailLate, logo = true)
     "paper-paid" -> DemoPaper(Sample.detailPaid)
@@ -226,6 +242,25 @@ fun SystemSheet() {
       StepProgress(step = 3, of = 8)
     }
   }
+}
+
+/**
+ * The review page opened `downDp` down: a client Loro knows (so their own address is offered for
+ * the job), and with `guide` Loro's price guide already asked for under the first line.
+ */
+@Composable
+private fun DemoReview(app: AppModel, downDp: Int, guide: Boolean) {
+  val lang = Lang.ES
+  val model = remember {
+    val draft = CreateDraft(Sample.settings, lang).applied(Sample.parsed, null)
+      .copy(customer = Sample.customer.copy(phone = com.loroai.app.data.Phone.pretty(Sample.customer.phone)), jobAddress = if (guide) Sample.clientAddress else "")
+    CreateModel(app.service, Sample.settings, lang, draft = draft)
+  }
+  if (guide) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { model.draft.lines.firstOrNull()?.let { model.askLineGuide(it.id) } }
+  }
+  val down = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.unit.Dp(downDp.toFloat()).roundToPx() }
+  CreateFlow(model = model, start = CreateStart.Outcome(CreateOutcome.Ready("")), onSaved = {}, onClose = {}, reviewStartsAt = down)
 }
 
 /** The document sheet by itself on the page, so a picture shows it from its title down. */

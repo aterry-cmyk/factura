@@ -134,3 +134,78 @@ test("on a phone nothing is wider than the screen", async ({ page }) => {
     expect(wide, path).toBeLessThanOrEqual(375);
   }
 });
+
+test("the job address: typed in review, shown on the document and the client's page, and kept by an older app's save", async ({ page }) => {
+  await signIn(page);
+  const LONG = "12345 Old Georgetown Road, Apartment 1204, North Bethesda, MD 20852";
+  const body = draft("Marta Rivas", "Pintura de sala", 150000);
+  const made = await api(page, "/api/documents", body);
+  expect(made.status).toBe(200);
+  const id = made.json.id as string;
+  const put = (data: object) =>
+    page.evaluate(async ([u, b]) => {
+      const r = await fetch(u, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+      return r.status;
+    }, [`/api/documents/${id}`, data] as const);
+  // The client's own saved address, to be offered in one tap.
+  const sql = postgres(process.env.TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
+  await sql`update customers set address = '812 Cedar Lane, Rockville, MD 20850' where lower(name) = 'marta rivas'`;
+  await sql.end();
+
+  // A draft with no address says so, and the link opens the edit screen (there is no second editor).
+  await page.goto(`/documents/${id}`);
+  await expect(page.getByTestId("job-address-line")).toHaveCount(0);
+  await expect(page.getByTestId("doc-job-address")).toHaveCount(0);
+  await page.getByTestId("add-job-address").click();
+  await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
+  const field = page.getByTestId("job-address");
+  await expect(page.getByLabel("Dirección del trabajo")).toHaveValue("");
+  await expect(page.getByTestId("job-address-hint")).toHaveText("Dónde se hace el trabajo. Sale en la factura.");
+  // One tap uses the saved client's address; typing replaces it.
+  await page.getByTestId("job-address-use").click();
+  await expect(field).toHaveValue("812 Cedar Lane, Rockville, MD 20850");
+  await expect(page.getByTestId("job-address-use")).toHaveCount(0);
+  await field.fill(LONG);
+  const next = page.getByRole("button", { name: "Siguiente" });
+  for (let i = 0; i < 6; i++) await next.click();
+  await page.getByTestId("save-doc").click();
+
+  // On the owner's page: a line with a link to the map, and the labelled block on the sheet.
+  await expect(page).toHaveURL(new RegExp(`/documents/${id}$`));
+  const line = page.getByTestId("job-address-line");
+  await expect(line).toContainText(`Dirección del trabajo: ${LONG}`);
+  const map = line.getByRole("link");
+  await expect(map).toHaveAttribute("href", `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(LONG)}`);
+  await expect(map).toHaveAttribute("target", "_blank");
+  await expect(map).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(page.getByTestId("doc-job-address")).toContainText("Dirección del trabajo");
+  await expect(page.getByTestId("doc-job-address")).toContainText(LONG);
+  await expect(page.getByTestId("add-job-address")).toHaveCount(0);
+
+  // The apps already in testers' hands send the whole document without the key: the address stays.
+  expect(await put({ ...body, notes: "Garantía de 1 año" })).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId("job-address-line")).toContainText(LONG);
+  await expect(page.getByTestId("doc")).toContainText("Garantía de 1 año");
+
+  // The client sees it on their page and in the PDF's place on the sheet; no map link for them.
+  await api(page, `/api/documents/${id}/status`, { status: "sent" });
+  const doc = (await page.evaluate(async (u) => (await fetch(u)).json(), `/api/app/documents/${id}`)) as { doc: { jobAddress: string; publicToken: string } };
+  expect(doc.doc.jobAddress).toBe(LONG);
+  await page.goto(`/i/${doc.doc.publicToken}`);
+  await expect(page.getByTestId("doc-job-address")).toContainText(LONG);
+  await expect(page.locator('a[href*="google.com/maps"]')).toHaveCount(0);
+  const pdf = await page.request.get(`/i/${doc.doc.publicToken}/pdf`);
+  expect(pdf.status()).toBe(200);
+  // A long address never makes the page wider than a phone.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`/documents/${id}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // An empty string takes it off, and the page offers to add one again.
+  expect(await put({ ...body, jobAddress: "" })).toBe(200);
+  await page.goto(`/documents/${id}`);
+  await expect(page.getByTestId("job-address-line")).toHaveCount(0);
+  await expect(page.getByTestId("add-job-address")).toBeVisible();
+});

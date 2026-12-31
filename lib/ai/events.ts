@@ -28,6 +28,8 @@ export interface DraftOutput {
   customerName?: string;
   items: DraftLine[];
   notes?: string;
+  /** Where the work is done, when he said it. */
+  jobAddress?: string;
   /** Follow-up questions Loro asked before writing (their count is enough for the console). */
   questions?: number;
   /** What Loro said out loud about the draft, when the line was kept. */
@@ -133,7 +135,7 @@ export function parseEvent(who: Who, r: ParseResult, call: { ms: number; transcr
   const v = r.value;
   return {
     ...base, result: v.questions.length ? "questions" : "ok", sayOk: r.sayOk ?? null,
-    output: { kind: v.kind, customerName: v.customerName, items: v.items, notes: v.notes, questions: v.questions.length, ...(v.say ? { say: v.say } : {}) },
+    output: { kind: v.kind, customerName: v.customerName, items: v.items, notes: v.notes, ...(v.jobAddress ? { jobAddress: v.jobAddress } : {}), questions: v.questions.length, ...(v.say ? { say: v.say } : {}) },
   };
 }
 

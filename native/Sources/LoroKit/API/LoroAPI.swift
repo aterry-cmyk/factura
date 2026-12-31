@@ -83,6 +83,10 @@ public protocol LoroService: Sendable {
   func deleteMyPrice(_ id: String) async throws
   /// Turns what he said or typed ("cobro 3 el pie de pintura, 65 la hora") into lines. Saves nothing.
   func readMyPrices(_ text: String) async throws -> [PriceDraft]
+  /// Loro's price guide for 1 to 12 jobs: the typical range for one unit of each in his state,
+  /// with his own number beside it when he has one. Saves nothing; counts as one AI request.
+  /// A server from before the guide answers 404.
+  func priceGuide(_ items: [GuideAsk]) async throws -> GuideAnswer
   // Writing to the Loro team
   /// His own messages to the team, newest first, each with its answer when there is one.
   func supportTickets() async throws -> [SupportTicket]
@@ -109,6 +113,7 @@ public extension LoroService {
   func saveMyPrices(_ lines: [PriceDraft]) async throws -> [PriceItem] { throw APIError(code: "setup", status: 501) }
   func deleteMyPrice(_ id: String) async throws { throw APIError(code: "setup", status: 501) }
   func readMyPrices(_ text: String) async throws -> [PriceDraft] { throw APIError(code: "setup", status: 501) }
+  func priceGuide(_ items: [GuideAsk]) async throws -> GuideAnswer { throw APIError(code: "setup", status: 501) }
   func supportTickets() async throws -> [SupportTicket] { throw APIError(code: "setup", status: 501) }
   func sendSupport(_ body: SupportBody) async throws -> SupportSent { throw APIError(code: "setup", status: 501) }
   func updateDocument(_ id: String, _ body: NewDocument) async throws -> DocEdit { throw APIError(code: "setup", status: 501) }
@@ -467,6 +472,11 @@ public final class LoroAPI: LoroService, @unchecked Sendable {
   public func deleteMyPrice(_ id: String) async throws { let _: OK = try await send("DELETE", "api/my-prices/\(id)", Optional<Empty>.none) }
   public func readMyPrices(_ text: String) async throws -> [PriceDraft] {
     (try await send("POST", "api/my-prices/parse", ["text": String(text.prefix(2000))], as: DraftsReply.self)).items
+  }
+
+  private struct GuideBody: Encodable { var items: [GuideAsk] }
+  public func priceGuide(_ items: [GuideAsk]) async throws -> GuideAnswer {
+    try await send("POST", "api/prices/guide", GuideBody(items: Array(items.prefix(GuideLogic.atOnce))))
   }
 
   // MARK: Writing to the Loro team

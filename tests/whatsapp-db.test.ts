@@ -141,6 +141,17 @@ suite("WhatsApp", () => {
       expect(after.status).toBe("draft");
     });
 
+    it("carries the job address he said into the draft, and never one the model added to", async () => {
+      const link = await linkOwner();
+      const job = (job_address: string) => ({ kind: "invoice", customer_name: "Ana Ruiz", items: [{ description: "Pintar la cocina", quantity: 1, unit_price: 2200, price_source: "said" }], job_address, notes: "", questions: [] });
+      const ai = scripted(job("4500 Georgia Avenue, Silver Spring"), job("4500 Georgia Avenue, Silver Spring, MD 20910"));
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pintar la cocina 2200, en la 4500 Georgia Avenue en Silver Spring", { ai, base, today: "2026-12-30" });
+      await flow.handleMessage(link, "3", { ai, base });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pintar la cocina 2200, en la 4500 Georgia Avenue en Silver Spring", { ai, base, today: "2026-12-30" });
+      const rows = await db`select job_address from documents order by created_at`;
+      expect(rows.map((r) => r.job_address)).toEqual(["4500 Georgia Avenue, Silver Spring", ""]);
+    });
+
     it("asks the questions one at a time, then writes it from his answers", async () => {
       const link = await linkOwner();
       const ai = scripted(
@@ -334,6 +345,32 @@ suite("WhatsApp", () => {
       expect(acts.map((a) => [a.kind, a.platform, a.detail, a.user_id])).toEqual([["whatsapp_message", "whatsapp", "text", owner], ["whatsapp_message", "whatsapp", "voice", owner]]);
       const [made] = await db`select platform, user_id from events where document_id = ${doc.id} and kind = 'created'`;
       expect(made).toMatchObject({ platform: "whatsapp", user_id: owner });
+    });
+
+    it("changes the job address only when he gives one, and leaves it alone when he asks for something else", async () => {
+      const link = await linkOwner();
+      const at = "4500 Georgia Avenue";
+      const ai = model({
+        job: [{ ...painted, job_address: at }],
+        turn: [means("revise", { change: "Hacer la descripción más corta" }), means("revise", { change: "cambia la dirección a 12 Oak Street, Rockville" })],
+        // "Shorter" comes back with the address untouched. The address change is first completed with
+        // a state and zip code he never said, which is sent back, and then written as he gave it.
+        revise: [{ ...shorter, job_address: at }, { ...shorter, job_address: "12 Oak Street, Rockville, MD 20850", summary: "Listo, cambié la dirección." }, { ...shorter, job_address: "12 Oak Street, Rockville", summary: "Listo, cambié la dirección." }],
+      });
+      await flow.handleMessage(link, "Factura para Ana Ruiz, pinté la sala y arreglé la pared, 1200, en la 4500 Georgia Avenue", { ai, base });
+      const address = async () => (await db`select job_address from documents`)[0].job_address;
+      expect(await address()).toBe(at);
+      await flow.handleMessage(link, "hazla más corta", { ai, base });
+      expect(await address()).toBe(at);
+      // The reviser was shown the address the draft has.
+      expect(String(ai.revisions[0].messages[0].content)).toContain(`job_address: "${at}"`);
+      const [r] = await flow.handleMessage(link, "cambia la dirección a 12 Oak Street, Rockville", { ai, base });
+      expect(r.body).toContain("Listo, cambié la dirección.");
+      expect(await address()).toBe("12 Oak Street, Rockville");
+      expect(ai.revisions).toHaveLength(3);
+      // Everything else on the draft is as it was.
+      const [doc] = await docs();
+      expect(doc).toMatchObject({ status: "draft", total_cents: "120000" });
     });
 
     it("changes a price only to what he said, and asks when a new line has no price", async () => {

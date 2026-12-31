@@ -5,7 +5,7 @@ import { blockForCtx, recordUsage } from "@/lib/accounts";
 import { createDocument, getDocument, getSettings, setStatus } from "@/lib/store";
 import { routeCtx } from "@/lib/session";
 
-/** An accepted estimate becomes an invoice: same customer and items, today's saved terms. */
+/** An accepted estimate becomes an invoice: same customer, items and job address, today's saved terms. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await routeCtx();
   if (ctx instanceof Response) return ctx;
@@ -32,6 +32,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         lateFee: s.lateFee,
         paymentMethods: est.paymentMethods,
         notes: est.notes,
+        // The invoice is for the same job, at the same place.
+        jobAddress: est.jobAddress,
         transcript: "",
       },
       { today: todayIso(), convertedFrom: est.id },

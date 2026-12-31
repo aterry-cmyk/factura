@@ -49,6 +49,10 @@ public final class MyPricesModel {
   public private(set) var notice: Notice?
   /// Guardar was pressed while some lines were incomplete: they now say what they need.
   public private(set) var triedSave = false
+  /// Loro's price guide, by the job's name and unit it was asked for (`GuideLogic.key`).
+  public private(set) var guides: [String: PriceGuideView] = [:]
+  /// His state, as the guide's last answer gave it ("MD"), or "".
+  public private(set) var guideState = ""
   /// How long "Guardado" stays up.
   public var noticeSeconds: Double = 2.5
   private var noticeTask: Task<Void, Never>?
@@ -93,6 +97,70 @@ public final class MyPricesModel {
     let typed = PricesLogic.trimmed(starterPrices[starter.key] ?? "")
     guard !typed.isEmpty, PricesLogic.cents(typed) == nil else { return nil }
     return PricesLogic.Missing.price.message(lang)
+  }
+
+  // MARK: Loro's price guide
+
+  /// What shows under a line: nil when nothing was asked for this name and this unit.
+  public func guide(for line: PriceLine) -> PriceGuideView? { guides[GuideLogic.key(line.description, line.unit)] }
+  public func guide(for starter: PriceStarter) -> PriceGuideView? { guides[GuideLogic.key(starter.description, starter.unit)] }
+  private func rows(_ group: PriceGroup) -> [GuideLogic.Row] { group.lines.map(PricesLogic.guideRow) }
+  private var starterRows: [GuideLogic.Row] { openStarters.map { PricesLogic.guideRow($0, price: starterPrices[$0.key] ?? "") } }
+  private func view(_ row: GuideLogic.Row) -> PriceGuideView? { guides[GuideLogic.key(row.description, row.unit)] }
+  private func shown(_ row: GuideLogic.Row) -> Bool { view(row) != nil }
+
+  /// The button shows on a group once one of its lines has a job name to ask about.
+  public func offersGuide(_ group: PriceGroup) -> Bool { rows(group).contains { GuideLogic.askable($0.description) } }
+  public var offersStarterGuide: Bool { starterRows.contains { GuideLogic.askable($0.description) } }
+  /// Loro is looking for some line of this group.
+  public func guideBusy(_ group: PriceGroup) -> Bool { rows(group).contains { view($0) == .busy } }
+  public var starterGuideBusy: Bool { starterRows.contains { view($0) == .busy } }
+  /// Something is left to ask in this group (every line with a name already has its guide otherwise).
+  public func canAskGuide(_ group: PriceGroup) -> Bool { !guideBusy(group) && !GuideLogic.toAsk(rows(group), has: shown).isEmpty }
+  public var canAskStarterGuide: Bool { !starterGuideBusy && !GuideLogic.toAsk(starterRows, has: shown).isEmpty }
+  /// A guide is on screen: the one caution goes at the foot of the list.
+  public var showsGuideCaution: Bool {
+    lines.contains { guide(for: $0)?.found == true } || openStarters.contains { guide(for: $0)?.found == true }
+  }
+
+  /// "Guía de precios de Loro" on a group: one question for its lines that have a job name and
+  /// no guide yet, the ones without a price first, twelve at most (tap again for the rest).
+  /// It only guides: nothing is filled in or saved.
+  public func askGuide(_ group: PriceGroup) async { await askGuide(rows(group)) }
+  /// The same for the common jobs offered for his trades.
+  public func askStarterGuide() async { await askGuide(starterRows) }
+
+  private func askGuide(_ rows: [GuideLogic.Row]) async {
+    let ask = GuideLogic.toAsk(rows, has: shown)
+    guard !ask.isEmpty else { return }
+    clearNotice()
+    let keys = ask.map { GuideLogic.key($0.description, $0.unit) }
+    for k in keys { guides[k] = .busy }
+    do {
+      let answer = try await service.priceGuide(GuideLogic.asks(ask))
+      guideState = answer.state
+      for (i, k) in keys.enumerated() {
+        guides[k] = answer.guide(i).map { .ok(guide: $0, yours: answer.own(i)) } ?? PriceGuideView.none
+      }
+      Haptic.select()
+    } catch {
+      for k in keys where guides[k] == .busy { guides[k] = nil }
+      // The app hears about every failure (an ended session); the sentence is the guide's own.
+      _ = explain(error)
+      show(Notice(ok: false, text: GuideLogic.failure(error, lang)))
+      Haptic.error()
+    }
+  }
+
+  /// One of the guide's amounts was tapped: it goes in the line's price box. Not saved until Guardar.
+  public func useGuide(_ cents: Int, line id: String) {
+    guard let i = lines.firstIndex(where: { $0.id == id }) else { return }
+    lines[i].price = Money.fieldText(cents)
+    clearNotice()
+  }
+  public func useGuide(_ cents: Int, starter: PriceStarter) {
+    starterPrices[starter.key] = Money.fieldText(cents)
+    clearNotice()
   }
 
   // MARK: Loading

@@ -44,6 +44,12 @@ export function DocView({ doc, logoSrc, today }: { doc: Doc; logoSrc: string | n
           {c.company && <div className="ink">{c.company}</div>}
           {c.email && <div>{c.email}</div>}
           {c.phone && <div>{displayPhone(c.phone)}</div>}
+          {doc.jobAddress && (
+            <div className="doc-job" data-testid="doc-job-address">
+              <h4>{t.jobAddress}</h4>
+              <div className="ink">{doc.jobAddress}</div>
+            </div>
+          )}
         </div>
         <div className="doc-card">
           <h4>{paid ? t.statusPaid : dueLabel}</h4>

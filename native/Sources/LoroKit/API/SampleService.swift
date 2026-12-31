@@ -29,6 +29,12 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public private(set) var lastContact: [String?] = []
   public private(set) var lastSchedule: (at: Date, channel: String)?
   public private(set) var sends: [String] = []
+  /// What the last document was created with.
+  public private(set) var lastCreate: NewDocument?
+  /// The jobs each question to the price guide carried, in order.
+  public private(set) var guideAsks: [[GuideAsk]] = []
+  /// The guide's answers, by the job's name in lower case; a job that isn't here has no guide.
+  public var guides: [String: PriceGuide] = Sample.guides
   public init(delay: Double = 0, failWith: APIError? = nil, phoneCheck: PhoneCheck? = nil) { self.delay = delay; self.failWith = failWith; self.phoneCheck = phoneCheck }
 
   private func step() async throws {
@@ -70,8 +76,12 @@ public final class SampleService: LoroService, @unchecked Sendable {
   public func parse(transcript: String, answers: [Answer]?) async throws -> ParsedRequest { try await step(); return Sample.parsed }
   public func transcribe(audio: Data, mime: String, filename: String) async throws -> String { try await step(); return Sample.transcript }
   public func readPhotos(_ photos: [Data]) async throws -> String { try await step(); return Sample.transcript }
-  public func searchCustomers(_ q: String) async throws -> [Customer] { [Sample.customer] }
-  public func createDocument(_ body: NewDocument) async throws -> String { try await step(); return Sample.detail.doc.id }
+  public func searchCustomers(_ q: String) async throws -> [Customer] { [Sample.savedClient] }
+  public func createDocument(_ body: NewDocument) async throws -> String {
+    try await step()
+    lastCreate = body
+    return Sample.detail.doc.id
+  }
   public func wip() async throws -> Wip? { nil }
   public func clearWip() async throws {}
   public func documents(kind: DocKind?, status: String, q: String, page: Int) async throws -> DocList {
@@ -113,6 +123,8 @@ public final class SampleService: LoroService, @unchecked Sendable {
     detail.doc.lateFee = body.lateFee
     detail.doc.paymentMethods = body.paymentMethods
     detail.doc.notes = body.notes
+    // A body without the key keeps the address the document has; "" clears it.
+    if let address = body.jobAddress { detail.doc.jobAddress = address }
     // The due date counts from the day it was issued, which an edit doesn't move.
     if let issued = Dates.day(detail.doc.issueDate) {
       let f = DateFormatter()
@@ -180,6 +192,21 @@ public final class SampleService: LoroService, @unchecked Sendable {
     try await step()
     return [PriceDraft(description: "Pintura interior", unit: .sqft, unitPriceCents: 300), PriceDraft(description: "Mano de obra", unit: .hour, unitPriceCents: 6500)]
   }
+  /// The typical range for each job it knows, his own number from the sample price list, his state.
+  public func priceGuide(_ items: [GuideAsk]) async throws -> GuideAnswer {
+    guideAsks.append(items)
+    try await step()
+    guard (1...GuideLogic.atOnce).contains(items.count), items.allSatisfy({ GuideLogic.askable($0.description) }) else { throw APIError(code: "invalid", status: 400) }
+    let name = { (s: String) in GuideLogic.job(s).lowercased() }
+    return GuideAnswer(
+      guides: items.map { guides[name($0.description)] },
+      yours: items.map { ask in
+        let mine = Sample.prices.items.filter { name($0.description) == name(ask.description) }
+        if let listed = mine.first(where: { $0.unit == ask.unit }) ?? mine.first { return OwnPrice(cents: listed.unitPriceCents, unit: listed.unit, from: "list") }
+        return Sample.charged[name(ask.description)].map { OwnPrice(cents: $0, unit: .job, from: "past") }
+      },
+      state: Sample.settings.state)
+  }
   public func supportTickets() async throws -> [SupportTicket] { try await step(); return sentTickets + tickets }
   public func sendSupport(_ body: SupportBody) async throws -> SupportSent {
     lastSupport = body
@@ -200,6 +227,10 @@ public final class SampleService: LoroService, @unchecked Sendable {
 public enum Sample {
   public static let business = Business(name: "Pintura Hernández LLC", ownerName: "José Hernández", address: "1200 Main St, Rockville, MD", phone: "+13015550199", email: "jose@pinturahernandez.com", website: "")
   public static let customer = Customer(name: "María Fernanda Rodríguez", company: "Restaurante La Esquina", email: "maria@example.com", phone: "+13015550100")
+  /// The same client as the client search answers: with her own saved address.
+  public static let savedClient = Customer(name: customer.name, company: customer.company, email: customer.email, phone: customer.phone, address: "455 Hungerford Dr, Rockville, MD 20850")
+  /// Where the sample job is done.
+  public static let jobAddress = "812 Maple Avenue, Rockville, MD 20850"
   public static let settings = Settings(
     name: business.name, ownerName: business.ownerName, address: business.address, phone: business.phone, email: business.email,
     lang: .es, state: "MD", dueDays: 15, reminderDays: 7,
@@ -219,7 +250,7 @@ public enum Sample {
         detail: "Se realizó el servicio de pintura interior en la sala y el comedor, incluyendo preparación de superficies, aplicación de pintura y acabado para un resultado limpio y uniforme."),
       DraftItem(description: "Materiales", quantity: 1, unitPriceCents: 12_000, source: .suggested, basis: "No escuché este precio con claridad; confírmalo.", needsConfirm: true),
     ],
-    notes: "", questions: [FollowUp(question: "¿Cuántas manos de pintura?", options: ["Una", "Dos", "Tres"])],
+    notes: "", jobAddress: "", questions: [FollowUp(question: "¿Cuántas manos de pintura?", options: ["Una", "Dos", "Tres"])],
     model: "sample", promptVersion: "sample")
   public static let rows: [DocRow] = [
     DocRow(id: "d1", number: "F-0012", kind: .invoice, status: .sent, customer: "María Fernanda Rodríguez · Restaurante La Esquina", summary: "Pintura de sala y comedor, Materiales", issueDate: "2026-12-20", dueDate: "2027-01-04", totalCents: 135_000, viewCount: 2),
@@ -237,7 +268,7 @@ public enum Sample {
     id: "d1", kind: .invoice, number: "F-0012", status: .sent, customer: customer, business: business, lang: .es,
     items: [LineItem(description: "Pintura de sala y comedor, dos manos", quantity: 1, unitPriceCents: 123_000, source: .said), LineItem(description: "Materiales", quantity: 1, unitPriceCents: 12_000, source: .typed)],
     state: "MD", taxRate: 0, subtotalCents: 135_000, taxCents: 0, totalCents: 135_000, issueDate: "2026-12-20", dueDate: "2027-01-04", reminderDays: 7,
-    lateFee: .none, paymentMethods: settings.paymentMethods, notes: "Gracias por su preferencia.", publicToken: "sampletoken",
+    lateFee: .none, paymentMethods: settings.paymentMethods, notes: "Gracias por su preferencia.", jobAddress: jobAddress, publicToken: "sampletoken",
     sentAt: "2026-12-20T15:04:00Z", lastViewedAt: "2026-12-21T09:30:00Z", viewCount: 2, paidAt: nil, acceptedAt: nil, paidVia: nil)
   public static let detail = DocDetail(
     doc: doc,
@@ -266,6 +297,20 @@ public enum Sample {
       PriceStarter(key: "drywall.patch", description: "Reparación de drywall", unit: .each, trade: "drywall"),
       PriceStarter(key: "drywall.hang", description: "Instalación de drywall", unit: .sqft, trade: "drywall"),
     ])
+  /// What the price guide knows, by the job's name in lower case: the typical range for one unit.
+  public static let guides: [String: PriceGuide] = [
+    "pintura interior": PriceGuide(lowCents: 250, highCents: 450, note: "Sube con techos altos y mucha preparación."),
+    "pintura de un cuarto": PriceGuide(lowCents: 35_000, highCents: 65_000, note: "Depende del tamaño y de cuántas manos."),
+    "mano de obra": PriceGuide(lowCents: 5500, highCents: 9500, note: "Más alto con licencia y seguro."),
+    "pintura exterior": PriceGuide(lowCents: 300, highCents: 600, note: "Sube con dos pisos y reparación de madera."),
+    "reparación de drywall": PriceGuide(lowCents: 15_000, highCents: 40_000, note: "Por parche; más si hay que texturizar."),
+    "instalación de drywall": PriceGuide(lowCents: 200, highCents: 350, note: ""),
+    "pintura interior de sala y comedor": PriceGuide(lowCents: 35_000, highCents: 65_000, note: "Depende del tamaño de los cuartos y de la preparación."),
+    "remodelación completa de cocina": PriceGuide(lowCents: 2_500_000, highCents: 6_500_000, note: "Sube con gabinetes a medida, encimeras de piedra y cambios de plomería o electricidad."),
+    "materiales": PriceGuide(lowCents: 8000, highCents: 25_000, note: "Según la calidad de la pintura."),
+  ]
+  /// What he charged before for a job, by its name in lower case (the guide says it beside the range).
+  public static let charged: [String: Int] = ["pintura interior de sala y comedor": 42_000]
   /// What he has written to the team: one answered, one waiting, one closed.
   public static let tickets: [SupportTicket] = [
     SupportTicket(

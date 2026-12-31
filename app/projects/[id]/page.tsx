@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ChangeOrders } from "@/components/ChangeOrders";
 import { Header } from "@/components/Header";
 import { LoroChat } from "@/components/LoroChat";
+import { ProjectAddress } from "@/components/ProjectAddress";
 import { ProjectBoard } from "@/components/ProjectBoard";
 import { ProjectMoney } from "@/components/ProjectMoney";
 import { ProposalBuilder } from "@/components/ProposalBuilder";
@@ -91,6 +92,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         {estimate && <> · <Link href={`/documents/${estimate.id}`}>{es ? "Estimado" : "Estimate"} {estimate.number}</Link> {estimate.status === "accepted" ? "✓" : ""}</>}
         {span && <> · {fmt(span.startsOn)} – {fmt(span.endsOn)}</>}
       </p>
+      <ProjectAddress lang={lang} projectId={project.id} address={project.address} />
 
       <nav className="tabs" role="tablist" style={{ marginBottom: 14 }} data-testid="project-tabs">
         {TABS.map((x) => (

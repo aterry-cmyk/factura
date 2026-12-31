@@ -101,6 +101,13 @@ describe("a document for the app", () => {
     expect(d.viewCount).toBe(0);
     expect(d.lastViewedAt).toBeNull();
   });
+
+  it("always says where the work is done: the job address, or an empty string", () => {
+    expect(appDoc(sampleDoc({ jobAddress: "4500 Georgia Avenue, Silver Spring" })).jobAddress).toBe("4500 Georgia Avenue, Silver Spring");
+    expect(appDoc(sampleDoc()).jobAddress).toBe("");
+    // A document read before the column existed has no such key: the app still gets a string.
+    expect(appDoc(sampleDoc({ jobAddress: undefined as unknown as string })).jobAddress).toBe("");
+  });
 });
 
 describe("what is owed today", () => {

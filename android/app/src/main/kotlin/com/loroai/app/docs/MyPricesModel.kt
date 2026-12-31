@@ -66,6 +66,16 @@ class MyPricesModel(
   /** How long "Guardado" stays up, in milliseconds. */
   var noticeMs: Long = 2500
 
+  /** Loro's guide per row: a line's id, or `starterRow(key)` for a common job. */
+  var guides by mutableStateOf<Map<String, GuideView>>(emptyMap())
+    private set
+  /** His state as the guide knows it ("MD"), for "…en MD". */
+  var guideState by mutableStateOf("")
+    private set
+  /** Why the guide couldn't be asked, when it couldn't. */
+  var guideNote by mutableStateOf<String?>(null)
+    private set
+
   private val w: Words get() = Words(lang)
 
   // MARK: What the screen shows
@@ -98,6 +108,74 @@ class MyPricesModel(
     val typed = PricesLogic.trimmed(starterPrices[starter.key] ?: "")
     if (typed.isEmpty() || PricesLogic.cents(typed) != null) return null
     return PricesLogic.Missing.PRICE.message(lang)
+  }
+
+  // MARK: Loro's price guide
+
+  /** The rows of one group as the guide sees them. `COMMON` is the common jobs. */
+  fun guideRows(group: String): List<GuideLogic.Row> =
+    if (group == COMMON) {
+      openStarters.map { GuideLogic.Row(starterRow(it.key), it.description, it.unit, PricesLogic.trimmed(starterPrices[it.key] ?: "").isNotEmpty()) }
+    } else {
+      (groups.firstOrNull { it.id == group }?.lines ?: emptyList())
+        .map { GuideLogic.Row(it.id, it.description, it.unit, PricesLogic.trimmed(it.price).isNotEmpty()) }
+    }
+
+  /** The group has a job worth asking about: its button shows. */
+  fun offersGuide(group: String): Boolean = guideRows(group).any { GuideLogic.askable(it.description) }
+
+  fun guideBusy(group: String): Boolean = guideRows(group).any { guides[it.id] is GuideView.Busy }
+
+  /** A tap would ask about something: not while it is asking, nor once every job has its guide. */
+  fun canAskGuide(group: String): Boolean = !guideBusy(group) && GuideLogic.toAsk(guideRows(group)) { guides.containsKey(it) }.isNotEmpty()
+
+  /**
+   * The guide a row shows. It belongs to the job and unit it was asked about: change either and
+   * it is gone.
+   */
+  fun guideFor(row: String, description: String, unit: PriceUnit): GuideView? {
+    val seen = guides[row] ?: return null
+    val about = seen.about
+    return if (about == null || about == GuideLogic.key(description, unit)) seen else null
+  }
+
+  /** The caution at the foot: once any guide is on screen. */
+  val showsGuideCaution: Boolean get() = guides.values.any { it is GuideView.Ok }
+
+  /**
+   * One tap on a group's button: asks Loro what is typical for its jobs that have no guide yet
+   * (the ones without a price first, twelve at most). Nothing is filled in or saved. True when
+   * an answer came.
+   */
+  suspend fun askGuide(group: String): Boolean {
+    if (guideBusy(group)) return false
+    val ask = GuideLogic.toAsk(guideRows(group)) { guides.containsKey(it) }
+    if (ask.isEmpty()) return false
+    guideNote = null
+    guides = guides + ask.associate { it.id to GuideView.Busy }
+    try {
+      val answer = service.priceGuide(ask.map { GuideAsk(GuideLogic.name(it.description), it.unit) })
+      guideState = answer.state
+      guides = guides + ask.mapIndexed { i, row ->
+        val guide = answer.guides.getOrNull(i)
+        val of = GuideLogic.key(row.description, row.unit)
+        row.id to (if (guide == null) GuideView.None(of) else GuideView.Ok(of, guide, answer.yours.getOrNull(i)))
+      }
+      return true
+    } catch (e: ApiError) {
+      guides = guides - ask.map { it.id }.toSet()
+      // The app hears about every failure (an ended session); the sentence is the guide's own.
+      explain(e)
+      guideNote = GuideLogic.failure(e, w)
+      return false
+    }
+  }
+
+  /** A tap on one of the guide's amounts: it becomes the price in the box. Saved only with Guardar. */
+  fun useGuide(row: String, cents: Int) {
+    val text = Money.fieldText(cents)
+    if (row.startsWith(STARTER)) setStarterPrice(row.removePrefix(STARTER), text) else setLine(row) { it.copy(price = text) }
+    notice = null
   }
 
   // MARK: Loading
@@ -253,5 +331,14 @@ class MyPricesModel(
   /** Takes a notice down, if it is still the one showing (the screen calls this when "Guardado" has had its moment). */
   fun dismiss(shown: Notice) {
     if (notice == shown) notice = null
+  }
+
+  companion object {
+    /** The group of common jobs, for the guide. */
+    const val COMMON = "common"
+    private const val STARTER = "starter:"
+
+    /** The guide's row for a common job. */
+    fun starterRow(key: String): String = STARTER + key
   }
 }

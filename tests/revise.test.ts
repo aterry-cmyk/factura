@@ -64,11 +64,46 @@ describe("checkRevision", () => {
   });
 });
 
+describe("the job address in a revision", () => {
+  const at = "4500 Georgia Avenue, Silver Spring";
+  it("stays exactly as it is when he doesn't talk about it", () => {
+    const c = cur("make it shorter", { jobAddress: at });
+    expect(checkRevision(rev([line()], { job_address: at }), c).value!.jobAddress).toBe(at);
+    // An answer without the field (an older script, a model that left it out) keeps the draft's own.
+    expect(checkRevision(rev([line()]), c).value!.jobAddress).toBe(at);
+    expect(checkRevision(rev([line()]), cur("make it shorter")).value!.jobAddress).toBe("");
+    // Emptied, completed or made up without him asking: refused, with what to return instead.
+    const emptied = checkRevision(rev([line()], { job_address: "" }), c);
+    expect(emptied.value).toBeUndefined();
+    expect(emptied.problems[0]).toMatch(/he didn't ask to take the address off; return it exactly as it is: "4500 Georgia Avenue, Silver Spring"/);
+    const completed = checkRevision(rev([line()], { job_address: "4500 Georgia Avenue, Silver Spring, MD 20910" }), c);
+    expect(completed.value).toBeUndefined();
+    expect(completed.problems[0]).toMatch(/has a number or a name he didn't say in this request/);
+    expect(checkRevision(rev([line()], { job_address: "12 Oak Street" }), cur("make it shorter")).value).toBeUndefined();
+  });
+  it("changes to the address he says now, never completed, and comes off when he asks", () => {
+    const c = cur("change the address to 12 Oak Street, Rockville", { jobAddress: at });
+    expect(checkRevision(rev([line()], { job_address: " 12 Oak Street,\n Rockville " }), c).value!.jobAddress).toBe("12 Oak Street, Rockville");
+    expect(checkRevision(rev([line()], { job_address: "12 Oak Street, Rockville, MD 20850" }), c).value).toBeUndefined();
+    expect(checkRevision(rev([line()], { job_address: "77 Elm Road" }), cur("la dirección es 77 Elm Road")).value!.jobAddress).toBe("77 Elm Road");
+    expect(checkRevision(rev([line()], { job_address: "" }), cur("quita la dirección", { jobAddress: at })).value!.jobAddress).toBe("");
+  });
+  it("is shown to the model as part of the draft, and a wrong one is sent back to be fixed", async () => {
+    expect(reviseUserMessage({ customerName: "Ana", lines: [], notes: "", jobAddress: at, saidBefore: "", change: "shorter" })).toContain(`job_address: "${at}"`);
+    expect(reviseUserMessage({ customerName: "Ana", lines: [], notes: "", saidBefore: "", change: "shorter" })).toContain('job_address: ""');
+    expect(reviseSystemPrompt("en", "invoice")).toMatch(/job_address is where the work is done\. It comes back exactly as it is unless/);
+    const client = scripted(msg("record_revision", rev([line()], { job_address: "12 Oak Street, Rockville, MD 20850" })), msg("record_revision", rev([line()], { job_address: "12 Oak Street, Rockville" }), "t2"));
+    const r = await reviseDraft(cur("change the address to 12 Oak Street, Rockville", { jobAddress: at }), client);
+    expect(r).toMatchObject({ ok: true, attempts: 2, value: { jobAddress: "12 Oak Street, Rockville" } });
+    expect(JSON.stringify(client.calls[1].messages)).toContain("has a number or a name he didn't say in this request");
+  });
+});
+
 describe("reviseDraft", () => {
   it("shows the model the draft, what he said before and the request, and returns the checked revision", async () => {
     const client = scripted(msg("record_revision", rev([line()])));
     const r = await reviseDraft(cur("make it shorter"), client);
-    expect(r).toMatchObject({ ok: true, promptVersion: "revise@1", value: { summary: "Made it shorter." } });
+    expect(r).toMatchObject({ ok: true, promptVersion: "revise@2", value: { summary: "Made it shorter." } });
     const p = client.calls[0];
     expect(String(p.system)).toContain("Change only what he asked");
     expect(String(p.system)).toContain("A price stays exactly as it is unless he says a new amount");

@@ -108,6 +108,11 @@ public enum SetupPrices {
     return out
   }
 
+  /// A line of the step as Loro's price guide sees it: its name, its unit, whether a price is typed.
+  public static func guideRow(_ line: SetupPriceLine) -> GuideLogic.Row {
+    GuideLogic.Row(id: line.id, description: line.description, unit: line.unit, priced: !Setup.blank(line.price))
+  }
+
   /// Why reading failed, in words (the same sentences as the "Mis precios" screen).
   public static func readFailure(_ error: Error, lang: Lang) -> String {
     let w = Words(lang)
@@ -140,6 +145,12 @@ public final class SetupPricesModel {
   public private(set) var saveError: String?
   /// Called with any failed call, so the app can notice an ended session.
   public var onError: ((Error) -> Void)?
+  /// Loro's price guide, by the job's name and unit it was asked for (`GuideLogic.key`).
+  public private(set) var guides: [String: PriceGuideView] = [:]
+  /// His state, as the guide's last answer gave it ("MD"), or "".
+  public private(set) var guideState = ""
+  /// Why the guide didn't come, in a sentence.
+  public private(set) var guideError: String?
 
   /// `starters` (or `lines`) draws the step already loaded; `loadFailed` draws it without the
   /// common jobs. With neither, `loadStarters()` asks the server the first time the step shows.
@@ -191,6 +202,50 @@ public final class SetupPricesModel {
       readError = SetupPrices.readFailure(error, lang: lang)
       Haptic.error()
     }
+  }
+
+  // MARK: Loro's price guide
+
+  /// What shows under a line: nil when nothing was asked for this name and this unit.
+  public func guide(for line: SetupPriceLine) -> PriceGuideView? { guides[GuideLogic.key(line.description, line.unit)] }
+  private var guideRows: [GuideLogic.Row] { lines.map(SetupPrices.guideRow) }
+  private func view(_ row: GuideLogic.Row) -> PriceGuideView? { guides[GuideLogic.key(row.description, row.unit)] }
+  /// The button shows once a line has a job name to ask about.
+  public var offersGuide: Bool { guideRows.contains { GuideLogic.askable($0.description) } }
+  public var guideBusy: Bool { guideRows.contains { view($0) == .busy } }
+  /// Something is left to ask (every line with a name already has its guide otherwise).
+  public var canAskGuide: Bool { !guideBusy && !GuideLogic.toAsk(guideRows) { self.view($0) != nil }.isEmpty }
+  /// A guide is on screen: the one caution goes at the foot.
+  public var showsGuideCaution: Bool { lines.contains { guide(for: $0)?.found == true } }
+
+  /// "Guía de precios de Loro": one question for the lines that have a job name and no guide yet,
+  /// the ones without a price first, twelve at most (tap again for the rest). It only guides:
+  /// nothing is filled in or saved.
+  public func askGuide(lang: Lang) async {
+    let ask = GuideLogic.toAsk(guideRows) { self.view($0) != nil }
+    guard !ask.isEmpty else { return }
+    guideError = nil
+    let keys = ask.map { GuideLogic.key($0.description, $0.unit) }
+    for k in keys { guides[k] = .busy }
+    do {
+      let answer = try await service.priceGuide(GuideLogic.asks(ask))
+      guideState = answer.state
+      for (i, k) in keys.enumerated() {
+        guides[k] = answer.guide(i).map { .ok(guide: $0, yours: answer.own(i)) } ?? PriceGuideView.none
+      }
+      Haptic.select()
+    } catch {
+      for k in keys where guides[k] == .busy { guides[k] = nil }
+      onError?(error)
+      guideError = GuideLogic.failure(error, lang)
+      Haptic.error()
+    }
+  }
+
+  /// One of the guide's amounts was tapped: it goes in the line's price box. Saved with Next, like the rest.
+  public func useGuide(_ cents: Int, line id: String) {
+    guard let i = lines.firstIndex(where: { $0.id == id }) else { return }
+    lines[i].price = Money.fieldText(cents)
   }
 
   /// "Agregar un precio": an empty line to type.

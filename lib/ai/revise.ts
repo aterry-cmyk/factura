@@ -1,7 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { DocKind, Lang, LineItem } from "@/lib/types";
+import { cleanAddress } from "@/lib/validate";
 import { MODEL } from "./config";
-import { amountsHeard, anthropicClient, asString, inventedNumbers, parseEffort, quantityHeard, type AiClient, type TokenUsage } from "./parse";
+import { amountsHeard, anthropicClient, asString, inventedNumbers, parseEffort, quantityHeard, saidAddress, type AiClient, type TokenUsage } from "./parse";
 import { CANNOT_REVISE_TOOL, REVISE_PROMPT_VERSION, REVISION_TOOL, reviseSystemPrompt, reviseUserMessage, type CurrentLine } from "./prompts/revise";
 
 // A change to a draft, asked for in a chat. The model rewrites; this file is the line it can't
@@ -12,6 +13,8 @@ export interface Revision {
   customerName: string;
   items: LineItem[];
   notes: string;
+  /** Where the work is done: the draft's own, unless he said a new one in this request. */
+  jobAddress: string;
   /** What Loro tells him changed. */
   summary: string;
   /** Titles of lines he added without a price: Loro asks for it instead of inventing one. */
@@ -30,6 +33,8 @@ export interface ReviseInput {
   customerName: string;
   items: LineItem[];
   notes: string;
+  /** The draft's job address as it stands ("" or left out when it has none). */
+  jobAddress?: string;
   /** His original words for this document (the transcript), so wording can lean on what he said. */
   saidBefore: string;
   /** The change he asked for now. */
@@ -93,6 +98,20 @@ export function checkRevision(input: unknown, cur: ReviseInput): { problems: str
     if (detail) item.detail = detail;
     return [item];
   });
+  // The address moves only to one he gave in this request, word for word and number for number, and
+  // comes off only when he talks about the address. Anything else is the model changing a fact on
+  // its own: it is told so and asked again, so Loro never says "changed" about an address it kept.
+  const had = cur.jobAddress ?? "";
+  const given = typeof r.job_address === "string" ? cleanAddress(r.job_address) : had;
+  let jobAddress = had;
+  if (given !== had) {
+    const asIs = `return it exactly as it is: ${JSON.stringify(had)}.`;
+    if (!given) {
+      if (/direcci[oó]n|address/i.test(cur.change)) jobAddress = "";
+      else problems.push(`job_address: he didn't ask to take the address off; ${asIs}`);
+    } else if (saidAddress(given, cur.change)) jobAddress = given;
+    else problems.push(`job_address ${JSON.stringify(given)} has a number or a name he didn't say in this request. Use only the address he gave now, with his words and numbers, or ${asIs}`);
+  }
   if (problems.length) return { problems };
   if (!items.length && !missingPrice.length) return { problems: ["items: the draft keeps at least one line."] };
   return {
@@ -102,6 +121,7 @@ export function checkRevision(input: unknown, cur: ReviseInput): { problems: str
       // A new line without a price isn't added: the draft stays as it was and Loro asks.
       items: missingPrice.length ? cur.items : items,
       notes: missingPrice.length ? cur.notes : asString(r.notes, 1000),
+      jobAddress: missingPrice.length ? had : jobAddress,
       summary: asString(r.summary, 300),
       missingPrice,
     },
@@ -114,7 +134,7 @@ export async function reviseDraft(cur: ReviseInput, client: AiClient = anthropic
   const usage: TokenUsage = { input: 0, output: 0 };
   const lines: CurrentLine[] = cur.items.map((i) => ({ description: i.description, detail: i.detail ?? "", quantity: i.quantity, unitPrice: i.unitPriceCents / 100 }));
   const messages: Anthropic.MessageParam[] = [
-    { role: "user", content: reviseUserMessage({ customerName: cur.customerName, lines, notes: cur.notes, saidBefore: cur.saidBefore, change: cur.change }) },
+    { role: "user", content: reviseUserMessage({ customerName: cur.customerName, lines, notes: cur.notes, jobAddress: cur.jobAddress, saidBefore: cur.saidBefore, change: cur.change }) },
   ];
   let problems: string[] = [];
   const effort = parseEffort();

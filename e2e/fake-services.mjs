@@ -101,6 +101,17 @@ http
         }
         // The estimator: a kitchen photo, and the products in its preview.
         if (params.tools?.[0]?.name === "record_space") {
+          // A bathroom the photos don't show: Loro says what it sees and how to take a better photo.
+          if (/says this is: Bathroom/.test(String(params.system))) {
+            return send(200, {
+              id: "msg_fake", type: "message", role: "assistant", model: params.model, stop_reason: "tool_use", stop_sequence: null,
+              usage: { input_tokens: 800, output_tokens: 40 },
+              content: [{ type: "tool_use", id: "toolu_fake", name: "record_space", input: {
+                is_home: false, space: "room", summary: "Solo veo una mano frente a la cámara.", condition: "fair", observations: [], suggestions: [],
+                photo_tips: ["Da un paso atrás hasta una esquina del baño."],
+              } }],
+            });
+          }
           return send(200, {
             id: "msg_fake", type: "message", role: "assistant", model: params.model, stop_reason: "tool_use", stop_sequence: null,
             usage: { input_tokens: 800, output_tokens: 60 },
@@ -200,6 +211,18 @@ http
           if (/cerca/i.test(said)) items.push({ description: "Pintura de cerca", unit: "lf", unit_price: 8 });
           items.push({ description: "Pintura de gabinetes", unit: "job", unit_price: 1200 });
           return toolMsg("record_price_list", { items });
+        }
+        // Loro's price guide: a range for the jobs it knows, "not known" for the rest, by number.
+        if (toolNames.includes("record_guides")) {
+          const jobs = /<jobs>\n([\s\S]*?)\n<\/jobs>/.exec(String(params.messages[0].content))?.[1] ?? "";
+          const guides = jobs.split("\n").map((line) => {
+            const n = Number(/^(\d+)\./.exec(line)?.[1]);
+            if (/pintura interior/i.test(line) && /square foot/.test(line)) return { n, known: true, low: 2.5, high: 4.5, note: "Sube con techos altos y mucha preparación." };
+            if (/mano de obra/i.test(line)) return { n, known: true, low: 60, high: 95, note: "Depende de la experiencia del equipo." };
+            if (/cocina/i.test(line)) return { n, known: true, low: 1800, high: 3200, note: "Sube con gabinetes y reparaciones de pared." };
+            return { n, known: false, low: 0, high: 0, note: "" };
+          });
+          return toolMsg("record_guides", { guides });
         }
         if (toolNames.includes("record_receipt")) {
           const image = params.messages[0].content.find((b) => b.type === "image");

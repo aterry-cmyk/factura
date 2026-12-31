@@ -71,6 +71,21 @@ object CreateRules {
   /** Without the white space around it. */
   fun trimmed(s: String): String = s.trim()
 
+  /** The longest a job's address may be (the server's limit). */
+  const val MAX_ADDRESS = 300
+
+  /**
+   * A job's address the way the server keeps it: one line, single spaces, no control characters,
+   * at most `MAX_ADDRESS` characters (lib/validate.ts `cleanAddress`).
+   */
+  fun address(s: String): String =
+    s.map { ch -> if (ch.isISOControl() || ch == '\u2028' || ch == '\u2029') ' ' else ch }
+      .joinToString("")
+      .replace(Regex("\\s+"), " ")
+      .trim()
+      .take(MAX_ADDRESS)
+      .trim()
+
   /** How many words were said or typed (split on any white space). */
   fun wordCount(text: String): Int {
     var count = 0

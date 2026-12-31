@@ -223,6 +223,7 @@ export interface ParsedRequest {
   customerName: string;        // "" when not said
   items: DraftItem[];
   notes: string;
+  jobAddress: string;          // where the work is done, ONLY if he said or typed it; "" otherwise (Dec 30)
   questions: FollowUp[];       // 0–3 on the first pass, always [] on the second
   model: string;
   promptVersion: string;
@@ -231,6 +232,7 @@ export interface DraftItem extends LineItem { needsConfirm: boolean }   // needs
 export interface FollowUp { question: string; options: string[] }       // question ≤120 chars; ≤4 options, each ≤40
 ```
 Server guarantees: a `"said"` price not found among the amounts in the words, a `"catalog"` price not in the catalog, or a quantity not heard becomes `source: "suggested"` with a `basis` text (e.g. "No escuché este precio con claridad; confírmalo." / "Revisa la cantidad." / "Precio estimado."). `source` is never `"typed"` from this route.
+`jobAddress` is never guessed or completed: the server keeps the model's address only when every number in it, every word of four letters or more and any state's two letters are in the words he said (`saidAddress` in `lib/ai/parse.ts`); otherwise it is `""` and the owner types it. Put it in the review screen's "Dirección del trabajo" field and send it back as `jobAddress` when saving.
 Errors: 400 `empty`; 402 Block; 422 `not_understood`; 501 `ai_setup` / `ai_key`; 502 `ai_failed`. Up to 60 s. Each call counts one AI request.
 
 ### POST /api/transcribe — recording → text (**multipart**)
@@ -251,14 +253,14 @@ Field **`plans`** (one PDF, ≤ 20 MB, must start with `%PDF-`). Up to 120 s. 20
 ```ts
 { v: 1, stage: "speak" | "review", transcript: string, kind: DocKind, chosenKind: DocKind | null,
   customer: Customer, state: string, taxEnabled: boolean, taxRate: string, dueDays: number, reminderDays: number,
-  lateFee: LateFee, payment: PaymentMethods, docLang: Lang, notes: string,
+  lateFee: LateFee, payment: PaymentMethods, docLang: Lang, notes: string, jobAddress?: string,
   aiMeta: { model: string; promptVersion: string } | null,
   items: { description: string; quantity: string; price: string /*dollars text, e.g. "2200" or "49.50"*/; source: PriceSource; basis?: string; confirmed: boolean }[] }
 ```
 `label` = `"Factura para Juan · $2,200.00"` (`<invoice|estimate word>[ para|for <name>][ · <total>]`). Saved 700 ms after each change once something exists (review: any item or a customer name; speak: transcript > 3 chars).
 
 ### /api/customers
-- `GET /api/customers?q=<text>` → **bare array** `(Customer & { id: string })[]`, at most 5, matching name or company (case-insensitive substring), newest first. `q` shorter than 2 chars → `[]`. This is a search, **not a list** of all clients.
+- `GET /api/customers?q=<text>` → **bare array** `(Customer & { id: string; address: string })[]` (`address` = the client's own saved address, `""` if none; the review screen offers it as the job address), at most 5, matching name or company (case-insensitive substring), newest first. `q` shorter than 2 chars → `[]`. This is a search, **not a list** of all clients.
 - `GET /api/customers/<id>` → `{ client: Client }`; 404 `not_found`.
 - `PATCH /api/customers/<id>` body `{ name /*required*/, company, email, phone, address?: string /*≤300*/, notes?: string /*≤2000*/, whatsappOk?: boolean }` → `{ client: Client }`; 400 `{error:"invalid", errors}`; 404. Also updates the customer on that client's projects and **draft** documents.
 - No POST/DELETE: customers are created (or matched by lower-cased name and updated) when a document is saved.
@@ -279,6 +281,7 @@ Body exactly as `Creator.create()` builds it:
   dueDays: number, reminderDays: number, // client sends reminderDays 0 for estimates
   lateFee: LateFee, paymentMethods: PaymentMethods,
   notes: string, transcript: string,
+  jobAddress?: string,                   // where the work is done (Dec 30). Missing on POST = "". On PUT: missing = keep, "" = clear.
   ai?: { model: string, promptVersion: string } }   // from ParsedRequest; omit for hand-typed documents
 ```
 200 `{ "id": "<uuid>" }` — the document is saved as **`draft`**, numbered, with its public token. Also: counts one document for the month, **overwrites the account's defaults** with this body (`saveDefaults`: business, state, tax, dueDays, paymentMethods, and for invoices reminderDays + lateFee; sets `onboarded = true`), and clears the WIP. Errors: 402 Block; 400 `{ error:"invalid", errors }`; 500 `save_failed`.
@@ -292,10 +295,11 @@ Body exactly as `Creator.create()` builds it:
 - `lateFee` (invoices only; estimates always `{type:"none"}`): `flat` → integer `0 < amountCents ≤ 1_000_000`, `graceDays 0..90`; `percent` → `0 < percent ≤ 10`, `graceDays 0..90`; anything else → none.
 - `paymentMethods`: only entries with `enabled === true` are kept; each needs its detail (`check.payableTo` ≤120, `zelle.handle`, `venmo.handle`, `bank.details` ≤400, `card.link` matching `^https://\S+$` ≤300, `other.text` ≤300; `cash` none); at least one.
 - `notes` ≤1000, `transcript` ≤5000 (cut, not rejected).
+- `jobAddress` (optional string): made one line (control characters and line breaks become spaces, runs of spaces collapse, trimmed) and cut at 300 characters, never rejected. Anything that isn't a string counts as the key being missing.
 Totals are computed by the server: line = `round(quantity × unitPriceCents)`, tax = `round(subtotal × taxRate / 100)`, `dueDate = today + dueDays` (UTC).
 
 ### /api/documents/<id>
-- **`PUT`** (no GET or DELETE). Same body as POST. Rewrites a **draft or a sent document** in place (same number and link). A draft's issue date becomes today; a sent one keeps its issue date, and `dueDays` counts from it. 200 `{ id, wasSent }`. Errors 404 `not_found`; 409 `closed` (paid, void, accepted); 400 `kind_changed`; 400 `{error:"invalid",errors}`; 500 `save_failed`. (Until Dec 26 a sent document answered 409 `not_draft`.)
+- **`PUT`** (no GET or DELETE). Same body as POST, with one difference: **`jobAddress` left out keeps the address the document has** (app builds from before Dec 30 send the whole document without the key, and must not wipe an address typed on the website); `jobAddress: ""` clears it. Rewrites a **draft or a sent document** in place (same number and link). A draft's issue date becomes today; a sent one keeps its issue date, and `dueDays` counts from it. 200 `{ id, wasSent }`. Errors 404 `not_found`; 409 `closed` (paid, void, accepted); 400 `kind_changed`; 400 `{error:"invalid",errors}`; 500 `save_failed`. (Until Dec 26 a sent document answered 409 `not_draft`.)
 
 ### PATCH /api/documents/<id>/customer
 Body `{ phone?: "10 digits or +1…", email?: "…" }`: the client's contact on this document and on the saved client. A field left out isn't touched; `""` clears it. 200 `{ customer: { name, company, email, phone } }`. Errors 400 `invalid` (neither field), 400 `phone_invalid`, 400 `invalid_email`, 404 `not_found`, 409 `closed` (void).
@@ -307,6 +311,10 @@ Body `{ phone?: "10 digits or +1…", email?: "…" }`: the client's contact on 
 `{ on: boolean }` → `{ followUps: boolean }` (whether Loro follows this document up after the change). 400 `invalid`, 404 `not_found`.
 
 `GET /api/app/documents/<id>` adds `doc.scheduledSendAt`, `doc.scheduledChannel` (both nullable) and, beside `doc`, `followUps: { on, sent, next: { on: "YYYY-MM-DD", kind } | null }` with `kind` one of `unopened`, `due_soon`, `due`, `overdue`, `expiring`. Each row of `GET /api/app/documents` adds `scheduledSendAt` and `scheduledChannel`.
+
+`GET /api/app/documents/<id>` also has `doc.jobAddress: string` (Dec 30): where the work is done, one line, `""` when the document has none. Show it with the client's details; when it is empty on a draft or sent document, offer "Agregar la dirección del trabajo" / "Add the job address", which opens the edit screen. `POST /api/documents/<id>/convert` copies it to the invoice. The PDF and the client's page print it under "Para" as "DIRECCIÓN DEL TRABAJO" / "JOB ADDRESS"; the email has a row "Trabajo en" / "Job at".
+
+Projects: `Project.address: string` (`""` when none). `POST /api/projects` takes `address?: string` (same cleaning; left empty on a project made from an estimate, it takes the estimate's `jobAddress`). `PATCH /api/projects/<id> { address: string }` → `{ address }` (400 `invalid` when it isn't a string, 404 `not_found`); `""` clears it. The invoices a project makes for its milestones carry the project's address as their `jobAddress`.
 
 ### POST /api/documents/<id>/status
 Body `{ status: DocStatus, via?: "whatsapp" }` → `{ok:true}`. 404 `not_found`; 409 `not_allowed`. Allowed moves (`ALLOWED` in `lib/doc-list.ts`):
@@ -343,7 +351,7 @@ Query = the list filters: `q`, `status` (`all|draft|sent|overdue|paid|void|accep
 Props from Home: `lang`, `defaults: Settings`, `ai`, `cloudVoice`, `cloudEars`, `edit?: Doc` (draft being edited), `resume?: Wip`. Stages: `speak` → (`details`) → `review` → `wizard`.
 
 1. **Speak screen.** Title `speakPrompt` "¿Qué hacemos hoy?" / "What are we doing today?"; subtitle "Dime el trabajo y te hago la factura o el estimado." / "Tell me the job and I'll write the invoice or estimate."; three tappable examples (es: «Factura para Juan, pinté la cocina, $2,200» · «Estimado para Ana: baño completo, $8,500» · «Factura a Carlos, 3 cuartos, $3,100 y materiales $400»). Text box placeholder "Dile a Loro el trabajo…" / "Tell Loro about the job…" ("El trabajo para la factura…/estimado…" when a kind is chosen); footer "Escribe o toca el botón para hablar con Loro" / "Type, or tap the button to talk with Loro". "+" menu: kind switch `makeAuto` Loro decide / `makeInvoice` Factura / `makeEstimate` Estimado (hint "Una factura va a Facturas; un estimado, a Proyectos"), Foto (→ `/api/read-photo`), Planos PDF (→ `/api/read-plans`), "Escribir a mano / Type it myself" (straight to review with one empty typed item). If a WIP exists: "Te quedaste aquí / You left off here" + label, buttons Seguir/Continue (restore) and Descartar/Discard (`DELETE /api/wip`). If `ai` is false: "Loro no está conectado todavía. Mientras tanto, puedes escribir los conceptos tú."
-2. **Getting the words.** Typed: send button (enabled at ≥3 chars) → `understand()`. Voice: mic opens full-screen `VoiceMode` and starts listening. Web listening order (`useSpeech.start`): server transcription (record → `/api/transcribe`) when configured; else Azure streaming with `POST /api/speech-token`; else the device's recognizer. A native client may use its own recognizer and only needs the final text. End of turn: with live words, 1.6 s after the last word (9 s if nothing said); with the recorder, 1.3 s of quiet after speech (9 s of nothing); then 350 ms more before judging. Tapping the orb while Loro talks cuts him off and listens.
+2. **Getting the words.** Typed: send button (enabled at ≥3 chars) → `understand()`. Voice: mic opens full-screen `VoiceMode` and starts listening. Web listening order (`useSpeech.start`): server transcription (record → `/api/transcribe`) when configured; else Azure streaming with `POST /api/speech-token`; else the device's recognizer. A native client may use its own recognizer and only needs the final text. End of turn (Dec 30: Loro waits longer, people stop to think mid-job): on the website's recorder, 2.2 s of quiet after speech (`END_QUIET_MS`; 9 s of nothing); in the apps, with live words, **3.6 s** after the last word while the thought looks unfinished (fewer than 4 words so far, or the last word, lower-cased with punctuation stripped, is one of `y e o u ni de del la el los las un una unos unas para por con en a al que más mas también tambien pero como son es cuesta cuestan vale cobré cobre total precio` in Spanish / `and or the a an for to of with in at plus also but is was costs cost price total by` in English) and **2.4 s** otherwise (9 s if nothing said; "Listo" ends it at once; iPhone: `VoicePause.after` in `native/Sources/LoroVoice/VoicePause.swift`, which uses the list of the language being listened for); then 350 ms more before judging. Tapping the orb while Loro talks cuts him off and listens.
 3. **Too little.** Fewer than 3 words → no request. Loro says (voice mode): some words: "Necesito un poco más. Dime el cliente, el trabajo y el precio." / "I need a bit more. Tell me the client, the job and the price."; none: "No te escuché. Toca el círculo y dime el cliente, el trabajo y el precio." / "I didn't hear you. Tap the circle and tell me the client, the job and the price." On screen: "Solo escuché «…». Dime el cliente, el trabajo y el precio: «Factura para Juan, pinté la cocina, $2,200»." / "No escuché nada. Toca el círculo y dime el trabajo."
 4. **First pass**: `POST /api/parse { transcript }`. While waiting the screen shows, 1.5 s apart: "Leyendo el trabajo…", "Revisando tus precios…", "Armando la factura…", "Casi listo…" (en: "Reading the job…", "Checking your prices…", "Putting it together…", "Almost there…"). Failure: on-screen `blockMessage(code)` or, for `not_understood`, "No entendí los conceptos. Dilo otra vez con cada cosa y su precio, o escríbelos tú." / "I couldn't make out the items. Say it again with each thing and its price, or type them yourself.", else `errorGeneric`; in voice mode Loro says "No te entendí. Dímelo otra vez con cada cosa y su precio." / "I didn't get that. Say it again with each thing and its price."
 5. **Not a job** (voice only): no `customerName`, every item price 0 and fewer than 8 words → nothing opens; Loro says "No escuché un trabajo. Dime el cliente, el trabajo y el precio." / "I didn't hear a job. Tell me the client, the job and the price."; transcript is cleared.
@@ -368,6 +376,12 @@ Props from Home: `lang`, `defaults: Settings`, `ai`, `cloudVoice`, `cloudEars`, 
 How speech is produced (`components/useVoice.ts`): with a cloud voice, the text is split into sentence pieces (`speakPieces`: split on `.!?…`, a piece under 25 chars joins the next), **one `POST /api/speak { text }` per piece, all requested at once, played in order**; clips are cached per text. If a request or playback fails, the rest is spoken by the device's own voice. Without a cloud voice (501) the device voice is used. A spoken turn is considered over after `4000 + 110 × chars` ms at the latest.
 
 `VoiceMode` status lines: "Te escucho / Listening", "Loro está pensando… / Loro is thinking…", "Loro está hablando · toca para interrumpir / Loro is talking · tap to cut in", "Escribiendo lo que dijiste… / Writing down what you said…", "Toca el círculo para hablar / Tap the circle to talk", "Toca el círculo para seguir hablando / Tap the circle to keep talking", "Sin permiso para el micrófono / No microphone permission"; prompt "Dime el trabajo como se lo dirías a tu cliente / Say the job the way you'd tell your client"; buttons Escribir/Type, Listo/Done, Cerrar/Close; link "Cambiar la voz de Loro / Change Loro's voice".
+
+### POST /api/prices/guide — Loro's price guide (Dec 30)
+Signed in, any member; counts as one AI request. Body `{ "items": [{ "description": string /*3–200 chars*/, "unit": "job"|"hour"|"day"|"sqft"|"lf"|"room"|"each" /*anything else = "job"*/, "quantity"?: number /*a document line's quantity; the answer is still for ONE unit*/ }] }`, 1 to 12 items.
+200 (`Cache-Control: no-store`): `{ "guides": ({ lowCents: number, highCents: number, note: string } | null)[], "yours": ({ cents: number, unit: PriceUnit, from: "list" | "past" } | null)[], "state": string }`. `guides[i]` / `yours[i]` belong to `items[i]`; `null` guide = Loro has no guide for that job with that unit; `yours` is his own number for the same job word for word (`"list"` = his price list, `"past"` = what he charged before, always unit `job`).
+Errors: 400 `invalid`; 401 `signed_out`; 402 Block; 501 `ai_setup` / `ai_key`; 502 `guide_failed`. A server from before Dec 30 answers 404: the apps say "Todavía no está disponible. Actualiza Loro en unos días."
+What the screens do with it (the website and the iPhone app; Android is built against the same rules): **Mis precios** has one button per group, "Guía de precios de Loro"; one tap asks for the group's lines that have a job name (3+ characters) and no guide yet, the ones without a price first, 12 at most; under each line the range ("Lo típico: $2.50–$4.50 por pie² en MD." + note), three amounts to tap (low, the round middle `guideMid`, high) that fill the price box and save nothing until Guardar, a warning when his price is under 60% of the low end or over 160% of the high end, and one caution at the foot once a guide shows. A guide belongs to the job name and unit it was asked for. **Review of a document**: under each line with a description of 3+ characters, the link "¿Cuánto cobrar?" asks for that one line (`unit: "job"`, `quantity` when it isn't 1); a tapped amount is the line's price as typed by him (`source: "typed"`, confirmed); changing the description or the quantity brings the link back. Numbers and wording: `lib/price-guide.ts`; on iPhone `GuideLogic` in `native/Sources/LoroKit/Models/PriceGuide.swift` (the iPhone draws Loro's sparkle as an icon where the website writes "✦", and also offers the guide in the first-time prices step and for the common jobs of Mis precios).
 
 ## 6. Chat with Loro — /api/loro
 
@@ -545,6 +559,7 @@ export interface Doc {
   lateFee: LateFee;
   paymentMethods: PaymentMethods;
   notes: string;
+  jobAddress: string;          // where the work is done; "" when none (Dec 30)
   publicToken: string;
   sentAt: string | null;
   viewedAt?: string | null;

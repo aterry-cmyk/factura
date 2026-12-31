@@ -15,7 +15,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const lang = settings.lang;
   const es = lang === "es";
   const estimate: PlannerEstimate | null = doc && doc.kind === "estimate"
-    ? { id: doc.id, number: doc.number, customer: doc.customer, totalCents: doc.totalCents, summary: doc.items[0]?.description.slice(0, 160) ?? doc.number }
+    ? { id: doc.id, number: doc.number, customer: doc.customer, totalCents: doc.totalCents, jobAddress: doc.jobAddress, summary: doc.items[0]?.description.slice(0, 160) ?? doc.number }
     : null;
   return (
     <main className="wrap" data-loro="inline">

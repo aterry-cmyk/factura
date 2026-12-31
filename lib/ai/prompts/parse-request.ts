@@ -2,7 +2,7 @@ import type { PriceUnit } from "@/lib/my-prices";
 import type { Lang } from "@/lib/types";
 import { tradeGuideText, TRADES_VERSION } from "./trades";
 
-export const PARSE_PROMPT_VERSION = `parse-request@6+${TRADES_VERSION}`;
+export const PARSE_PROMPT_VERSION = `parse-request@7+${TRADES_VERSION}`;
 
 /** A follow-up question and the owner's answer, sent back for the second pass. */
 export interface DetailAnswer {
@@ -79,7 +79,8 @@ export function parseSystemPrompt(lang: Lang, today: string, opts: { ask?: AskMo
     "- Never use a price-list line for a different kind of work: interior painting is not exterior painting, and an hourly rate is not the price of a job he described without hours. When neither his list nor his past prices has the same job, the price is \"suggested\".",
     "- price_source \"suggested\": he didn't say a price and it isn't in his price list or his past prices. You are the estimator: give a fair, typical US price for the work in his area of trade, conservative rather than high, and a one-sentence basis in " + language + " (e.g. \"Típico para 200 pies² de pintura interior, mano de obra\"). The owner will confirm or change it.",
     "- Don't invent items he didn't mention. Materials, travel or tax are only items if he said them. Never add sales tax as an item: the app asks about tax separately.",
-    "- notes: anything else he wants on the document (job address, warranty, \"50% upfront\"), in his words. Empty string if none.",
+    "- job_address: where the work is done, ONLY when he said or typed an address or place for the job (\"en la 4500 Georgia Avenue\", \"at 12 Oak Street, Rockville\", \"en la casa de la calle Ocho\"). Write it with the words and numbers he used, in the usual order of an address; only the order and the capital letters may change. Never guess it, never complete it and never look it up: no city, state, zip code, apartment or street type he didn't say, and never the customer's or the business's address unless he said the work is there. Empty string when he gave none. The app drops an address with any number or name he didn't say. It is not repeated in notes.",
+    "- notes: anything else he wants on the document (warranty, \"50% upfront\"), in his words. Empty string if none.",
     ask === "necessary"
       ? "- questions: in " + language + ". You are in a chat with him, where every question is another message, so ask ONLY what you can't write the line without: how many units when his price list gives a rate per unit and he didn't say the number (always ask that), or what the work was when his words don't say it at all. Never ask for something that would merely make the invoice more complete (type, material, which rooms, interior or exterior, what was included): write the line with what he said. One idea per question, at most 8 words, at most 2 questions, with 2 to 4 short likely answers in options. Never ask about the price, the customer's name or contact, the due date, tax or payment: the app asks those itself. Usually this list is empty."
       : "- questions: follow-up questions for the owner, asked before the invoice is made, in " + language + " (the language he speaks to you, even when the document is in another language). Ask only what a professional invoice for this trade would state and he didn't say: how many units, which type or material, interior or exterior, which rooms or areas, whether removal/disposal or materials were included. One idea per question, at most 8 words, the most useful first, at most 3 in total. Give 2 to 4 short likely answers in options (\"1\", \"2\", \"3\"; \"Vinilo\", \"Aluminio\", \"Madera\"; \"Sí\", \"No\") so he can tap one; he can also answer in his own words or skip. Never ask about the price, the customer's name or contact, the due date, tax or payment: the app asks those itself. If his request already says what matters, return an empty list.",
@@ -154,6 +155,7 @@ export const RECORD_TOOL = {
           required: ["description", "detail", "quantity", "unit_price", "price_source"],
         },
       },
+      job_address: { type: "string", description: "Where the work is done, exactly as he said it. Empty string if he gave no address. Never guessed or completed." },
       notes: { type: "string" },
       say: { type: "string", description: "What Loro says out loud to him right now: 1 to 3 short, natural spoken sentences." },
       questions: {
@@ -170,7 +172,7 @@ export const RECORD_TOOL = {
         },
       },
     },
-    required: ["kind", "customer_name", "items", "notes", "say", "questions"],
+    required: ["kind", "customer_name", "items", "job_address", "notes", "say", "questions"],
   },
 };
 

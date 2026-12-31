@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import com.loroai.app.data.Lang
 import com.loroai.app.data.Money
 import com.loroai.app.data.PriceSource
+import com.loroai.app.docs.GuideBlock
+import com.loroai.app.docs.GuideLogic
+import com.loroai.app.docs.GuideView
 import com.loroai.app.kit.ButtonKind
 import com.loroai.app.kit.ButtonSize
 import com.loroai.app.kit.Card
@@ -229,6 +232,40 @@ private fun ReviewPage(
           error = if (c.email.isEmpty()) null else problems.sentence("customer.email"),
         )
         LoroText(t.contactHint, TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
+        // Where the work is done: right under how to reach the client. Optional.
+        LongField(
+          value = draft.jobAddress,
+          onValueChange = { v -> model.draft = model.draft.copy(jobAddress = v.take(CreateRules.MAX_ADDRESS)) },
+          label = t.jobAddress, placeholder = t.w("812 Maple Ave, Rockville, MD", "812 Maple Ave, Rockville, MD"),
+          minLines = 1, maxLines = 3, typing = Typing.Words,
+        )
+        LoroText(t.jobAddressHint(draft.kind), TypeStyle.Caption, Palette.muted, modifier = Modifier.padding(horizontal = Space.xxs))
+        val offer = model.addressOffer
+        AnimatedVisibility(visible = offer != null, enter = Motion.riseIn(), exit = Motion.riseOut()) {
+          // Kept while it leaves, so the words don't vanish before the row does.
+          val last = remember { mutableStateOf(offer) }
+          if (offer != null) last.value = offer
+          val o = last.value
+          if (o != null) {
+            // A row, not a button: an address is long and has to wrap.
+            val shape = RoundedCornerShape(Radius.md)
+            Pressable(onClick = { model.useClientAddress() }, modifier = Modifier.fillMaxWidth(), amount = 0.98f, alignment = Alignment.CenterStart) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = Sizes.tap)
+                  .background(Palette.surface, shape)
+                  .border(1.dp, Palette.line, shape)
+                  .padding(horizontal = Space.sm, vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+              ) {
+                LoroGlyph(LoroIcon.Pin, tint = Palette.muted, size = 18.dp)
+                LoroText(t.jobAddressUse(o.name, o.address), TypeStyle.Support, Palette.ink, modifier = Modifier.weight(1f))
+              }
+            }
+          }
+        }
         if (companyOpen) {
           LongField(
             value = c.company,
@@ -262,6 +299,10 @@ private fun ReviewPage(
               setPrice = { v -> model.draft = model.draft.setPrice(line.id, v) },
               setConfirmed = { yes -> model.draft = model.draft.setConfirmed(line.id, yes) },
               remove = { model.draft = model.draft.removeLine(line.id) },
+              guide = model.lineGuide(line),
+              offersGuide = model.offersGuide(line),
+              askGuide = { scope.launch { if (model.askLineGuide(line.id)) haptics.select() else haptics.error() } },
+              useGuide = { cents -> model.useLineGuide(line.id, cents) },
               canSavePrice = CreateRules.myPriceDraft(line) != null,
               priceSave = model.priceSave(line),
               savePrice = {
@@ -458,6 +499,12 @@ private fun LineCard(
   canSavePrice: Boolean,
   priceSave: PriceSave.State?,
   savePrice: () -> Unit,
+  /** Loro's price guide for this line, once asked for. */
+  guide: GuideView?,
+  /** The line says what the work is: "¿Cuánto cobrar?" is offered. */
+  offersGuide: Boolean,
+  askGuide: () -> Unit,
+  useGuide: (Int) -> Unit,
 ) {
   val t = CreateText(lang)
   val shape = RoundedCornerShape(Radius.lg)
@@ -494,6 +541,23 @@ private fun LineCard(
         onValueChange = { v -> if (v != line.price) setPrice(v) },
         modifier = Modifier.weight(1f), placeholder = "0.00", kind = FieldKind.Number,
       )
+    }
+    // Loro's guide: what is typical for this work, and three amounts to tap. It never sets a price by itself.
+    if (offersGuide) {
+      if (guide == null || guide is GuideView.Bad) {
+        LoroButton(GuideLogic.lineButton(t.w), onClick = askGuide, kind = ButtonKind.Quiet, size = ButtonSize.Compact, fill = false)
+      }
+      if (guide != null) {
+        GuideBlock(
+          view = guide, lang = lang,
+          range = { g -> GuideLogic.lineRange(g, line.quantityValue, (guide as? GuideView.Ok)?.state ?: "", lang) },
+          detail = { v -> GuideLogic.detail(v.guide.note, v.yours, lang) },
+          none = GuideLogic.noneForLine(t.w),
+          priceCents = line.cents,
+          onUse = useGuide,
+          caution = GuideLogic.lineCaution(t.w),
+        )
+      }
     }
     if (line.source == PriceSource.SUGGESTED) {
       val basis = line.basis

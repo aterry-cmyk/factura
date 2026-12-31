@@ -192,10 +192,22 @@ export async function renderPdf(
   const b = doc.business;
   const c = doc.customer;
   const fromBottom = party(M, t.billFrom, b.name, [b.ownerName, ...businessLines(doc)].filter(Boolean).map((s) => ({ s })));
-  const toBottom = party(col2, t.billTo, c.name, [
+  let toBottom = party(col2, t.billTo, c.name, [
     ...(c.company ? [{ s: c.company, ink: true }] : []),
     ...[c.email, c.phone ? displayPhone(c.phone) : ""].filter(Boolean).map((s) => ({ s })),
   ]);
+  // Where the work is done, under who it is for: its own small heading, wrapped inside the column.
+  // The lines below start under whichever column is longest, so a long address never overlaps them.
+  if (doc.jobAddress) {
+    let yy = toBottom - 7;
+    label(t.jobAddress, col2, yy);
+    yy -= 13.5;
+    for (const l of wrapAtCommas(doc.jobAddress, font, 9.5, colW)) {
+      text(l, col2, yy, 9.5, font, INK);
+      yy -= 12.8;
+    }
+    toBottom = yy;
+  }
 
   const CARD_H = 96;
   const cardTop = y + 10;

@@ -18,6 +18,7 @@ import { followUpState } from "@/lib/reminders";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { headerUser, pageCtx } from "@/lib/session";
+import { mapsUrl } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,15 @@ export default async function DocumentPage({ params, searchParams }: { params: P
               : `${doc.customer.name || "The client"} hasn't opened it yet. I'll tell you when they do.`}
         </p>
       )}
+      {doc.jobAddress ? (
+        <p className="job-line" data-testid="job-address-line">
+          <span className="muted">{t.jobAddress}:</span>{" "}
+          <a href={mapsUrl(doc.jobAddress)} target="_blank" rel="noopener noreferrer" title={t.openMap}>{doc.jobAddress}</a>
+        </p>
+      ) : doc.status === "draft" || doc.status === "sent" ? (
+        // The edit screen already has the field: this only takes him there.
+        <p className="job-line"><a href={`/?edit=${doc.id}`} data-testid="add-job-address">{t.jobAddressAdd}</a></p>
+      ) : null}
       <DocActions
         doc={{ id: doc.id, kind: doc.kind, status: doc.status, customer: doc.customer, publicToken: doc.publicToken }}
         lang={settings.lang}

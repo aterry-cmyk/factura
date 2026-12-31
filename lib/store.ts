@@ -127,11 +127,12 @@ export async function catalog(acct: string, limit = 60): Promise<CatalogEntry[]>
     .map((r) => ({ description: s(r.description), unitPriceCents: n(r.cents) }));
 }
 
-export async function findCustomers(acct: string, query: string): Promise<(Customer & { id: string })[]> {
+/** A saved client by name or company. `address` is the client's own, offered as the job address. */
+export async function findCustomers(acct: string, query: string): Promise<(Customer & { id: string; address: string })[]> {
   const q = `%${query.trim().toLowerCase()}%`;
   const rows = await sql()`select * from customers where account_id = ${acct} and (lower(name) like ${q} or lower(company) like ${q})
     order by created_at desc limit 5`;
-  return rows.map((r) => ({ id: s(r.id), name: s(r.name), company: s(r.company), email: s(r.email), phone: s(r.phone) }));
+  return rows.map((r) => ({ id: s(r.id), name: s(r.name), company: s(r.company), email: s(r.email), phone: s(r.phone), address: s(r.address) }));
 }
 
 function toDoc(r: Row): Doc {
@@ -156,6 +157,7 @@ function toDoc(r: Row): Doc {
     lateFee: r.late_fee as LateFee,
     paymentMethods: r.payment_methods as PaymentMethods,
     notes: s(r.notes),
+    jobAddress: s(r.job_address),
     publicToken: s(r.public_token),
     sentAt: iso(r.sent_at),
     viewedAt: iso(r.viewed_at),
@@ -227,11 +229,11 @@ export async function createDocument(
     }
     const [row] = await tx`insert into documents (account_id, kind, number, customer_id, customer, business, lang, items, state,
         tax_rate, subtotal_cents, tax_cents, total_cents, issue_date, due_date, reminder_days, late_fee,
-        payment_methods, notes, transcript, ai_model, prompt_version, public_token, converted_from)
+        payment_methods, notes, job_address, transcript, ai_model, prompt_version, public_token, converted_from)
       values (${acct}, ${d.kind}, ${number}, ${customerId}, ${tx.json(d.customer as never)}, ${tx.json(d.business as never)},
         ${d.lang}, ${tx.json(d.items as never)}, ${d.state}, ${d.taxRate}, ${t.subtotalCents}, ${t.taxCents},
         ${t.totalCents}, ${meta.today}, ${addDays(meta.today, d.dueDays)}, ${d.reminderDays},
-        ${tx.json(d.lateFee as never)}, ${tx.json(d.paymentMethods as never)}, ${d.notes}, ${d.transcript},
+        ${tx.json(d.lateFee as never)}, ${tx.json(d.paymentMethods as never)}, ${d.notes}, ${d.jobAddress ?? ""}, ${d.transcript},
         ${meta.model ?? null}, ${meta.promptVersion ?? null}, ${newToken()}, ${meta.convertedFrom ?? null})
       returning *`;
     await tx`insert into events (document_id, kind, detail, platform, user_id)
@@ -496,6 +498,7 @@ export async function takeScheduled(limit = 100): Promise<{ doc: Doc; channel: S
  * Rewrites a document in place: same number and link, new contents and totals. A draft takes today
  * as its date; one already sent keeps the day it was issued, and its due date counts from there.
  * Only a draft or a sent, unpaid document changes; anything else is left exactly as it is.
+ * The job address is kept when the input doesn't carry one (older apps); "" clears it.
  */
 export async function updateDocument(acct: string, id: string, d: DraftInput, today: string): Promise<boolean> {
   const t = totals(d.items, d.taxRate);
@@ -507,7 +510,8 @@ export async function updateDocument(acct: string, id: string, d: DraftInput, to
     due_date = (case when status = 'draft' then ${today}::date else issue_date end) + ${d.dueDays}::int,
     reminder_days = ${d.reminderDays},
     late_fee = ${db.json(d.lateFee as never)}, payment_methods = ${db.json(d.paymentMethods as never)},
-    notes = ${d.notes}, updated_at = now()
+    notes = ${d.notes},
+    job_address = ${d.jobAddress === undefined ? db`job_address` : d.jobAddress}, updated_at = now()
     where account_id = ${acct} and id = ${id} and status in ('draft','sent') returning customer_id`;
   if (!rows.length) return false;
   // A phone or email typed while editing is kept for that client's next document too.

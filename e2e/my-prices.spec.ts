@@ -522,3 +522,81 @@ test("the first-time questions ask what he charges, with the jobs of the trades 
     ["", "Día de trabajo", "day", 40000], ["flooring", "Instalación de piso de madera", "sqft", 475], ["painting", "Pintura de un cuarto", "room", 45000], ["painting", "Pintura interior", "sqft", 300],
   ]);
 });
+
+test("Loro's price guide: what's typical for a group's jobs in one question, an amount to tap, and a word when his price is far from it", async ({ page, request }) => {
+  expect((await request.post("/api/prices/guide", { data: { items: [{ description: "Pintura interior", unit: "sqft" }] } })).status()).toBe(401);
+  const sql = db();
+  await sql`update settings set state = 'MD'`;
+  await sql.end();
+  await signIn(page);
+  await page.goto("/prices");
+  expect((await call(page, "/api/prices/guide", "POST", { items: [] })).status).toBe(400);
+  expect((await call(page, "/api/prices/guide", "POST", { items: [{ description: "ab", unit: "job" }] })).status).toBe(400);
+  const asked = async () => ((await (await page.request.get(`${FAKE}/_calls`)).json()) as { body: string }[]).filter((c) => c.body.includes("record_guides"));
+  const before = (await asked()).length;
+
+  const painting = page.locator('[data-group="painting"]');
+  await expect(page.getByTestId("price-guide")).toHaveCount(0);
+  await painting.getByTestId("guide-group").click();
+  const guide = row(page, "Pintura interior").getByTestId("price-guide");
+  await expect(guide).toContainText("Lo típico: $2.50–$4.50 por pie² en MD. Sube con techos altos y mucha preparación.");
+  // A job Loro doesn't know gets no range, and it says so.
+  await expect(row(page, "Pintura de un cuarto").getByTestId("price-guide")).toHaveText("Loro no tiene una guía para este trabajo con esta unidad.");
+  await expect(page.getByTestId("guide-caution")).toContainText("tu precio lo decides tú");
+  // The whole group went in one question, each job with its number and its unit in words.
+  const sent = await asked();
+  expect(sent.length).toBe(before + 1);
+  expect(JSON.parse(sent.at(-1)!.body).messages[0].content).toMatch(/\d\. Pintura interior \| priced per: one square foot/);
+  await expect(painting.getByTestId("guide-group")).toBeDisabled(); // nothing left to ask in this group
+
+  // Tapping an amount fills the price box; nothing is saved until Guardar.
+  await guide.getByRole("button", { name: "Usar $4.50 para Pintura interior" }).click();
+  await expect(priceOf(page, "Pintura interior")).toHaveValue("4.50");
+  await expect(row(page, "Pintura interior")).toHaveAttribute("data-saved", "no");
+  // Far under what's typical: Loro says so, and it's still his to decide.
+  await priceOf(page, "Pintura interior").fill("1");
+  await expect(guide.getByRole("status")).toContainText("muy por debajo de lo típico");
+  mkdirSync(OUT, { recursive: true });
+  await row(page, "Pintura interior").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/guide.png`, animations: "disabled" });
+  // The guide was for that job per square foot: per room, it's gone.
+  await row(page, "Pintura interior").locator("select").selectOption("room");
+  await expect(row(page, "Pintura interior").getByTestId("price-guide")).toHaveCount(0);
+
+  // What the phone apps get from the same route.
+  const api = await call(page, "/api/prices/guide", "POST", { items: [{ description: "Pintura interior", unit: "sqft" }, { description: "Algo raro", unit: "job" }] });
+  keep("guide", api.json);
+  expect(api.status).toBe(200);
+  expect(api.cache).toContain("no-store");
+  expect(api.json.guides).toEqual([{ lowCents: 250, highCents: 450, note: "Sube con techos altos y mucha preparación." }, null]);
+  expect(api.json.yours).toEqual([{ cents: 300, unit: "sqft", from: "list" }, null]);
+  expect(api.json.state).toBe("MD");
+});
+
+test("on an invoice line: what's typical for that work, an amount to tap, and it's asked again when the work changes", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/");
+  await page.getByLabel("O escríbelo aquí").fill("Factura para Ana, pintar la cocina 2200");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.getByRole("heading", { name: "Revisa los conceptos" })).toBeVisible();
+  const item = page.getByTestId("item");
+  const price = item.getByLabel("Precio", { exact: true });
+  await expect(price).toHaveValue("2200");
+  const guide = item.getByTestId("line-guide");
+  await guide.getByTestId("line-guide-ask").click();
+  await expect(guide).toContainText("Lo típico: $1,800–$3,200 en MD. Sube con gabinetes y reparaciones de pared.");
+  await expect(guide).toContainText("tu precio lo decides tú");
+  await expect(guide.getByRole("status")).toHaveCount(0); // $2,200 is within reason: nothing to say
+  await guide.getByRole("button", { name: "Usar $2,500.00" }).click();
+  await expect(price).toHaveValue("2500");
+  await price.fill("500");
+  await expect(guide.getByRole("status")).toContainText("muy por debajo de lo típico");
+  mkdirSync(OUT, { recursive: true });
+  await item.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/line-guide.png`, animations: "disabled" });
+  // Never in the way: he can still go on with his own price.
+  await expect(page.getByRole("button", { name: "Siguiente" })).toBeEnabled();
+  // Another job is another question.
+  await item.getByLabel("Descripción").fill("Pintar la cocina y el pasillo");
+  await expect(guide.getByTestId("line-guide-ask")).toBeVisible();
+});

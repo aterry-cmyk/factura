@@ -210,8 +210,10 @@ test("GET /api/app/documents/<id> returns the document, its history and how it c
     id: invoiceId, kind: "invoice", number: "F-0001", status: "sent", lang: "es", state: "MD", taxRate: 0,
     customer: { name: "Juan Pérez", company: "Pérez & Hijos", email: "juan@example.com", phone: "+13015550111" },
     items: [{ description: "Pintura de cocina", quantity: 1, unitPriceCents: 120_000, source: "said" }],
-    subtotalCents: 120_000, taxCents: 0, totalCents: 120_000, reminderDays: 7, lateFee: { type: "none" }, paymentMethods: { cash: { enabled: true } }, notes: "", viewCount: 0,
+    subtotalCents: 120_000, taxCents: 0, totalCents: 120_000, reminderDays: 7, lateFee: { type: "none" }, paymentMethods: { cash: { enabled: true } }, notes: "", jobAddress: "", viewCount: 0,
   });
+  // Where the work is done: always a string on the app's document, "" when there is none.
+  expect(typeof d.jobAddress).toBe("string");
   expect("accountId" in d).toBe(false);
   // Every part the app's Doc needs is there and typed, down to the six lines of the business.
   for (const k of ["name", "ownerName", "address", "phone", "email", "website"]) expect(typeof d.business[k], `business.${k}`).toBe("string");
@@ -292,6 +294,33 @@ test("GET /api/app/clients lists every client with what they owe", async ({ page
   // By name: Ana (an accepted estimate, nothing owed), then Juan (one invoice sent).
   expect(r.json.clients[0]).toMatchObject({ name: "Ana López", company: "", email: "ana@example.com", phone: "+13015550100", projects: 0, documents: 1, owedCents: 0, paidCents: 0 });
   expect(r.json.clients[1]).toMatchObject({ name: "Juan Pérez", company: "Pérez & Hijos", email: "juan@example.com", phone: "+13015550111", projects: 0, documents: 1, owedCents: 120_000, paidCents: 0 });
+});
+
+test("the job address: saved with the document, on the app's document, and kept by a save that doesn't send it", async ({ page }) => {
+  await signIn(page);
+  const JUAN = { name: "Juan Pérez", company: "Pérez & Hijos", email: "juan@example.com", phone: "301-555-0111" };
+  const body = draft("invoice", JUAN, [{ description: "Pintura de sala", quantity: 1, unitPriceCents: 90_000 }]);
+  const at = "12345 Old Georgetown Road, Apartment 1204, North Bethesda, MD 20852";
+  const made = await call(page, "/api/documents", "POST", { ...body, jobAddress: `  12345 Old Georgetown Road,\n Apartment 1204,  North Bethesda, MD 20852 ` });
+  expect(made.status).toBe(200);
+  const id = String(made.json!.id);
+  const address = async () => (await get(page, `/api/app/documents/${id}`)).json.doc.jobAddress;
+  // One clean line, as the server keeps it.
+  expect(await address()).toBe(at);
+  keep("document-with-job-address", (await get(page, `/api/app/documents/${id}`)).json);
+  // The builds already out send the whole document without the key: nothing is wiped.
+  expect((await call(page, `/api/documents/${id}`, "PUT", { ...body, notes: "Garantía de 1 año" })).status).toBe(200);
+  expect(await address()).toBe(at);
+  expect((await get(page, `/api/app/documents/${id}`)).json.doc.notes).toBe("Garantía de 1 año");
+  // A new one replaces it; an empty string clears it.
+  expect((await call(page, `/api/documents/${id}`, "PUT", { ...body, jobAddress: "4500 Georgia Avenue, Washington" })).status).toBe(200);
+  expect(await address()).toBe("4500 Georgia Avenue, Washington");
+  expect((await call(page, `/api/documents/${id}`, "PUT", { ...body, jobAddress: "" })).status).toBe(200);
+  expect(await address()).toBe("");
+  // The client search carries the client's own saved address (here none), for the one-tap offer.
+  const found = await get(page, "/api/customers?q=juan");
+  expect(found.json).toHaveLength(1);
+  expect(found.json[0]).toMatchObject({ name: "Juan Pérez", address: "" });
 });
 
 test("GET /api/me tells the app when the setup questions still have to be answered", async ({ page }) => {

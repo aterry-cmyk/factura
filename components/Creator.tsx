@@ -8,6 +8,7 @@ import type { Doc, DocKind, Lang, LateFee, PaymentMethods, PriceSource, Settings
 import { REMINDER_CHOICES } from "@/lib/types";
 import { localeFor, speaksLocal, spokenSummary } from "@/lib/voice";
 import { flavor } from "@/lib/persona";
+import { LineGuide } from "./LineGuide";
 import { useSpeech } from "./useSpeech";
 import { VoiceMode } from "./VoiceMode";
 import { useVoice } from "./useVoice";
@@ -31,6 +32,8 @@ interface Parsed {
   customerName: string;
   items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string; needsConfirm: boolean }[];
   notes: string;
+  /** Where the work is done, when he said it ("" otherwise; missing from an older server). */
+  jobAddress?: string;
   questions: { question: string; options: string[] }[];
   /** What Loro says out loud about the draft, in his own words (the server checked its amounts). */
   say?: string;
@@ -70,6 +73,8 @@ export interface Prefill {
   kind: DocKind;
   items: { description: string; detail?: string; quantity: number; unitPriceCents: number; source: PriceSource; basis?: string }[];
   notes: string;
+  /** Where the work is done, when the estimator knows it. */
+  jobAddress?: string;
   ai: { model: string; promptVersion: string };
 }
 
@@ -129,6 +134,9 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
   const [payment, setPayment] = useState<PaymentMethods>(edit?.paymentMethods ?? defaults.paymentMethods);
   const [docLang, setDocLang] = useState<Lang>(edit?.lang ?? lang);
   const [notes, setNotes] = useState(edit?.notes ?? prefill?.notes ?? "");
+  const [jobAddress, setJobAddress] = useState(edit?.jobAddress ?? prefill?.jobAddress ?? "");
+  /** The saved client with this exact name, when they have an address of their own: offered in one tap. */
+  const [clientAddress, setClientAddress] = useState<{ name: string; address: string } | null>(null);
   const [step, setStep] = useState(0);
   const [suggestions, setSuggestions] = useState<{ id: string; name: string; company: string; email: string; phone: string }[]>([]);
 
@@ -418,6 +426,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     setCustomer((c) => ({ ...c, name: p.customerName || c.name }));
     setItems(toEditItems(p.items, true));
     setNotes(p.notes);
+    // An address he said fills the field; with none, what is already typed stays.
+    if (p.jobAddress) setJobAddress(p.jobAddress);
     setAiMeta({ model: p.model, promptVersion: p.promptVersion });
     if (p.customerName) lookupCustomer(p.customerName);
     // Loro's own words when the server wrote them; the plain summary otherwise.
@@ -498,6 +508,25 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     if (res?.ok) setSuggestions(await res.json());
   }
 
+  // The client's own saved address, looked up by name while the review screen is open, so the job
+  // address can be filled in one tap when the work is at their place.
+  const clientName = customer.name.trim();
+  useEffect(() => {
+    if (stage !== "review" || clientName.length < 2) return setClientAddress(null);
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      const res = await fetch(`/api/customers?q=${encodeURIComponent(clientName)}`).catch(() => null);
+      if (stale || !res?.ok) return;
+      const list = (await res.json().catch(() => [])) as { name?: string; address?: string }[];
+      const match = Array.isArray(list) ? list.find((c) => (c.name ?? "").toLowerCase() === clientName.toLowerCase() && (c.address ?? "").trim()) : undefined;
+      setClientAddress(match ? { name: match.name ?? clientName, address: (match.address ?? "").trim() } : null);
+    }, 350);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [stage, clientName]);
+
   const updateItem = (key: number, patch: Partial<EditItem>) =>
     setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
 
@@ -539,10 +568,10 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     return {
       v: 1,
       stage: stage === "wizard" || stage === "review" ? "review" : "speak",
-      transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta,
+      transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, jobAddress, aiMeta,
       items: items.map(({ description, detail, quantity, price, source, basis, confirmed }) => ({ description, detail, quantity, price, source, basis, confirmed })),
     };
-  }, [stage, transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, aiMeta, items]);
+  }, [stage, transcript, kind, chosenKind, customer, state, taxEnabled, taxRate, dueDays, reminderDays, lateFee, payment, docLang, notes, jobAddress, aiMeta, items]);
   const lastSaved = useRef("");
   useEffect(() => {
     // While an offer from last time is on screen, nothing new overwrites it until he picks.
@@ -574,6 +603,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
     if (d.payment && typeof d.payment === "object") setPayment(d.payment as PaymentMethods);
     if (d.docLang === "es" || d.docLang === "en") setDocLang(d.docLang);
     setNotes(str(d.notes));
+    setJobAddress(str(d.jobAddress));
     const ai = d.aiMeta as { model?: unknown; promptVersion?: unknown } | null;
     if (ai && typeof ai.model === "string" && typeof ai.promptVersion === "string") setAiMeta({ model: ai.model, promptVersion: ai.promptVersion });
     const list = Array.isArray(d.items) ? (d.items as Record<string, unknown>[]) : [];
@@ -660,6 +690,7 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
       lateFee,
       paymentMethods: payment,
       notes,
+      jobAddress,
       transcript,
       ai: aiMeta ?? undefined,
     };
@@ -940,6 +971,16 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
           <p className="muted small" style={{ margin: 0 }} data-testid="contact-why">
             {lang === "es" ? `Para mandarle ${kind === "invoice" ? "la factura" : "el estimado"} por texto o correo.` : `To send them the ${kind === "invoice" ? "invoice" : "estimate"} by text or email.`}
           </p>
+          <div>
+            <label htmlFor="job-address">{t.jobAddress}</label>
+            <input id="job-address" value={jobAddress} onChange={(e) => setJobAddress(e.target.value)} maxLength={300} autoComplete="off" data-testid="job-address" />
+            <p className="muted small" style={{ margin: "4px 0 0" }} data-testid="job-address-hint">{kind === "invoice" ? t.jobAddressHint : t.jobAddressHintEstimate}</p>
+            {!jobAddress.trim() && clientAddress && (
+              <button type="button" className="btn small" style={{ marginTop: 8, textAlign: "left", whiteSpace: "normal", height: "auto" }} onClick={() => setJobAddress(clientAddress.address)} data-testid="job-address-use">
+                {t.jobAddressUse(clientAddress.name, clientAddress.address)}
+              </button>
+            )}
+          </div>
           {items.map((i, n) => {
             const attention = i.source === "suggested" && !i.confirmed;
             const cents = parseMoney(i.price);
@@ -966,6 +1007,8 @@ export function Creator({ lang, defaults, ai, cloudVoice = false, cloudEars = fa
                       onChange={(e) => updateItem(i.key, { price: e.target.value, source: "typed", confirmed: true, basis: undefined })}
                     /></div>
                 </div>
+                {/* Loro's guide for this line: what's typical, to decide with. Tapping an amount is him choosing it. */}
+                {ai && <LineGuide lang={lang} description={i.description} quantity={Number(i.quantity) || 1} priceCents={cents} onUse={(c) => updateItem(i.key, { price: centsText(c), source: "typed", confirmed: true, basis: undefined })} />}
                 <div style={{ marginTop: 8 }}><span className="field-label">{t.itemDetail}</span>
                   <textarea aria-label={t.itemDetail} data-testid="item-detail" rows={2} maxLength={400} value={i.detail ?? ""} placeholder={t.itemDetailHint}
                     onChange={(e) => updateItem(i.key, { detail: e.target.value })} /></div>

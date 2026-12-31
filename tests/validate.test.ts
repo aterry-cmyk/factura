@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePhone, validateDraft } from "@/lib/validate";
+import { cleanAddress, mapsUrl, normalizePhone, validateDraft } from "@/lib/validate";
 
 const good = {
   kind: "invoice",
@@ -81,5 +81,36 @@ describe("validateDraft", () => {
     expect(normalizePhone("1 (240) 555-0101")).toBe("+12405550101");
     expect(normalizePhone("")).toBe("");
     expect(normalizePhone("12345")).toBeNull();
+  });
+});
+
+describe("the job address", () => {
+  it("is one clean line: no control characters or line breaks, spaces collapsed, at most 300 characters", () => {
+    expect(cleanAddress("  12345 Old Georgetown Road,\n  Apartment 1204,\tNorth  Bethesda, MD 20852 \u0000 ")).toBe("12345 Old Georgetown Road, Apartment 1204, North Bethesda, MD 20852");
+    expect(cleanAddress("Calle\u0007 Ocho\u2028#12\r\nMiami")).toBe("Calle Ocho #12 Miami");
+    expect(cleanAddress("Avenida Peña 45, Ñuñoa")).toBe("Avenida Peña 45, Ñuñoa");
+    expect(cleanAddress("x".repeat(299) + " yz")).toBe("x".repeat(299));
+    expect(cleanAddress("x".repeat(400))).toHaveLength(300);
+    for (const v of [undefined, null, 42, {}, ["a"], "", "   \n "]) expect(cleanAddress(v)).toBe("");
+  });
+
+  it("is optional on a draft: cleaned when sent, left out when the request didn't carry it", () => {
+    const sent = validateDraft({ ...good, jobAddress: "  4500 Georgia Avenue,\n Washington  " });
+    expect(sent.ok && sent.value.jobAddress).toBe("4500 Georgia Avenue, Washington");
+    const empty = validateDraft({ ...good, jobAddress: "" });
+    expect(empty.ok && empty.value.jobAddress).toBe("");
+    // Missing, or not text: the key isn't there at all, so an edit keeps what the document has.
+    for (const body of [good, { ...good, jobAddress: null }, { ...good, jobAddress: 20852 }]) {
+      const r = validateDraft(body);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect("jobAddress" in r.value).toBe(false);
+    }
+    // Too long is cut, never refused: an address never blocks saving.
+    const long = validateDraft({ ...good, jobAddress: "a".repeat(900) });
+    expect(long.ok && long.value.jobAddress?.length).toBe(300);
+  });
+
+  it("links to the map with the address safely encoded", () => {
+    expect(mapsUrl("12 Oak St #4, Rockville & Co?")).toBe("https://www.google.com/maps/search/?api=1&query=12%20Oak%20St%20%234%2C%20Rockville%20%26%20Co%3F");
   });
 });

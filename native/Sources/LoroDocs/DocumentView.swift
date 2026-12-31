@@ -140,7 +140,17 @@ public struct DocumentView: View {
           followUps(follow, doc)
         }
         if doc.kind == .estimate, doc.status == .accepted, let onOpenWeb { projectOffer(detail, onOpenWeb) }
-        DocPaper(detail: detail)
+        // No address yet on a document that can still be changed: the editor has the field.
+        if onEdit != nil, plan.all.contains(.edit), DocsLogic.offersJobAddress(doc) {
+          LoroButton(.quiet, size: .compact, fill: false) {
+            run(.edit)
+          } label: {
+            Label(DocsLogic.addJobAddress(w), systemImage: "mappin.and.ellipse")
+          }
+          .disabled(model.working)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        DocPaper(detail: detail, appLang: model.lang)
         if let strong = plan.strong {
           LoroButton(DocsLogic.title(strong, kind: doc.kind, w), kind: .strong, size: .regular, busy: model.busy == strong) { run(strong) }
             .disabled(model.working)
@@ -480,6 +490,9 @@ enum Sheet {
 /// card with the amount, the lines, the totals, and how to pay. Worded in the document's language.
 struct DocPaper: View {
   let detail: DocDetail
+  /// The app's language, for what is said to him rather than printed (the hint on the address).
+  var appLang: Lang?
+  @Environment(\.openURL) private var openURL
   private var doc: Doc { detail.doc }
   private var w: Words { Words(doc.lang) }
   private var lang: Lang { doc.lang }
@@ -568,14 +581,52 @@ struct DocPaper: View {
     if !doc.customer.phone.isEmpty { to.append(Phone.pretty(doc.customer.phone)) }
     let business = doc.business.name.isEmpty ? w("Tu negocio", "Your business") : doc.business.name
     let de = party(w("De", "From"), business, strong: "", lines: from)
-    let para = party(w("Para", "Bill to"), doc.customer.name, strong: doc.customer.company, lines: to)
+    // Where the work is done goes under the client, as on the PDF. A long address in half the
+    // sheet would run to ten lines, so it gets the sheet's whole width under both instead.
+    let wide = !DocsLogic.addressFitsInHalf(DocsLogic.jobAddress(doc))
+    let client = party(w("Para", "Bill to"), doc.customer.name, strong: doc.customer.company, lines: to)
+    let para = VStack(alignment: .leading, spacing: Space.sm) { client; jobAddress }
     // Side by side like the PDF when the names can stand in half the sheet; one under the other
     // when a long word would be broken in two, or the text is set very large.
     return Group {
       if DocsLogic.namesFitSideBySide([business, doc.customer.name]) && !typeSize.isAccessibilitySize {
-        HStack(alignment: .top, spacing: Space.md) { de; para }
+        if wide {
+          VStack(alignment: .leading, spacing: Space.md) {
+            HStack(alignment: .top, spacing: Space.md) { de; client }
+            jobAddress
+          }
+        } else {
+          HStack(alignment: .top, spacing: Space.md) { de; para }
+        }
       } else {
         VStack(alignment: .leading, spacing: Space.md) { de; para }
+      }
+    }
+  }
+
+  /// "DIRECCIÓN DEL TRABAJO" and the address, wrapped when long. Tapping it opens Maps.
+  @ViewBuilder private var jobAddress: some View {
+    let address = DocsLogic.jobAddress(doc)
+    if !address.isEmpty {
+      let block = VStack(alignment: .leading, spacing: 2) {
+        label(DocsLogic.jobAddressLabel(w)).padding(.bottom, 2)
+        Text(address).loroText(.caption, color: Sheet.ink).underline(color: Sheet.rule)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if let url = DocsLogic.mapsURL(address) {
+        Button {
+          Haptic.tap()
+          openURL(url)
+        } label: {
+          // A full finger tall, taking only its own room on the sheet.
+          block.padding(.vertical, Space.xs).contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale(0.98))
+        .padding(.vertical, -Space.xs)
+        .accessibilityHint(DocsLogic.openInMaps(Words(appLang ?? lang)))
+      } else {
+        block
       }
     }
   }

@@ -53,6 +53,13 @@ struct CreateText {
     k == .invoice ? w("Para mandarle la factura por texto o correo.", "To send them the invoice by text or email.")
       : w("Para mandarle el estimado por texto o correo.", "To send them the estimate by text or email.")
   }
+  // Where the work is done (lib/i18n.ts: jobAddress, jobAddressHint, jobAddressUse)
+  var jobAddress: String { w("Dirección del trabajo", "Job address") }
+  func jobAddressHint(_ k: DocKind) -> String {
+    k == .invoice ? w("Dónde se hace el trabajo. Sale en la factura.", "Where the work is done. It shows on the invoice.")
+      : w("Dónde se hace el trabajo. Sale en el estimado.", "Where the work is done. It shows on the estimate.")
+  }
+  func jobAddressUse(_ name: String, _ address: String) -> String { w("Usar la dirección de \(name): \(address)", "Use \(name)'s address: \(address)") }
   var addCompany: String { w("Agregar su empresa", "Add their company") }
   var suggested: String { w("Precio sugerido", "Suggested price") }
   var fromBefore: String { w("Precio que cobraste antes", "Price you charged before") }

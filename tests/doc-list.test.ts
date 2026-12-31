@@ -9,7 +9,7 @@ const doc = (over: Partial<Doc> = {}): Doc => ({
   lang: "es", items: [{ description: "Pintar cocina", quantity: 1, unitPriceCents: 220000, source: "said" }],
   state: "MD", taxRate: 0, subtotalCents: 220000, taxCents: 0, totalCents: 220000,
   issueDate: "2026-09-01", dueDate: "2026-09-16", reminderDays: 7,
-  lateFee: { type: "flat", amountCents: 2500, graceDays: 5 }, paymentMethods: {}, notes: "", publicToken: "t",
+  lateFee: { type: "flat", amountCents: 2500, graceDays: 5 }, paymentMethods: {}, notes: "", jobAddress: "", publicToken: "t",
   sentAt: null, paidAt: null, lastReminderAt: null, reminderCount: 0, createdAt: "2026-09-01T00:00:00Z",
   acceptedAt: null, acceptedBy: "", paidVia: null, paidAmountCents: null, payMethod: null, payMethodFeeCents: 0,
   scheduledSendAt: null, scheduledChannel: null, followUpsOn: true, followUpsSent: [],

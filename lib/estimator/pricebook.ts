@@ -105,7 +105,12 @@ export const TRADES: Record<string, Trade> = {
         { v: "light", label: l("Recessed and under-cabinet lights", "Luces empotradas y bajo gabinete"), add: [1500, 3500] },
         { v: "pot", label: l("Pot filler", "Grifo para ollas"), add: [800, 1800] }] },
     ],
-    price(a, P) { const s = P.opt("size"), sc = P.opt("scope"); P.line(joinL(sc.label, s.label), P.mul(sc.base!, s.mul!)); P.adds({ sqft: s.sqft ?? 0 }); },
+    price(a, P) {
+      // Measured at the visit: the exact square feet go on the line and into the per-foot extras.
+      const s = P.opt("size"), sc = P.opt("scope"), sq = Number(a.sqft) > 0 ? Math.round(Number(a.sqft)) : 0;
+      P.line(sq ? joinL(joinL(sc.label, s.label), sqftL(sq)) : joinL(sc.label, s.label), P.mul(sc.base!, s.mul!));
+      P.adds({ sqft: sq || (s.sqft ?? 0) });
+    },
   },
   basement: {
     label: l("Basement", "Sótano"), sub: l("Finish or update", "Terminar o renovar"), space: "basement", weeks: [4, 9],
@@ -156,7 +161,13 @@ export const TRADES: Record<string, Trade> = {
       { id: "home", type: "home", label: l("Size of the house", "Tamaño de la casa"), when: (a) => a.where !== "in" },
     ],
     price(a, P) {
-      if (a.where !== "out") { P.line(l(`Interior walls · ${a.rooms} rooms`, `Paredes interiores · ${a.rooms} cuartos`), P.rate([450, 950], Number(a.rooms))); P.adds({ rooms: Number(a.rooms) }, "inx"); }
+      if (a.where !== "out") {
+        // Measured walls: the book's per-room price, in proportion to the wall of the room it stands for.
+        const walls = Number(a.walls) > 0 ? Math.round(Number(a.walls)) : 0;
+        if (walls) P.line(l(`Interior walls · ${walls.toLocaleString("en-US")} sq ft of wall`, `Paredes interiores · ${walls.toLocaleString("en-US")} pies² de pared`), P.rate([450, 950], walls / BOOK_ROOM_WALLS));
+        else P.line(l(`Interior walls · ${a.rooms} rooms`, `Paredes interiores · ${a.rooms} cuartos`), P.rate([450, 950], Number(a.rooms)));
+        P.adds({ rooms: Number(a.rooms) }, "inx");
+      }
       if (a.where !== "in") { const h = P.home(); P.line(l(`Exterior · about ${h.sqft.toLocaleString("en-US")} sq ft home`, `Exterior · casa de unos ${h.sqft.toLocaleString("en-US")} pies²`), P.mul(P.rate([2.6, 4.4], h.sqft), h.storyMul)); }
     },
   },
@@ -264,6 +275,10 @@ export const STORIES = [
   { v: "2", label: l("2 stories", "2 pisos"), mul: 1.15 },
   { v: "3", label: l("3 stories", "3 pisos"), mul: 1.35 },
 ];
+/** The wall of a 12 × 12 ft room with an 8 ft ceiling: what the "per room" painting price stands for. */
+export const BOOK_ROOM_WALLS = 2 * (12 + 12) * 8;
+/** The house-size band an exact square footage falls in. */
+export const homeBand = (sqft: number): string => (sqft < 1500 ? "s" : sqft <= 2500 ? "m" : sqft <= 3500 ? "l" : "xl");
 /** Labor costs more in some places. Anything not listed counts as 1. */
 export const REGION: Record<string, number> = { VA: 1.05, DC: 1.12 };
 const ROUND = 250;
@@ -281,7 +296,8 @@ export const spaceOf = (id: string, a: Answers): Space | undefined => {
   return typeof s === "function" ? s(a) : s;
 };
 
-export interface Home { size: string; stories: string }
+/** The house: its size band and stories, and the exact square feet when someone knows them. */
+export interface Home { size: string; stories: string; sqft?: number }
 export interface PricedLine { label: L; range: Range; note?: L }
 export interface PricedTrade { id: string; lines: PricedLine[]; total: Range }
 
@@ -297,7 +313,7 @@ export function complete(id: string, a: Answers, home: Home): boolean {
     if (q.type === "choice") return typeof a[q.id] === "string" && q.opts.some((o) => o.v === a[q.id]);
     if (q.type === "number") return Number(a[q.id]) > 0;
     if (q.type === "multi") return !q.req || (Array.isArray(a[q.id]) && (a[q.id] as string[]).length > 0);
-    return HOME.some((h) => h.v === home.size);
+    return HOME.some((h) => h.v === home.size) || Number(home.sqft) > 0;
   });
 }
 
@@ -316,7 +332,8 @@ export function priceTrade(id: string, a: Answers, home: Home, state: string): P
   const homeInfo = () => {
     const st = STORIES.find((s) => s.v === String(home.stories)) ?? STORIES[1];
     const band = HOME.find((h) => h.v === home.size);
-    return { sqft: band ? band.sqft : 2000, stories: Number(st.v), storyMul: st.mul };
+    const exact = Number(home.sqft) > 0 ? Math.round(Number(home.sqft)) : 0;
+    return { sqft: exact || (band ? band.sqft : 2000), stories: Number(st.v), storyMul: st.mul };
   };
   const P: Pricer = {
     opt: (qid) => {
